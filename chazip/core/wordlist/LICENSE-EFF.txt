@@ -1,0 +1,15 @@
+eff_large.txt: the EFF Large Wordlist for Passphrases (7776 words), one word per line,
+in the original order (the dice numbers 11111…66666 removed).
+
+Source:  Electronic Frontier Foundation, «EFF Dice-Generated Passphrases» (Joseph
+         Bonneau, 2016), https://www.eff.org/dice — file eff_large_wordlist.txt
+Licence: Creative Commons Attribution 3.0 United States (CC BY 3.0 US),
+         https://creativecommons.org/licenses/by/3.0/us/ — as all content on eff.org
+         (https://www.eff.org/copyright). Attribution: «Wordlist by the Electronic
+         Frontier Foundation (EFF), CC BY 3.0 US». Changes: the dice numbers removed.
+
+Copies compared word for word (they are identical):
+  ulif/diceware  diceware/wordlists/wordlist_en_eff.txt
+  xkcdpass       xkcdpass/static/eff-long
+SHA-256 of eff_large.txt (checked by core.TestMsgWordlist):
+  6d557f0693958fb5e650b68b5bee585eb82cf4da32965505c789e924743bc522

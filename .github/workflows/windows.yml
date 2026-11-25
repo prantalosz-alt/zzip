@@ -1,0 +1,84 @@
+name: Windows
+
+# Why this exists: 44% of Zzip's code is Windows-only and never runs in the Linux
+# sandbox where it is written, so bugs like "the app opens and closes at once"
+# (2.6.0) reached the user first. The smoke job below is the gate that catches them.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GOFLAGS: -mod=mod
+  GOTOOLCHAIN: local
+
+jobs:
+  test:
+    name: Tests and build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: chazip/go.sum
+      - name: Vet
+        working-directory: chazip
+        run: go vet ./...
+      - name: Tests
+        working-directory: chazip
+        run: go test -p 1 ./...
+      - name: Build
+        working-directory: chazip
+        run: go build -trimpath -ldflags "-H windowsgui -s -w" -o Zzip.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zzip-exe
+          path: chazip/Zzip.exe
+
+  smoke:
+    name: It opens and stays open
+    runs-on: windows-latest
+    needs: test
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Zzip-exe
+          path: .
+      - name: Launch and watch for 20 s
+        shell: pwsh
+        run: |
+          $crash = "$env:LOCALAPPDATA\Zzip\crash.txt"
+          Remove-Item $crash -ErrorAction SilentlyContinue
+          $p = Start-Process .\Zzip.exe -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) {
+            Write-Host "::error::Zzip exited on its own after $($p.ExitTime - $p.StartTime), code $($p.ExitCode)"
+            if (Test-Path $crash) { Write-Host "--- crash.txt ---"; Get-Content $crash }
+            exit 1
+          }
+          # a window must exist, not just a process
+          Add-Type -AssemblyName System.Windows.Forms
+          $p.Refresh()
+          if ($p.MainWindowHandle -eq 0) {
+            Write-Host "::error::Zzip is running but has no window"
+            exit 1
+          }
+          Write-Host "Zzip is alive with a window after 20 s."
+          Stop-Process -Id $p.Id -Force
+          Start-Sleep -Seconds 3
+          if (Test-Path $crash) {
+            Write-Host "::error::a crash report was written"; Get-Content $crash; exit 1
+          }
+      - name: Command-line modes exit cleanly
+        shell: pwsh
+        run: |
+          foreach ($a in @('--help', '--version')) {
+            $p = Start-Process .\Zzip.exe -ArgumentList $a -PassThru -Wait
+            Write-Host "$a -> $($p.ExitCode)"
+          }

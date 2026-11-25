@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Iy0ee6a5NLEBWZpEBvx2+QSZAUInCckgGTLwz5ygP+I=' 'sha256-yF2ZY8yGWLWI0Sr86yyqnuznk2lAdEpR2U1vRx67TkI=' 'wasm-unsafe-eval'; style-src 'sha256-eE4kCkCmxFwbYPxgB8Ys9dfLiAVFE0A30/OVrzb0INo='; connect-src https://jvdjxywtpztyvzovbssj.supabase.co; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Zzip · Κλειδωμένο μήνυμα</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#16181d;--muted:#5d6470;--line:#e2e5ea;--accent:#1f6feb;--ok:#1a7f37;--bad:#c62828;--warnbg:#fff4e5;--field:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--card:#1b1e23;--ink:#eceef2;--muted:#9aa3ae;--line:#2c3138;--accent:#4c8dff;--ok:#3fb950;--bad:#ff6b6b;--warnbg:#2b2114;--field:#14171b}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:flex-start;justify-content:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px 12px}
+main{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:560px;width:100%;padding:24px;margin-top:4vh}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:18px;margin:18px 0 4px;overflow-wrap:anywhere}
+h3{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:20px 0 6px;font-weight:600}
+p{margin:8px 0}
+.muted{color:var(--muted);font-size:14px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.hide{display:none!important}
+label{display:block;font-weight:600;margin:14px 0 6px}
+input[type=password],input[type=text],textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:9px;padding:11px 12px}
+input:focus-visible,textarea:focus-visible,button:focus-visible,a.btn:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+textarea{min-height:120px;resize:vertical}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.check{display:flex;gap:8px;align-items:center;font-weight:400;margin:8px 0 0;font-size:15px}
+.check input{width:20px;height:20px;margin:0}
+button,a.btn{display:block;width:100%;min-height:46px;margin-top:14px;padding:12px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer;text-align:center;text-decoration:none}
+button:disabled{opacity:.55;cursor:default}
+button.sec,a.btn.sec{background:transparent;color:var(--accent);border:1px solid var(--line)}
+button.danger{background:var(--bad)}
+button.small{display:inline-block;width:auto;min-height:44px;margin:0;padding:8px 14px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:14px 0;font-size:15px}
+dt{color:var(--muted)}dd{margin:0}
+.body{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:9px;padding:14px;margin-top:8px;max-height:60vh;overflow:auto}
+.badge{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin-left:6px;color:var(--muted)}
+ul.att{list-style:none;padding:0;margin:0}
+ul.att li{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-top:8px}
+ul.att .name{overflow-wrap:anywhere;font-weight:600}
+.warn{background:var(--warnbg);border-radius:9px;padding:10px 12px;margin-top:10px;font-size:15px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes r{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+footer{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+@media (max-width:420px){main{padding:18px;border-radius:12px;margin-top:0}h1{font-size:19px}}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Σου έστειλαν κλειδωμένο μήνυμα</h1>
+<p id="msg" class="muted" role="status" aria-live="polite">Φόρτωση…</p>
+
+<section id="unlock" class="hide" aria-labelledby="title">
+<dl id="info" class="hide">
+<dt>Λήγει</dt><dd id="exp"></dd>
+<dt>Ανοίγματα</dt><dd id="left"></dd>
+</dl>
+<p id="oneread" class="warn hide">Μία ανάγνωση: μόλις γράψεις τον κωδικό, το μήνυμα κατεβαίνει και σβήνεται από τον διακομιστή. Αν κλείσεις αυτή τη σελίδα πριν το διαβάσεις, δεν ξανανοίγει.</p>
+<label for="pw">Κωδικός</label>
+<input id="pw" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="pwhelp">
+<label class="check" for="show"><input id="show" type="checkbox"> Εμφάνιση κωδικού</label>
+<p id="pwhelp" class="muted">Τον κωδικό σου τον έδωσε ο αποστολέας από άλλο κανάλι (SMS, τηλέφωνο). Κεφαλαία και κενά δεν πειράζουν. Ο κωδικός είναι με λατινικά γράμματα: αν το πληκτρολόγιο γράφει ελληνικά, άλλαξέ το.</p>
+<button id="go" type="button">Άνοιγμα μηνύματος</button>
+</section>
+
+<section id="view" class="hide" aria-labelledby="subject" tabindex="-1">
+<h2 id="subject"></h2>
+<p id="when" class="muted"></p>
+<div id="body" class="body"></div>
+<div id="attbox" class="hide">
+<h3>Συνημμένα</h3>
+<ul id="att" class="att"></ul>
+</div>
+<div id="linkbox" class="hide">
+<h3>Συνημμένα με link</h3>
+<p id="linkinfo" class="muted"></p>
+<a id="linkbtn" class="btn sec" target="_blank" rel="noopener noreferrer">Άνοιγμα των συνημμένων</a>
+</div>
+
+<section id="reply" aria-labelledby="replyh">
+<h3 id="replyh">Απάντηση κλειδωμένα</h3>
+<label for="rtext">Η απάντησή σου (κλειδώνεται με τον ίδιο κωδικό)</label>
+<textarea id="rtext" aria-describedby="rcount"></textarea>
+<p id="rcount" class="muted">Η απάντηση ταξιδεύει μέσα στο link: έως ~4.000 λατινικοί ή ~2.000 ελληνικοί χαρακτήρες.</p>
+<button id="rgo" type="button">Κλείδωμα απάντησης</button>
+<div id="rout" class="hide">
+<label for="rlink">Επικόλλησε αυτό στην απάντηση του email</label>
+<textarea id="rlink" readonly></textarea>
+<button id="rcopy" type="button">Αντιγραφή</button>
+<p class="muted">Ο αποστολέας την ανοίγει στο Zzip («Άνοιγμα απάντησης») ή σε αυτή τη σελίδα, με τον ίδιο κωδικό.</p>
+</div>
+</section>
+<button id="close" type="button" class="sec">Κλείσιμο μηνύματος</button>
+</section>
+
+<footer class="muted">Το μήνυμα ξεκλειδώνει μόνο εδώ, σε αυτόν τον browser· ο κωδικός δεν στέλνεται πουθενά. Ένα μικρό μήνυμα είναι ολόκληρο μέσα στο link· ένα μεγαλύτερο το κατεβάζει η σελίδα από τον διακομιστή του Zzip, κλειδωμένο. Όποιος δει το link (π.χ. το ιστορικό του browser ή ο έλεγχος links του Gmail/Outlook) βλέπει μόνο κλειδωμένο περιεχόμενο· σε μήνυμα «μίας ανάγνωσης» όμως μπορεί να ξοδέψει τη μία ανάγνωση. Κλειδώθηκε με το Zzip (AES-256-GCM, Argon2id).</footer>
+</main>
+<script>
+/*!
+ * hash-wasm (https://www.npmjs.com/package/hash-wasm)
+ * (c) Dani Biro
+ * @license MIT
+ */
+
+!function(A,I){"object"==typeof exports&&"undefined"!=typeof module?I(exports):"function"==typeof define&&define.amd?define(["exports"],I):I((A="undefined"!=typeof globalThis?globalThis:A||self).hashwasm=A.hashwasm||{})}(this,function(A){"use strict";function I(A,I,i,g){return new(i||(i=Promise))(function(C,B){function Q(A){try{h(g.next(A))}catch(A){B(A)}}function E(A){try{h(g.throw(A))}catch(A){B(A)}}function h(A){var I;A.done?C(A.value):(I=A.value,I instanceof i?I:new i(function(A){A(I)})).then(Q,E)}h((g=g.apply(A,I||[])).next())})}"function"==typeof SuppressedError&&SuppressedError;var i,g={name:"argon2",data:"AGFzbQEAAAABKQVgAX8Bf2AAAX9gEH9/f39/f39/f39/f39/f38AYAR/f39/AGACf38AAwYFAAECAwQFBgEBAoCAAgYIAX8BQYCABAsHUwUGbWVtb3J5AgAPX19zdGFja19wb2ludGVyAwASSGFzaF9TZXRNZW1vcnlTaXplAAAOSGFzaF9HZXRCdWZmZXIAAQ5IYXNoX0NhbGN1bGF0ZQAECsc2BV0DAX8BfgF/QQAhAQJAIABBACkDiIAEIgKnIgNGDQBBACEBAkAgACADayIAQRB2IABB//8DcUEAR2oiAEAAQX9HDQBB/wHADwtBACACIABBEHStfDcDiIAECyABwAt0AwJ/AX4BfwJAQQAoAoCABCIADQBBAD8AQRB0IgE2AoCABAJAQQApA4iABCICpyIDQYCAIEYNAEEAIQBBgIAgIANrIgNBEHYgA0H//wNxQQBHaiIDQABBf0YNAUEAIAIgA0EQdK18NwOIgAQLIAEhAAsgAAvcDgECfiAAIAQpAwAiECAAKQMAIhF8IBFCAYZC/v///x+DIBBC/////w+DfnwiEDcDACAMIBAgDCkDAIVCIIkiEDcDACAIIBAgCCkDACIRfCARQgGGQv7///8fgyAQQv////8Pg358IhA3AwAgBCAQIAQpAwCFQiiJIhA3AwAgACAQIAApAwAiEXwgEEL/////D4MgEUIBhkL+////H4N+fCIQNwMAIAwgECAMKQMAhUIwiSIQNwMAIAggECAIKQMAIhF8IBBC/////w+DIBFCAYZC/v///x+DfnwiEDcDACAEIBAgBCkDAIVCAYk3AwAgASAFKQMAIhAgASkDACIRfCARQgGGQv7///8fgyAQQv////8Pg358IhA3AwAgDSAQIA0pAwCFQiCJIhA3AwAgCSAQIAkpAwAiEXwgEUIBhkL+////H4MgEEL/////D4N+fCIQNwMAIAUgECAFKQMAhUIoiSIQNwMAIAEgECABKQMAIhF8IBBC/////w+DIBFCAYZC/v///x+DfnwiEDcDACANIBAgDSkDAIVCMIkiEDcDACAJIBAgCSkDACIRfCAQQv////8PgyARQgGGQv7///8fg358IhA3AwAgBSAQIAUpAwCFQgGJNwMAIAIgBikDACIQIAIpAwAiEXwgEUIBhkL+////H4MgEEL/////D4N+fCIQNwMAIA4gECAOKQMAhUIgiSIQNwMAIAogECAKKQMAIhF8IBFCAYZC/v///x+DIBBC/////w+DfnwiEDcDACAGIBAgBikDAIVCKIkiEDcDACACIBAgAikDACIRfCAQQv////8PgyARQgGGQv7///8fg358IhA3AwAgDiAQIA4pAwCFQjCJIhA3AwAgCiAQIAopAwAiEXwgEEL/////D4MgEUIBhkL+////H4N+fCIQNwMAIAYgECAGKQMAhUIBiTcDACADIAcpAwAiECADKQMAIhF8IBFCAYZC/v///x+DIBBC/////w+DfnwiEDcDACAPIBAgDykDAIVCIIkiEDcDACALIBAgCykDACIRfCARQgGGQv7///8fgyAQQv////8Pg358IhA3AwAgByAQIAcpAwCFQiiJIhA3AwAgAyAQIAMpAwAiEXwgEEL/////D4MgEUIBhkL+////H4N+fCIQNwMAIA8gECAPKQMAhUIwiSIQNwMAIAsgECALKQMAIhF8IBBC/////w+DIBFCAYZC/v///x+DfnwiEDcDACAHIBAgBykDAIVCAYk3AwAgACAFKQMAIhAgACkDACIRfCARQgGGQv7///8fgyAQQv////8Pg358IhA3AwAgDyAQIA8pAwCFQiCJIhA3AwAgCiAQIAopAwAiEXwgEUIBhkL+////H4MgEEL/////D4N+fCIQNwMAIAUgECAFKQMAhUIoiSIQNwMAIAAgECAAKQMAIhF8IBBC/////w+DIBFCAYZC/v///x+DfnwiEDcDACAPIBAgDykDAIVCMIkiEDcDACAKIBAgCikDACIRfCAQQv////8PgyARQgGGQv7///8fg358IhA3AwAgBSAQIAUpAwCFQgGJNwMAIAEgBikDACIQIAEpAwAiEXwgEUIBhkL+////H4MgEEL/////D4N+fCIQNwMAIAwgECAMKQMAhUIgiSIQNwMAIAsgECALKQMAIhF8IBFCAYZC/v///x+DIBBC/////w+DfnwiEDcDACAGIBAgBikDAIVCKIkiEDcDACABIBAgASkDACIRfCAQQv////8PgyARQgGGQv7///8fg358IhA3AwAgDCAQIAwpAwCFQjCJIhA3AwAgCyAQIAspAwAiEXwgEEL/////D4MgEUIBhkL+////H4N+fCIQNwMAIAYgECAGKQMAhUIBiTcDACACIAcpAwAiECACKQMAIhF8IBFCAYZC/v///x+DIBBC/////w+DfnwiEDcDACANIBAgDSkDAIVCIIkiEDcDACAIIBAgCCkDACIRfCARQgGGQv7///8fgyAQQv////8Pg358IhA3AwAgByAQIAcpAwCFQiiJIhA3AwAgAiAQIAIpAwAiEXwgEEL/////D4MgEUIBhkL+////H4N+fCIQNwMAIA0gECANKQMAhUIwiSIQNwMAIAggECAIKQMAIhF8IBBC/////w+DIBFCAYZC/v///x+DfnwiEDcDACAHIBAgBykDAIVCAYk3AwAgAyAEKQMAIhAgAykDACIRfCARQgGGQv7///8fgyAQQv////8Pg358IhA3AwAgDiAQIA4pAwCFQiCJIhA3AwAgCSAQIAkpAwAiEXwgEUIBhkL+////H4MgEEL/////D4N+fCIQNwMAIAQgECAEKQMAhUIoiSIQNwMAIAMgECADKQMAIhF8IBBC/////w+DIBFCAYZC/v///x+DfnwiEDcDACAOIBAgDikDAIVCMIkiEDcDACAJIBAgCSkDACIRfCAQQv////8PgyARQgGGQv7///8fg358IhA3AwAgBCAQIAQpAwCFQgGJNwMAC+MdAQN/QQAhBEEAIAIpAwAgASkDAIU3A5CABEEAIAIpAwggASkDCIU3A5iABEEAIAIpAxAgASkDEIU3A6CABEEAIAIpAxggASkDGIU3A6iABEEAIAIpAyAgASkDIIU3A7CABEEAIAIpAyggASkDKIU3A7iABEEAIAIpAzAgASkDMIU3A8CABEEAIAIpAzggASkDOIU3A8iABEEAIAIpA0AgASkDQIU3A9CABEEAIAIpA0ggASkDSIU3A9iABEEAIAIpA1AgASkDUIU3A+CABEEAIAIpA1ggASkDWIU3A+iABEEAIAIpA2AgASkDYIU3A/CABEEAIAIpA2ggASkDaIU3A/iABEEAIAIpA3AgASkDcIU3A4CBBEEAIAIpA3ggASkDeIU3A4iBBEEAIAIpA4ABIAEpA4ABhTcDkIEEQQAgAikDiAEgASkDiAGFNwOYgQRBACACKQOQASABKQOQAYU3A6CBBEEAIAIpA5gBIAEpA5gBhTcDqIEEQQAgAikDoAEgASkDoAGFNwOwgQRBACACKQOoASABKQOoAYU3A7iBBEEAIAIpA7ABIAEpA7ABhTcDwIEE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",hash:"2b50b0d6"};class C{constructor(){this.mutex=Promise.resolve()}lock(){let A=()=>{};return this.mutex=this.mutex.then(()=>new Promise(A)),new Promise(I=>{A=I})}dispatch(A){return I(this,void 0,void 0,function*(){const I=yield this.lock();try{return yield Promise.resolve(A())}finally{I()}})}}const B="undefined"!=typeof globalThis?globalThis:"undefined"!=typeof self?self:"undefined"!=typeof window?window:global,Q=null!==(i=B.Buffer)&&void 0!==i?i:null,E=B.TextEncoder?new B.TextEncoder:null;function h(A,I){return(15&A)+(A>>6|A>>3&8)<<4|(15&I)+(I>>6|I>>3&8)}function w(A,I){const i=I.length>>1;for(let g=0;g<i;g++){const i=g<<1;A[g]=h(I.charCodeAt(i),I.charCodeAt(i+1))}}const e="a".charCodeAt(0)-10,t="0".charCodeAt(0);function o(A,I,i){let g=0;for(let C=0;C<i;C++){let i=I[C]>>>4;A[g++]=i>9?i+e:i+t,i=15&I[C],A[g++]=i>9?i+e:i+t}return String.fromCharCode.apply(null,A)}const n=null!==Q?A=>{if("string"==typeof A){const I=Q.from(A,"utf8");return new Uint8Array(I.buffer,I.byteOffset,I.length)}if(Q.isBuffer(A))return new Uint8Array(A.buffer,A.byteOffset,A.length);if(ArrayBuffer.isView(A))return new Uint8Array(A.buffer,A.byteOffset,A.byteLength);throw new Error("Invalid data type!")}:A=>{if("string"==typeof A)return E.encode(A);if(ArrayBuffer.isView(A))return new Uint8Array(A.buffer,A.byteOffset,A.byteLength);throw new Error("Invalid data type!")},f="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",r=new Uint8Array(256);for(let A=0;A<64;A++)r[f.charCodeAt(A)]=A;function F(A,I=!0){const i=A.length,g=i%3,C=[],B=i-g;for(let I=0;I<B;I+=3){const i=(A[I]<<16&16711680)+(A[I+1]<<8&65280)+(255&A[I+2]),g=f.charAt(i>>18&63)+f.charAt(i>>12&63)+f.charAt(i>>6&63)+f.charAt(63&i);C.push(g)}if(1===g){const g=A[i-1],B=f.charAt(g>>2),Q=f.charAt(g<<4&63);C.push(`${B}${Q}`),I&&C.push("==")}else if(2===g){const g=(A[i-2]<<8)+A[i-1],B=f.charAt(g>>10),Q=f.charAt(g>>4&63),E=f.charAt(g<<2&63);C.push(`${B}${Q}${E}`),I&&C.push("=")}return C.join("")}function D(A){let I=Math.floor(.75*A.length);const i=A.length;return"="===A[i-1]&&(I-=1,"="===A[i-2]&&(I-=1)),I}function a(A){const I=D(A),i=A.length,g=new Uint8Array(I);let C=0;for(let I=0;I<i;I+=4){const i=r[A.charCodeAt(I)],B=r[A.charCodeAt(I+1)],Q=r[A.charCodeAt(I+2)],E=r[A.charCodeAt(I+3)];g[C]=i<<2|B>>4,C+=1,g[C]=(15&B)<<4|Q>>2,C+=1,g[C]=(3&Q)<<6|63&E,C+=1}return g}const s=16384,U=new C,S=new Map;function c(A,i){return I(this,void 0,void 0,function*(){let g=null,C=null,B=!1;if("undefined"==typeof WebAssembly)throw new Error("WebAssembly is not supported in this environment!");const Q=()=>new DataView(g.exports.memory.buffer).getUint32(g.exports.STATE_SIZE,!0),E=U.dispatch(()=>I(this,void 0,void 0,function*(){if(!S.has(A.name)){const I=a(A.data),i=WebAssembly.compile(I.buffer);S.set(A.name,i)}const I=yield S.get(A.name);g=yield WebAssembly.instantiate(I,{})})),e=(A=null)=>{B=!0,g.exports.Hash_Init(A)},t=A=>{if(!B)throw new Error("update() called before init()");(A=>{let I=0;for(;I<A.length;){const i=A.subarray(I,I+s);I+=i.length,C.set(i),g.exports.Hash_Update(i.length)}})(n(A))},f=new Uint8Array(2*i),r=(A,I=null)=>{if(!B)throw new Error("digest() called before init()");return B=!1,g.exports.Hash_Final(I),"binary"===A?C.slice(0,i):o(f,C,i)},F=A=>"string"==typeof A?A.length<4096:A.byteLength<s;let D=F;switch(A.name){case"argon2":case"scrypt":D=()=>!0;break;case"blake2b":case"blake2s":D=(A,I)=>I<=512&&F(A);break;case"blake3":D=(A,I)=>0===I&&F(A);break;case"xxhash64":case"xxhash3":case"xxhash128":case"crc64":D=()=>!1}return yield(()=>I(this,void 0,void 0,function*(){g||(yield E);const A=g.exports.Hash_GetBuffer(),I=g.exports.memory.buffer;C=new Uint8Array(I,A,s)}))(),{getMemory:()=>C,writeMemory:(A,I=0)=>{C.set(A,I)},getExports:()=>g.exports,setMemorySize:A=>{g.exports.Hash_SetMemorySize(A);const I=g.exports.Hash_GetBuffer(),i=g.exports.memory.buffer;C=new Uint8Array(i,I,A)},init:e,update:t,digest:r,save:()=>{if(!B)throw new Error("save() can only be called after init() and before digest()");const I=g.exports.Hash_GetState(),i=Q(),C=g.exports.memory.buffer,E=new Uint8Array(C,I,i),h=new Uint8Array(4+i);return w(h,A.hash),h.set(E,4),h},load:I=>{if(!(I instanceof Uint8Array))throw new Error("load() expects an Uint8Array generated by save()");const i=g.exports.Hash_GetState(),C=Q(),E=4+C,w=g.exports.memory.buffer;if(I.length!==E)throw new Error(`Bad state length (expected ${E} bytes, got ${I.length})`);if(!function(A,I){if(A.length!==2*I.length)return!1;for(let i=0;i<I.length;i++){const g=i<<1;if(I[i]!==h(A.charCodeAt(g),A.charCodeAt(g+1)))return!1}return!0}(A.hash,I.subarray(0,4)))throw new Error("This state was written by an incompatible hash implementation");const e=I.subarray(4);new Uint8Array(w,i,C).set(e),B=!0},calculate:(A,I=null,B=null)=>{if(!D(A,I))return e(I),t(A),r("hex",B);const Q=n(A);return C.set(Q),g.exports.Hash_Calculate(Q.length,I,B),o(f,C,i)},hashLength:i}})}var k={name:"blake2b",data:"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",hash:"22cf500a"};function G(A){return!Number.isInteger(A)||A<8||A>512||A%8!=0?new Error("Invalid variant! Valid values: 8, 16, ..., 512"):null}function p(A=512,I=null){if(G(A))return Promise.reject(G(A));let i=null,g=A;if(null!==I){if(i=n(I),i.length>64)return Promise.reject(new Error("Max key length is 64 bytes"));C=A,B=i.length,g=C|B<<16}var C,B;const Q=A/8;return c(k,Q).then(A=>{g>512&&A.writeMemory(i),A.init(g);const I={init:g>512?()=>(A.writeMemory(i),A.init(g),I):()=>(A.init(g),I),update:i=>(A.update(i),I),digest:I=>A.digest(I),save:()=>A.save(),load:i=>(A.load(i),I),blockSize:128,digestSize:Q};return I})}new C;const y=new DataView(new ArrayBuffer(4));function H(A){return y.setInt32(0,A,!0),new Uint8Array(y.buffer)}function u(A,i,g){return I(this,void 0,void 0,function*(){if(g<=64){const A=yield p(8*g);return A.update(H(g)),A.update(i),A.digest("binary")}const I=Math.ceil(g/32)-2,C=new Uint8Array(g);A.init(),A.update(H(g)),A.update(i);let B=A.digest("binary");C.set(B.subarray(0,32),0);for(let i=1;i<I;i++)A.init(),A.update(B),B=A.digest("binary"),C.set(B.subarray(0,32),32*i);const Q=g-32*I;let E;return 64===Q?(E=A,E.init()):E=yield p(8*Q),E.update(B),B=E.digest("binary"),C.set(B.subarray(0,Q),32*I),C})}function Y(A){return I(this,void 0,void 0,function*(){var I;const{parallelism:i,iterations:C,hashLength:B}=A,Q=n(A.password),E=n(A.salt),h=function(A){switch(A){case"d":return 0;case"i":return 1;default:return 2}}(A.hashType),{memorySize:e}=A,t=n(null!==(I=A.secret)&&void 0!==I?I:""),[f,r]=yield Promise.all([c(g,1024),p(512)]);f.setMemorySize(1024*e+1024);const D=new Uint8Array(24),a=new DataView(D.buffer);a.setInt32(0,i,!0),a.setInt32(4,B,!0),a.setInt32(8,e,!0),a.setInt32(12,C,!0),a.setInt32(16,19,!0),a.setInt32(20,h,!0),f.writeMemory(D,1024*e),r.init(),r.update(D),r.update(H(Q.length)),r.update(Q),r.update(H(E.length)),r.update(E),r.update(H(t.length)),r.update(t),r.update(H(0));const s=4*Math.floor(e/(4*i)),U=new Uint8Array(72),S=r.digest("binary");U.set(S);for(let A=0;A<i;A++){U.set(H(0),64),U.set(H(A),68);let I=A*s,i=yield u(r,U,1024);f.writeMemory(i,1024*I),I+=1,U.set(H(1),64),i=yield u(r,U,1024),f.writeMemory(i,1024*I)}const k=new Uint8Array(1024);w(k,f.calculate(new Uint8Array([]),e));const G=yield u(r,k,B);if("hex"===A.outputType){return o(new Uint8Array(2*B),G,B)}return"encoded"===A.outputType?function(A,I,i){const g=[`m=${I.memorySize}`,`t=${I.iterations}`,`p=${I.parallelism}`].join(",");return`$argon2${I.hashType}$v=19$${g}$${F(A,!1)}$${F(i,!1)}`}(E,A,G):G})}const V=A=>{var I;if(!A||"object"!=typeof A)throw new Error("Invalid options parameter. It requires an object.");if(!A.password)throw new Error("Password must be specified");if(A.password=n(A.password),A.password.length<1)throw new Error("Password must be specified");if(!A.salt)throw new Error("Salt must be specified");if(A.salt=n(A.salt),A.salt.length<8)throw new Error("Salt should be at least 8 bytes long");if(A.secret=n(null!==(I=A.secret)&&void 0!==I?I:""),!Number.isInteger(A.iterations)||A.iterations<1)throw new Error("Iterations should be a positive number");if(!Number.isInteger(A.parallelism)||A.parallelism<1)throw new Error("Parallelism should be a positive number");if(!Number.isInteger(A.hashLength)||A.hashLength<4)throw new Error("Hash length should be at least 4 bytes.");if(!Number.isInteger(A.memorySize))throw new Error("Memory size should be specified.");if(A.memorySize<8*A.parallelism)throw new Error("Memory size should be at least 8 * parallelism.");if(void 0===A.outputType&&(A.outputType="hex"),!["hex","binary","encoded"].includes(A.outputType))throw new Error(`Insupported output type ${A.outputType}. Valid values: ['hex', 'binary', 'encoded']`)};A.argon2Verify=function(A){return I(this,void 0,void 0,function*(){(A=>{if(!A||"object"!=typeof A)throw new Error("Invalid options parameter. It requires an object.");if(void 0===A.hash||"string"!=typeof A.hash)throw new Error("Hash should be specified")})(A);const I=((A,I,i)=>{const g=I.match(/^\$argon2(id|i|d)\$v=([0-9]+)\$((?:[mtp]=[0-9]+,){2}[mtp]=[0-9]+)\$([A-Za-z0-9+/]+)\$([A-Za-z0-9+/]+)$/);if(!g)throw new Error("Invalid hash");const[,C,B,Q,E,h]=g;if("19"!==B)throw new Error(`Unsupported version: ${B}`);const w={},e={m:"memorySize",p:"parallelism",t:"iterations"};for(const A of Q.split(",")){const[I,i]=A.split("=");w[e[I]]=Number(i)}return Object.assign(Object.assign({},w),{password:A,secret:i,hashType:C,salt:a(E),hashLength:D(h),outputType:"encoded"})})(A.password,A.hash,A.secret);V(I);const i=A.hash.lastIndexOf("$")+1;return(yield Y(I)).substring(i)===A.hash.substring(i)})},A.argon2d=function(A){return I(this,void 0,void 0,function*(){return V(A),Y(Object.assign(Object.assign({},A),{hashType:"d"}))})},A.argon2i=function(A){return I(this,void 0,void 0,function*(){return V(A),Y(Object.assign(Object.assign({},A),{hashType:"i"}))})},A.argon2id=function(A){return I(this,void 0,void 0,function*(){return V(A),Y(Object.assign(Object.assign({},A),{hashType:"id"}))})}});
+</script>
+<script>
+"use strict";
+// BEGIN ZZMSG CORE (also run by the Go tests under node; needs hashwasm.argon2id)
+const ZM = (() => {
+  const HDR = 52, TAG = 16, MIN_BUCKET = 512, INLINE_MAX = 4096, MAX_FRAG = 8000, MAX_BLOB = 50 * 1024 * 1024;
+  const FLOOR_M = 65536, CEIL_M = 262144, FLOOR_T = 3, CEIL_T = 8;
+  const F_REPLY = 1, F_SERVER = 2, F_ONEREAD = 4, F_OWNPW = 8, F_KNOWN = 15;
+  const OWN_M = 1048576, OWN_P = 4, OWN_T = 4; // own password: exactly the archives' 1 GiB / t4 / p4
+  const MAX_SUBJECT = 300, MAX_BODY = 1 << 20, MAX_ATT = 20, MAX_PACKED = 25 << 20;
+  const SEND_PAGE = "https://prantalosz-alt.github.io/zzip-send/";
+  const SEND_LINK = /^https:\/\/prantalosz-alt\.github\.io\/zzip-send\/#[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{43}$/;
+  const MAGIC = [0x5a, 0x5a, 0x4d, 0x53, 0x47]; // "ZZMSG"
+  const fail = (m) => new Error(m);
+  const enc = new TextEncoder();
+
+  function b64urlDecode(s) {
+    if (!/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) throw fail("link");
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    const bin = atob(s), out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function b64urlEncode(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function paddedSize(n) {
+    if (n <= MIN_BUCKET) return MIN_BUCKET;
+    if (n <= 1 << 20) { let p = MIN_BUCKET; while (p < n) p *= 2; return p; }
+    return Math.ceil(n / (1 << 20)) * (1 << 20);
+  }
+
+  // canonPassword mirrors Go's core.CanonMsgPassword (same separators, same Greek
+  // keyboard table: TestMsgJSInterop).
+  const SEP = "[ \\t\\-_.\\u00B7\\u00A0\\u2013\\u2014]";
+  const WORDS_RE = new RegExp("^[A-Za-z]+(?:" + SEP + "+[A-Za-z]+){3,}" + SEP + "*$"), WORD_SEP = new RegExp(SEP + "+");
+  const GREEK_KEYS = {};
+  for (const [g, l] of [["αβψδεφγηιξκλμνο;πρστθωςχυζ", "abcdefghijklmnoqprstuvwxyz"], ["ΑΒΨΔΕΦΓΗΙΞΚΛΜΝΟΠΡΣΤΘΩΧΥΖ", "abcdefghijklmnoprstuvxyz"],
+    ["άέήίόύώϊϋΐΰΆΈΉΊΌΎΏΪΫ", "aehioyviyiyaehioyviy"]]) [...g].forEach((c, i) => { GREEK_KEYS[c] = l[i]; });
+  function wordsCanon(pw) {
+    return WORDS_RE.test(pw) ? pw.split(WORD_SEP).filter((w) => w !== "").join("-").toLowerCase() : pw;
+  }
+  function fromGreekKeys(pw) {
+    let out = "", greek = false;
+    for (const c of pw) {
+      if (Object.prototype.hasOwnProperty.call(GREEK_KEYS, c)) { greek = greek || c !== ";"; out += GREEK_KEYS[c]; }
+      else if (" \t-_.\u00B7\u00A0\u2013\u2014".includes(c)) out += c;
+      else return null;
+    }
+    if (!greek) return null;
+    const w = wordsCanon(out);
+    return /^[a-z]+(?:-[a-z]+){5}$/.test(w) ? w : null;
+  }
+  function canonPassword(pw) {
+    pw = String(pw).replace(/^[ \t\r\n\u00A0]+|[ \t\r\n\u00A0]+$/g, "").normalize("NFC");
+    return fromGreekKeys(pw) || wordsCanon(pw);
+  }
+  const looksGreek = (pw) => /[\u0370-\u03FF\u1F00-\u1FFF]/.test(String(pw));
+  const GREEK_HINT = "Μήπως γράφεις με ελληνικό πληκτρολόγιο; Ο κωδικός είναι με λατινικά.";
+
+  // parseFragment: "#m1.<blob>" or "#s1.<id>".
+  function parseFragment(h) {
+    h = String(h || "");
+    if (h.length > MAX_FRAG + 1) throw fail("toolong");
+    let m = /^#?s1\.([A-Za-z0-9_-]{16})$/.exec(h);
+    if (m) return { kind: "server", id: m[1] };
+    m = /^#?m1\.([A-Za-z0-9_-]+)$/.exec(h);
+    if (!m) throw fail("link");
+    const blob = b64urlDecode(m[1]);
+    const hd = parseHeader(blob);
+    if (hd.flags & F_SERVER || hd.ctLen - TAG > INLINE_MAX) throw fail("corrupt");
+    return { kind: "inline", blob };
+  }
+
+  function parseHeader(b) {
+    if (!(b instanceof Uint8Array) || b.length < HDR) throw fail("corrupt");
+    for (let i = 0; i < 5; i++) if (b[i] !== MAGIC[i]) throw fail("corrupt");
+    if (b[5] !== 1 || b[6] !== 1 || b[7] !== 1 || b[15] !== 0) throw fail("version");
+    const dv = new DataView(b.buffer, b.byteOffset, HDR);
+    const h = { m: dv.getUint32(8), t: b[12], p: b[13], flags: b[14], expires: dv.getUint32(16),
+      salt: b.slice(20, 36), nonce: b.slice(36, 48), ctLen: dv.getUint32(48) };
+    if (h.flags & ~F_KNOWN) throw fail("corrupt");
+    if (h.flags & F_OWNPW) {
+      if (h.m !== OWN_M || h.p !== OWN_P || h.t !== OWN_T) throw fail("weakkdf"); // exactly 1 GiB/t4/p4
+    } else if (h.p !== 1 || h.m % 1024 !== 0 || h.m < FLOOR_M || h.m > CEIL_M || h.t < FLOOR_T || h.t > CEIL_T) throw fail("weakkdf");
+    const server = (h.flags & F_SERVER) !== 0;
+    if ((h.flags & F_ONEREAD || h.expires !== 0) && !server) throw fail("corrupt");
+    if (server && h.flags & F_REPLY) throw fail("corrupt");
+    const inner = h.ctLen - TAG;
+    if (h.ctLen > MAX_BLOB - HDR || inner < MIN_BUCKET || paddedSize(inner) !== inner || b.length !== HDR + h.ctLen) throw fail("corrupt");
+    return h;
+  }
+
+  async function deriveKey(pw, h) {
+    const p = enc.encode(canonPassword(pw));
+    let raw;
+    try {
+      raw = await hashwasm.argon2id({ password: p, salt: h.salt, parallelism: h.p, iterations: h.t, memorySize: h.m, hashLength: 32, outputType: "binary" });
+    } catch (e) {
+      throw fail(/memory|RangeError|grow/i.test(String(e && (e.message || e)) + String(e && e.name)) ? "memory" : "kdf");
+    } finally { p.fill(0); }
+    try {
+      return await crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    } finally { raw.fill(0); }
+  }
+
+  function decodeInner(b) {
+    if (b.length < 4) throw fail("corrupt");
+    const jl = new DataView(b.buffer, b.byteOffset, 4).getUint32(0);
+    if (jl < 2 || jl > b.length - 4) throw fail("corrupt");
+    let j;
+    try { j = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(b.subarray(4, 4 + jl))); } catch (_) { throw fail("corrupt"); }
+    if (!j || typeof j !== "object" || Array.isArray(j)) throw fail("corrupt");
+    if (j.v !== 1) throw fail(Number.isInteger(j.v) && j.v > 1 ? "version" : "corrupt");
+    let th;
+    try { th = b64urlDecode(String(j.th || "")); } catch (_) { throw fail("corrupt"); }
+    if (th.length !== 16) throw fail("corrupt");
+    const s = j.s === undefined ? "" : j.s, body = j.b === undefined ? "" : j.b;
+    const ts = j.ts === undefined ? 0 : j.ts;
+    if (typeof s !== "string" || typeof body !== "string" || !Number.isSafeInteger(ts) || ts < 0) throw fail("corrupt");
+    if ([...s].length > MAX_SUBJECT || enc.encode(body).length > MAX_BODY) throw fail("corrupt");
+    const list = j.a === undefined || j.a === null ? [] : j.a;
+    if (!Array.isArray(list) || list.length > MAX_ATT) throw fail("corrupt");
+    let off = 4 + jl, sum = 0;
+    const atts = [];
+    for (const a of list) {
+      if (!a || typeof a !== "object" || !Number.isSafeInteger(a.z) || a.z < 0 || a.z > MAX_PACKED) throw fail("corrupt");
+      sum += a.z;
+    }
+    if (sum > MAX_PACKED || sum > b.length - off) throw fail("corrupt");
+    for (let i = off + sum; i < b.length; i++) if (b[i] !== 0) throw fail("corrupt");
+    for (const a of list) {
+      atts.push({ name: safeName(String(a.n === undefined ? "" : a.n), "file"), data: b.slice(off, off + a.z) });
+      off += a.z;
+    }
+    let link = null;
+    if (j.l !== undefined && j.l !== null) {
+      const l = j.l;
+      if (typeof l !== "object" || typeof l.u !== "string" || !SEND_LINK.test(l.u)) throw fail("corrupt");
+      const f = l.f === undefined || l.f === null ? [] : l.f;
+      if (!Array.isArray(f) || f.length > 1000) throw fail("corrupt");
+      link = { url: l.u, expires: Number.isSafeInteger(l.e) && l.e > 0 ? l.e : 0,
+        files: f.map((x) => ({ name: safeName(String((x && x.name) || ""), "file"), size: Number.isSafeInteger(x && x.size) ? x.size : 0 })) };
+    }
+    return { subject: s, body, thread: j.th, ts, attachments: atts, link };
+  }
+
+  function innerJSON(c) {
+    const j = { v: 1, th: c.thread, ts: c.ts || 0, b: c.body || "" };
+    if (c.subject) j.s = c.subject;
+    if ([...(c.subject || "")].length > MAX_SUBJECT || enc.encode(j.b).length > MAX_BODY) throw fail("toolong");
+    return enc.encode(JSON.stringify(j));
+  }
+  // innerSize: the unpadded size of a reply's payload (the page shows how much of the link it fills).
+  const innerSize = (c) => 4 + innerJSON(c).length;
+
+  function encodeInner(c) {
+    const js = innerJSON(c);
+    const out = new Uint8Array(paddedSize(4 + js.length));
+    new DataView(out.buffer).setUint32(0, js.length);
+    out.set(js, 4);
+    return out;
+  }
+
+  // open(blob, password) -> {content, header}
+  async function open(blob, pw) {
+    const h = parseHeader(blob);
+    const key = await deriveKey(pw, h);
+    let inner;
+    try {
+      inner = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: h.nonce, additionalData: blob.subarray(0, HDR), tagLength: 128 }, key, blob.subarray(HDR)));
+    } catch (_) { throw fail("wrongpw"); }
+    try { return { content: decodeInner(inner), header: h }; } finally { inner.fill(0); }
+  }
+
+  // seal(content, password, {m, t}, flags) -> blob (replies: flags = F_REPLY)
+  async function seal(c, pw, params, flags) {
+    const inner = encodeInner(c);
+    const hdr = new Uint8Array(HDR);
+    hdr.set(MAGIC);
+    hdr[5] = 1; hdr[6] = 1; hdr[7] = 1;
+    const dv = new DataView(hdr.buffer);
+    dv.setUint32(8, params.m);
+    hdr[12] = params.t; hdr[13] = params.p || 1; hdr[14] = flags;
+    crypto.getRandomValues(hdr.subarray(20, 48));
+    dv.setUint32(48, inner.length + TAG);
+    const h = parseHeader(new Uint8Array([...hdr, ...new Uint8Array(inner.length + TAG)]));
+    const key = await deriveKey(pw, h);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: h.nonce, additionalData: hdr, tagLength: 128 }, key, inner));
+    inner.fill(0);
+    const out = new Uint8Array(HDR + ct.length);
+    out.set(hdr);
+    out.set(ct, HDR);
+    return out;
+  }
+
+  function inlineLink(page, blob) {
+    const h = parseHeader(blob);
+    if (h.flags & F_SERVER || h.ctLen - TAG > INLINE_MAX) throw fail("toolong");
+    return page + "#m1." + b64urlEncode(blob);
+  }
+
+  // safeName mirrors Go's core.SafeSendName (the same function as the send page's).
+  function reservedWin(s) {
+    let u = s.toUpperCase();
+    const i = u.indexOf(".");
+    if (i >= 0) u = u.slice(0, i);
+    u = u.replace(/ +$/, "");
+    if (["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].includes(u)) return true;
+    return u.length >= 4 && (u.startsWith("COM") || u.startsWith("LPT")) &&
+      ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"].includes(u.slice(3));
+  }
+  function safeName(name, kind) {
+    name = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}�]/gu, "_").replace(/\\/g, "/");
+    name = name.slice(name.lastIndexOf("/") + 1).replace(/[<>:"|?*]/g, "_").trim().replace(/[. ]+$/, "");
+    if (!name) name = "αρχείο";
+    const r = [...name];
+    if (r.length > 120) {
+      const dot = name.lastIndexOf(".");
+      let ext = dot >= 0 ? [...name.slice(dot)] : [];
+      if (ext.length > 16) ext = [];
+      name = r.slice(0, 120 - ext.length).join("").replace(/[. ]+$/, "") + ext.join("");
+    }
+    if (kind === "zip" && !/\.zip$/i.test(name)) name += ".zip";
+    const k = name.normalize("NFKC");
+    if (reservedWin(name) || reservedWin(k)) name = "_" + name;
+    if (/[. ]$/.test(k)) name += "_";
+    return name;
+  }
+  const RISKY = new Set([".exe", ".scr", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+    ".wsh", ".hta", ".msi", ".msp", ".lnk", ".url", ".reg", ".cpl", ".jar", ".pif"]);
+  function risky(name) {
+    const dot = name.lastIndexOf(".");
+    return dot >= 0 && RISKY.has(name.slice(dot).toLowerCase());
+  }
+
+  return { parseFragment, parseHeader, open, seal, inlineLink, innerSize, canonPassword, safeName, risky, paddedSize,
+    b64urlEncode, b64urlDecode, looksGreek, GREEK_HINT, F_REPLY, F_SERVER, F_ONEREAD, F_OWNPW, INLINE_MAX, MAX_FRAG, SEND_PAGE };
+})();
+// END ZZMSG CORE
+
+(() => {
+  if (typeof document === "undefined") return;
+  // Read the message once, then take it out of the address bar and the history.
+  const frag = location.hash;
+  history.replaceState(null, "", location.pathname + location.search);
+  const PAGE = location.origin + location.pathname;
+  const API = "https://jvdjxywtpztyvzovbssj.supabase.co/functions/v1/zzip-send";
+  const STORAGE = "https://jvdjxywtpztyvzovbssj.supabase.co/storage/v1/object/sign/zzip-send/";
+  const APIKEY = "sb_publishable_PUgYLwIYdjsO_c1W2wMX_w_NKf00o9l"; // public by design
+  const MAX_CT = 50 * 1024 * 1024;
+  const $ = (id) => document.getElementById(id);
+  const show = (id, on) => $(id).classList.toggle("hide", !on);
+  const say = (t, cls, busy) => {
+    const m = $("msg");
+    m.textContent = "";
+    if (busy) { const s = document.createElement("span"); s.className = "spin"; s.setAttribute("aria-hidden", "true"); m.appendChild(s); }
+    m.appendChild(document.createTextNode(t));
+    m.className = cls || "muted";
+  };
+  const human = (n) => (n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB").replace(".", ","); // «412,0 KB»
+  const date = (s) => new Date(s * 1000).toLocaleString("el-GR", { dateStyle: "medium", timeStyle: "short" });
+  const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+  function explain(e) {
+    switch (String(e && e.message)) {
+      case "wrongpw": return "Λάθος κωδικός (ή το link αλλοιώθηκε). Δοκίμασε ξανά· κεφαλαία και κενά δεν μετράνε.";
+      case "gone": return "Το μήνυμα έληξε, ακυρώθηκε ή διαβάστηκε ήδη όσες φορές επέτρεπε.";
+      case "notready": return "Ο αποστολέας ανεβάζει ακόμα το μήνυμα. Δοκίμασε ξανά σε λίγο.";
+      case "corrupt": case "link": return "Το link δεν είναι ολόκληρο ή αλλοιώθηκε. Αντίγραψε ολόκληρο το link από το email ή ζήτα να ξανασταλεί.";
+      case "toolong": return "Το link είναι πολύ μεγάλο για κλειδωμένο μήνυμα του Zzip· δεν ανοίγει.";
+      case "version": return "Το μήνυμα φτιάχτηκε με νεότερη έκδοση του Zzip· αυτή η σελίδα δεν το διαβάζει.";
+      case "weakkdf": return "Το μήνυμα χρησιμοποιεί μη επιτρεπτές παραμέτρους κλειδώματος· δεν ανοίγει.";
+      case "memory": return "Αυτή η συσκευή δεν έχει αρκετή μνήμη για να ξεκλειδώσει το μήνυμα. Άνοιξε το link σε υπολογιστή (με Chrome, Edge ή Firefox).";
+      case "expired": return "Το μήνυμα έχει λήξει.";
+      case "net": return "Η σύνδεση διακόπηκε. Δοκίμασε ξανά.";
+      case "badsize": case "server": return "Ο διακομιστής έδωσε μη αναμενόμενη απάντηση. Δοκίμασε αργότερα.";
+    }
+    return "Κάτι πήγε στραβά. Δοκίμασε ξανά.";
+  }
+
+  let ref;
+  try { ref = ZM.parseFragment(frag); } catch (e) {
+    $("title").textContent = "Το μήνυμα δεν ανοίγει";
+    say(explain(e), "bad");
+    return;
+  }
+
+  let blob = ref.kind === "inline" ? ref.blob : null;
+  let pw = "", header = null, urls = [];
+
+  async function api(route) {
+    let r;
+    try {
+      r = await fetch(API + "/" + route + "?id=" + encodeURIComponent(ref.id), { headers: { apikey: APIKEY }, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+    } catch (_) { throw new Error("net"); }
+    if (r.status === 404) throw new Error("gone");
+    if (r.status === 409) throw new Error("notready");
+    if (!r.ok) throw new Error("server");
+    return r.json();
+  }
+
+  async function fetchBlob() {
+    const d = await api("download");
+    if (!Number.isSafeInteger(d.size) || d.size < 52 || d.size > MAX_CT) throw new Error("badsize");
+    if (typeof d.url !== "string" || !d.url.startsWith(STORAGE)) throw new Error("server");
+    let r;
+    try { r = await fetch(d.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }); } catch (_) { throw new Error("net"); }
+    if (!r.ok) throw new Error(r.status === 404 || r.status === 400 ? "gone" : "server");
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (b.length !== d.size) throw new Error("net");
+    const h = ZM.parseHeader(b);
+    if (!(h.flags & ZM.F_SERVER)) throw new Error("corrupt");
+    return b;
+  }
+
+  async function start() {
+    $("title").textContent = "Σου έστειλαν κλειδωμένο μήνυμα";
+    if (ref.kind === "inline") {
+      const h = ZM.parseHeader(blob);
+      if (h.flags & ZM.F_REPLY) $("title").textContent = "Σου απάντησαν κλειδωμένα";
+      say("Γράψε τον κωδικό για να το διαβάσεις.");
+      ready();
+      return;
+    }
+    say("Φόρτωση…", "muted", true);
+    try {
+      const m = await api("meta");
+      if (!Number.isSafeInteger(m.remaining) || m.remaining < 1) throw new Error("gone");
+      $("exp").textContent = new Date(m.expiresAt).toLocaleString("el-GR", { dateStyle: "medium", timeStyle: "short" });
+      $("left").textContent = m.remaining === 1 ? "απομένει 1 (η τελευταία)" : "απομένουν " + m.remaining;
+      show("info", true);
+      show("oneread", m.remaining === 1);
+      if (!m.ready) { say(explain(new Error("notready"))); return; }
+      say("Γράψε τον κωδικό για να το διαβάσεις.");
+      ready();
+    } catch (e) {
+      $("title").textContent = "Το μήνυμα δεν είναι διαθέσιμο";
+      say(explain(e), "bad");
+    }
+  }
+
+  function ready() {
+    show("unlock", true);
+    $("pw").focus();
+  }
+
+  $("show").addEventListener("change", () => { $("pw").type = $("show").checked ? "text" : "password"; });
+  $("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") unlock(); });
+  $("go").addEventListener("click", () => unlock());
+
+  let busy = false;
+  async function unlock() {
+    if (busy) return;
+    const typed = $("pw").value;
+    if (!ZM.canonPassword(typed)) { say("Γράψε τον κωδικό.", "bad"); $("pw").focus(); return; }
+    busy = true;
+    $("go").disabled = true;
+    try {
+      if (!blob) {
+        say("Λήψη…", "muted", true);
+        await frame();
+        blob = await fetchBlob();
+      }
+      say("Ξεκλείδωμα… (στο κινητό μπορεί να πάρει μερικά δευτερόλεπτα)", "muted", true);
+      await frame();
+      const { content, header: h } = await ZM.open(blob, typed);
+      if (h.expires && Date.now() / 1000 > h.expires + 3600) throw new Error("expired");
+      pw = typed;
+      header = h;
+      $("pw").value = "";
+      render(content);
+    } catch (e) {
+      const m = String(e && e.message);
+      let own = false;
+      try { own = !!blob && !!(ZM.parseHeader(blob).flags & ZM.F_OWNPW); } catch (_) {}
+      // a generated passphrase is Latin: Greek letters mean the Greek keyboard (a typed own password may be Greek)
+      say(explain(e) + (m === "wrongpw" && !own && ZM.looksGreek(typed) ? " " + ZM.GREEK_HINT : ""), "bad");
+      if (m === "gone" || m === "corrupt" || m === "version" || m === "weakkdf" || m === "expired") { show("unlock", false); return; }
+      $("pw").focus();
+      $("pw").select();
+    } finally {
+      busy = false;
+      $("go").disabled = false;
+    }
+  }
+
+  function render(c) {
+    show("unlock", false);
+    show("info", false);
+    show("oneread", false);
+    $("title").textContent = header.flags & ZM.F_REPLY ? "Απάντηση" : "Κλειδωμένο μήνυμα";
+    say("Ξεκλειδώθηκε. Μόνο εσύ το βλέπεις, σε αυτή τη σελίδα.", "ok");
+    $("subject").textContent = c.subject || "(χωρίς θέμα)";
+    $("when").textContent = c.ts ? "Γράφτηκε " + date(c.ts) : "";
+    $("body").textContent = c.body;
+    const ul = $("att");
+    ul.textContent = "";
+    for (const a of c.attachments) {
+      const li = document.createElement("li");
+      const n = document.createElement("div");
+      n.className = "name";
+      n.textContent = a.name;
+      const sz = document.createElement("div");
+      sz.className = "muted";
+      sz.textContent = human(a.data.length);
+      li.append(n, sz);
+      const url = URL.createObjectURL(new Blob([a.data], { type: "application/octet-stream" }));
+      a.data.fill(0);
+      urls.push(url);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "small";
+      btn.textContent = "Αποθήκευση";
+      btn.setAttribute("aria-label", "Αποθήκευση " + a.name);
+      if (ZM.risky(a.name)) {
+        const w = document.createElement("p");
+        w.className = "warn bad";
+        w.textContent = "Προσοχή: εκτελέσιμο αρχείο. Μπορεί να τρέξει πρόγραμμα στον υπολογιστή σου· αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.";
+        li.append(w);
+        btn.className = "small danger";
+        btn.textContent = "Αποθήκευση παρ' όλα αυτά";
+      }
+      btn.addEventListener("click", () => save(url, a.name));
+      const row = document.createElement("div");
+      row.className = "row";
+      row.append(btn);
+      li.append(row);
+      ul.append(li);
+    }
+    show("attbox", c.attachments.length > 0);
+    if (c.link) {
+      const total = c.link.files.reduce((s, f) => s + f.size, 0);
+      $("linkinfo").textContent = c.link.files.length + " αρχεία" + (total ? " · " + human(total) : "") +
+        (c.link.expires ? " · λήγει " + date(c.link.expires) : "") + ". Ανοίγουν στη σελίδα «Στείλε με link» του Zzip.";
+      $("linkbtn").href = c.link.url;
+      show("linkbox", true);
+    } else show("linkbox", false);
+    replyThread = { thread: c.thread, subject: c.subject };
+    show("view", true);
+    $("view").focus();
+  }
+
+  function save(url, name) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  let replyThread = null;
+  $("rtext").addEventListener("input", () => {
+    const pct = Math.ceil(ZM.innerSize({ thread: replyThread ? replyThread.thread : "", subject: replyThread ? replyThread.subject : "", body: $("rtext").value, ts: 1e9 }) * 100 / ZM.INLINE_MAX);
+    $("rcount").textContent = "Χώρος του link: " + pct + "%" + (pct > 100 ? " · πολύ μεγάλη, γράψε πιο σύντομη" : "");
+    $("rcount").className = pct > 100 ? "bad" : "muted";
+  });
+  $("rgo").addEventListener("click", async () => {
+    const text = $("rtext").value;
+    if (!text.trim()) { say("Γράψε πρώτα την απάντηση.", "bad"); $("rtext").focus(); return; }
+    $("rgo").disabled = true;
+    try {
+      say("Κλείδωμα απάντησης…", "muted", true);
+      await frame();
+      const subj = replyThread.subject ? (/^re:/i.test(replyThread.subject) ? replyThread.subject : "Re: " + replyThread.subject) : "";
+      const b = await ZM.seal({ thread: replyThread.thread, subject: [...subj].slice(0, 300).join(""), body: text, ts: Math.floor(Date.now() / 1000) }, pw, { m: header.m, t: header.t, p: header.p }, ZM.F_REPLY | (header.flags & ZM.F_OWNPW));
+      const link = ZM.inlineLink(PAGE, b);
+      $("rlink").value = "🔒 Σου απάντησα κλειδωμένα με το Zzip. Άνοιξέ το εδώ: " + link + " (με τον ίδιο κωδικό)";
+      show("rout", true);
+      say("Η απάντηση κλειδώθηκε. Αντίγραψέ τη και επικόλλησέ τη στην απάντηση του email.", "ok");
+      $("rcopy").focus();
+    } catch (e) {
+      say(String(e && e.message) === "toolong" ? "Η απάντηση είναι πολύ μεγάλη για link· γράψε πιο σύντομη." : explain(e), "bad");
+    } finally { $("rgo").disabled = false; }
+  });
+  $("rcopy").addEventListener("click", async () => {
+    const t = $("rlink");
+    try {
+      await navigator.clipboard.writeText(t.value);
+    } catch (_) {
+      t.focus();
+      t.select();
+      try { document.execCommand("copy"); } catch (_) {}
+    }
+    say("Αντιγράφηκε. Επικόλλησέ το στην απάντηση του email.", "ok");
+  });
+
+  $("close").addEventListener("click", wipe);
+  addEventListener("pagehide", wipe);
+  function wipe() {
+    for (const u of urls) URL.revokeObjectURL(u);
+    urls = [];
+    pw = "";
+    blob = null;
+    replyThread = null;
+    for (const id of ["subject", "when", "body", "att", "linkinfo"]) $(id).textContent = "";
+    $("linkbtn").removeAttribute("href");
+    $("rtext").value = "";
+    $("rlink").value = "";
+    show("view", false);
+    show("rout", false);
+    $("title").textContent = "Το μήνυμα έκλεισε";
+    say("Ό,τι ξεκλείδωσες σβήστηκε από τη σελίδα. Για να το ξαναδείς, άνοιξε ξανά το link από το email.");
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>

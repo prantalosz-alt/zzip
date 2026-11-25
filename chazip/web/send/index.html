@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZpOhiuRV5BrepeK9LKys3XjE1CqvQlBib2aEumxtDUE='; style-src 'sha256-mp6uZoDPtQULW48CXCntL9eYY4tTeA5BXhDBawrp7Go='; connect-src https://jvdjxywtpztyvzovbssj.supabase.co; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Zzip · Αρχείο για σένα</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#16181d;--muted:#5d6470;--line:#e2e5ea;--accent:#1f6feb;--ok:#1a7f37;--bad:#c62828}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--card:#1b1e23;--ink:#eceef2;--muted:#9aa3ae;--line:#2c3138;--accent:#4c8dff;--ok:#3fb950;--bad:#ff6b6b}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:20px}
+main{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:460px;width:100%;padding:28px}
+h1{font-size:20px;margin:0 0 4px}
+p{margin:8px 0}
+.muted{color:var(--muted);font-size:14px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:16px 0;font-size:15px}
+dt{color:var(--muted)}dd{margin:0}
+button{width:100%;margin-top:14px;padding:12px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+button.sec{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:14px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+.hide{display:none}
+footer{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Κάποιος σου έστειλε αρχείο</h1>
+<p id="msg" class="muted">Φόρτωση…</p>
+<dl id="info" class="hide">
+<dt>Μέγεθος</dt><dd id="size"></dd>
+<dt>Λήγει</dt><dd id="exp"></dd>
+<dt>Λήψεις</dt><dd id="left"></dd>
+</dl>
+<button id="go" class="hide">Λήψη και αποκρυπτογράφηση</button>
+<div id="bar" class="bar hide"><i id="fill"></i></div>
+<p id="warn" class="bad hide"></p>
+<button id="again" class="sec hide">Αποθήκευση ξανά</button>
+<footer class="muted">Το αρχείο αποκρυπτογραφείται μόνο σε αυτόν τον browser. Το κλειδί είναι στο τέλος του link (μετά το #) και δεν στέλνεται ποτέ σε διακομιστή. Κρυπτογραφήθηκε με το Zzip.</footer>
+</main>
+<script>
+"use strict";
+// BEGIN ZZSEND CORE (also run by the Go tests under node)
+const ZZ = (() => {
+  const CHUNK = 1 << 20, TAG = 16, FIXED = 20, META_MAX = 65536, META_CTR = 0xffffffff;
+  const MAGIC = [0x5a, 0x5a, 0x53, 0x45, 0x4e, 0x44]; // "ZZSEND"
+  const corrupt = () => new Error("corrupt");
+
+  function b64urlDecode(s) {
+    if (!/^[A-Za-z0-9_-]*$/.test(s)) throw new Error("link");
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    const bin = atob(s), out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  // parseFragment: "#<16-char id>.<43-char key>" -> {id, key}
+  function parseFragment(h) {
+    const m = /^#?([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{43})$/.exec(h);
+    if (!m) throw new Error("link");
+    const key = b64urlDecode(m[2]);
+    if (key.length !== 32) throw new Error("link");
+    return { id: m[1], key };
+  }
+
+  function nonce(prefix, ctr) {
+    const n = new Uint8Array(12);
+    n.set(prefix);
+    new DataView(n.buffer).setUint32(8, ctr >>> 0);
+    return n;
+  }
+
+  function aad(header, i, final) {
+    const a = new Uint8Array(header.length + 5);
+    a.set(header);
+    new DataView(a.buffer).setUint32(header.length, i);
+    a[a.length - 1] = final ? 1 : 0;
+    return a;
+  }
+
+  function cipherSize(headerLen, n) {
+    let chunks = Math.floor(n / CHUNK);
+    if (n % CHUNK !== 0 || n === 0) chunks++;
+    return headerLen + n + chunks * TAG;
+  }
+
+  // decrypt(ciphertext Uint8Array, key Uint8Array[32], onProgress?) -> {meta, data}
+  // Version 2 pads the content with meta.pad zero bytes (stripped here); version 1
+  // (links made before Zzip 2.4) has no padding.
+  async function decrypt(ct, keyBytes, onProgress) {
+    if (ct.length < FIXED) throw corrupt();
+    for (let i = 0; i < MAGIC.length; i++) if (ct[i] !== MAGIC[i]) throw corrupt();
+    const version = ct[6];
+    if (version !== 1 && version !== 2) throw new Error("version");
+    if (ct[7] !== 20) throw corrupt();
+    const prefix = ct.slice(8, 16);
+    const ml = new DataView(ct.buffer, ct.byteOffset + 16, 4).getUint32(0);
+    if (ml < TAG || ml > META_MAX || ct.length < FIXED + ml) throw corrupt();
+    const header = ct.slice(0, FIXED + ml);
+    const key = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["decrypt"]);
+    const open = async (iv, data, ad) => {
+      try {
+        return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: ad, tagLength: 128 }, key, data));
+      } catch (_) { throw corrupt(); }
+    };
+    const mj = await open(nonce(prefix, META_CTR), header.subarray(FIXED), header.subarray(0, FIXED));
+    let meta;
+    try { meta = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(mj)); } catch (_) { throw corrupt(); }
+    if (!meta || typeof meta !== "object" || !Number.isSafeInteger(meta.size) || meta.size < 0) throw corrupt();
+    const pad = meta.pad === undefined ? 0 : meta.pad;
+    if (!Number.isSafeInteger(pad) || pad < 0 || (version === 1 && pad !== 0)) throw corrupt();
+    const total = meta.size + pad;
+    if (cipherSize(header.length, total) !== ct.length) throw corrupt();
+    const out = new Uint8Array(total);
+    let off = header.length, w = 0;
+    for (let i = 0; ; i++) {
+      const n = Math.min(ct.length - off, CHUNK + TAG);
+      const final = off + n === ct.length;
+      const p = await open(nonce(prefix, i), ct.subarray(off, off + n), aad(header, i, final));
+      if (!final && p.length !== CHUNK) throw corrupt();
+      out.set(p, w);
+      w += p.length;
+      off += n;
+      if (onProgress) onProgress(w, total);
+      if (final) break;
+    }
+    if (w !== total) throw corrupt();
+    delete meta.pad;
+    meta.name = safeName(String(meta.name || ""), meta.kind);
+    return { meta, data: out.subarray(0, meta.size) };
+  }
+
+  // safeName mirrors Go's core.SafeSendName (the Go tests run both on the same
+  // names): control/format/separator/private-use characters become "_", base
+  // name only, characters Windows forbids become "_", ≤120 characters keeping
+  // the extension, reserved device names (CON, aux.txt, COM1.tar.gz, NFKC
+  // look-alikes) get a "_" prefix, a trailing dot/space a "_" suffix.
+  function reservedWin(s) {
+    let u = s.toUpperCase();
+    const i = u.indexOf(".");
+    if (i >= 0) u = u.slice(0, i);
+    u = u.replace(/ +$/, "");
+    if (["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].includes(u)) return true;
+    return u.length >= 4 && (u.startsWith("COM") || u.startsWith("LPT")) &&
+      ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u00b9", "\u00b2", "\u00b3"].includes(u.slice(3));
+  }
+
+  function safeName(name, kind) {
+    name = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}\uFFFD]/gu, "_").replace(/\\/g, "/");
+    name = name.slice(name.lastIndexOf("/") + 1).replace(/[<>:"|?*]/g, "_").trim().replace(/[. ]+$/, "");
+    if (!name) name = "αρχείο";
+    const r = [...name];
+    if (r.length > 120) {
+      const dot = name.lastIndexOf(".");
+      let ext = dot >= 0 ? [...name.slice(dot)] : [];
+      if (ext.length > 16) ext = [];
+      name = r.slice(0, 120 - ext.length).join("").replace(/[. ]+$/, "") + ext.join("");
+    }
+    if (kind === "zip" && !/\.zip$/i.test(name)) name += ".zip";
+    const k = name.normalize("NFKC");
+    if (reservedWin(name) || reservedWin(k)) name = "_" + name;
+    if (/[. ]$/.test(k)) name += "_";
+    return name;
+  }
+
+  const RISKY = new Set([".exe", ".scr", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
+    ".wsh", ".hta", ".msi", ".msp", ".lnk", ".url", ".reg", ".cpl", ".jar", ".pif"]);
+  function risky(name) {
+    const dot = name.lastIndexOf(".");
+    return dot >= 0 && RISKY.has(name.slice(dot).toLowerCase());
+  }
+  // riskyNames: programs or scripts in the link (the file, or the .zip's entries).
+  function riskyNames(meta) {
+    const out = [];
+    if (risky(meta.name)) out.push(meta.name);
+    for (const f of Array.isArray(meta.files) ? meta.files : []) {
+      const n = safeName(String((f && f.name) || ""), "file");
+      if (risky(n)) out.push(n);
+    }
+    return out;
+  }
+
+  return { parseFragment, decrypt, cipherSize, safeName, risky, riskyNames };
+})();
+// END ZZSEND CORE
+
+(() => {
+  if (typeof document === "undefined") return;
+  const API = "https://jvdjxywtpztyvzovbssj.supabase.co/functions/v1/zzip-send";
+  const APIKEY = "sb_publishable_PUgYLwIYdjsO_c1W2wMX_w_NKf00o9l"; // public by design
+  const $ = (id) => document.getElementById(id);
+  const show = (id, on) => $(id).classList.toggle("hide", !on);
+  const say = (t, cls) => { const m = $("msg"); m.textContent = t; m.className = cls || "muted"; };
+  const human = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+
+  // Read the key once, then take it out of the address bar and history.
+  const frag = location.hash;
+  history.replaceState(null, "", location.pathname + location.search);
+  let link;
+  try { link = ZZ.parseFragment(frag); } catch (_) {
+    $("title").textContent = "Μη έγκυρο link";
+    say("Το link δεν είναι ολόκληρο: πρέπει να τελειώνει σε #… με το κλειδί. Ζήτα από τον αποστολέα να το ξαναστείλει.", "bad");
+    return;
+  }
+
+  async function api(route) {
+    const r = await fetch(API + "/" + route + "?id=" + encodeURIComponent(link.id), {
+      headers: { apikey: APIKEY }, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
+    });
+    if (r.status === 404) throw new Error("gone");
+    if (r.status === 409) throw new Error("notready");
+    if (!r.ok) throw new Error("server");
+    return r.json();
+  }
+
+  function explain(e) {
+    const m = String(e && e.message);
+    if (m === "gone") return "Το link έληξε, ακυρώθηκε ή χρησιμοποιήθηκε ήδη όσες φορές επέτρεπε.";
+    if (m === "notready") return "Ο αποστολέας ανεβάζει ακόμα το αρχείο. Δοκίμασε ξανά σε λίγο.";
+    if (m === "corrupt") return "Το αρχείο δεν αποκρυπτογραφείται: το link αντιγράφηκε λάθος ή το αρχείο αλλοιώθηκε.";
+    if (m === "badsize") return "Ο διακομιστής έδωσε μη έγκυρο μέγεθος αρχείου (πρέπει να είναι από 1 byte έως 50 MB). Το link δεν μπορεί να ανοίξει· ζήτα από τον αποστολέα να το ξαναστείλει.";
+    if (m === "net") return "Η σύνδεση διακόπηκε κατά τη λήψη. Το «Δοκίμασε ξανά» θα κατεβάσει το αρχείο από την αρχή και θα χρησιμοποιήσει μία ακόμα λήψη του link (αν απομένει).";
+    if (m === "version") return "Το αρχείο φτιάχτηκε με νεότερη έκδοση του Zzip· αυτή η σελίδα δεν το διαβάζει.";
+    return "Δεν ήταν δυνατή η σύνδεση. Έλεγξε το internet και δοκίμασε ξανά.";
+  }
+
+  let saved = null;
+  function save() {
+    const a = document.createElement("a");
+    a.href = saved.url;
+    a.download = saved.name;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  addEventListener("pagehide", () => { if (saved) URL.revokeObjectURL(saved.url); });
+
+  async function load() {
+    say("Φόρτωση…");
+    try {
+      const m = await api("meta");
+      if (!okSize(m.size) || !Number.isSafeInteger(m.remaining) || m.remaining < 1) throw new Error("badsize");
+      $("size").textContent = human(m.size);
+      $("exp").textContent = new Date(m.expiresAt).toLocaleString("el-GR", { dateStyle: "medium", timeStyle: "short" });
+      $("left").textContent = m.remaining === 1 ? "απομένει 1 (η τελευταία)" : "απομένουν " + m.remaining;
+      show("info", true);
+      show("go", true);
+      if (!m.ready) { say(explain(new Error("notready"))); $("go").textContent = "Δοκίμασε ξανά"; $("go").onclick = load; return; }
+      say("Το αρχείο είναι κρυπτογραφημένο. Πάτα λήψη για να κατέβει και να ανοίξει εδώ, στον υπολογιστή σου.");
+      $("go").textContent = "Λήψη και αποκρυπτογράφηση";
+      $("go").onclick = run;
+    } catch (e) {
+      $("title").textContent = "Το αρχείο δεν είναι διαθέσιμο";
+      say(explain(e), "bad");
+      show("go", false);
+    }
+  }
+
+  const MAX_CT = 50 * 1024 * 1024; // the server's per-link limit
+  const okSize = (n) => Number.isSafeInteger(n) && n >= 1 && n <= MAX_CT;
+  let ct = null; // the downloaded ciphertext: a retry after a decryption error reuses it
+
+  // fetchCipher uses one download of the link. Network failures become "net".
+  async function fetchCipher(fill) {
+    const net = (e) => (e instanceof Error && ["gone", "notready", "server", "badsize", "corrupt"].includes(e.message)) ? e : new Error("net");
+    try {
+      const d = await api("download");
+      if (!okSize(d.size)) throw new Error("badsize");
+      if (typeof d.url !== "string" || !d.url.startsWith("https://jvdjxywtpztyvzovbssj.supabase.co/storage/v1/object/sign/zzip-send/")) throw new Error("server");
+      const r = await fetch(d.url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+      if (!r.ok || !r.body) throw new Error(r.status === 404 || r.status === 400 ? "gone" : "server");
+      const buf = new Uint8Array(d.size);
+      let got = 0;
+      const rd = r.body.getReader();
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        if (got + value.length > buf.length) throw new Error("corrupt");
+        buf.set(value, got);
+        got += value.length;
+        fill.style.width = (got / buf.length * 80).toFixed(1) + "%";
+      }
+      if (got !== buf.length) throw new Error("net"); // cut short
+      ct = buf;
+    } catch (e) { throw net(e); }
+  }
+
+  async function run() {
+    $("go").disabled = true;
+    show("bar", true);
+    const fill = $("fill");
+    try {
+      if (!ct) {
+        say("Λήψη…");
+        await fetchCipher(fill);
+      }
+      say("Αποκρυπτογράφηση…");
+      const { meta, data } = await ZZ.decrypt(ct, link.key, (w, n) => { fill.style.width = (80 + (n ? w / n : 1) * 20).toFixed(1) + "%"; });
+      saved = { url: URL.createObjectURL(new Blob([data], { type: "application/octet-stream" })), name: meta.name };
+      ct = null; // decrypted: the ciphertext is no longer needed
+      const bad = ZZ.riskyNames(meta);
+      const what = "«" + meta.name + "» (" + human(meta.size) + ")" +
+        (meta.kind === "zip" ? " · συμπιεσμένος φάκελος με " + (meta.files || []).length + " αρχεία" : "");
+      show("go", false);
+      show("again", true);
+      $("again").onclick = save;
+      if (bad.length) {
+        // A program or script: never saved without a deliberate click.
+        $("title").textContent = "Προσοχή: εκτελέσιμο αρχείο";
+        $("warn").textContent = "Προσοχή: εκτελέσιμο αρχείο — " + bad.slice(0, 5).join(", ") + (bad.length > 5 ? "…" : "") +
+          ". Μπορεί να τρέξει πρόγραμμα στον υπολογιστή σου. Αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.";
+        show("warn", true);
+        say("Αποκρυπτογραφήθηκε: " + what + ".", "muted");
+        $("again").textContent = "Αποθήκευση παρ' όλα αυτά";
+        return;
+      }
+      save();
+      $("title").textContent = "Έτοιμο";
+      say("Αποθηκεύτηκε: " + what + ". Αν δεν το βλέπεις, πάτα «Αποθήκευση ξανά».", "ok");
+    } catch (e) {
+      say(explain(e), "bad");
+      show("bar", false);
+      const m = String(e && e.message);
+      if (m === "gone" || m === "badsize") { show("go", false); return; }
+      $("go").disabled = false;
+      $("go").textContent = ct ? "Δοκίμασε ξανά την αποκρυπτογράφηση" : "Δοκίμασε ξανά (νέα λήψη)";
+    }
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>

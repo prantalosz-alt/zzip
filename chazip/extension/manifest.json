@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Zzip — Κωδικοί",
+  "short_name": "Zzip",
+  "version": "2.6.2",
+  "description": "Συμπλήρωση κωδικών από το Zzip. Η θυρίδα ξεκλειδώνει μόνο μέσα στο Zzip.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArglxjw2FK7O/C53anSx4H/WfCyavhSmHVpN0hrJcAaCAhvU6AL7YnO/sDiDbCiTllSSNUnpqDGsGWmAohQoi6srHok1Ww5ojlc3d7Ddld9slM+gKSt57MNFQckNCX/kCsH8ZOxEWwuqfUWIwkmNDiBNmXB9/oB+0q+CeklAdDD+B+pyeH+8/N2FoI5e6z0ERddqY1BRl6afm8aKY427aC2a7whoyctIM/PF3dltQI9QRKAZB9RIRqvOjwjWF2j9OeazBoFPIFWKg3TZMrm7lx28C3tiga0/6GMZEcNkG1fEEqMI/trDp1+oRzJqZEfvaxWwSUxNbIDevVn02zH5AmQIDAQAB",
+  "minimum_chrome_version": "110",
+  "permissions": [
+    "nativeMessaging",
+    "activeTab",
+    "scripting"
+  ],
+  "optional_host_permissions": [
+    "https://mail.google.com/*",
+    "https://outlook.live.com/*",
+    "https://outlook.office.com/*"
+  ],
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "action": {
+    "default_title": "Zzip — Κωδικοί (Ctrl+Shift+L)",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L"
+      },
+      "description": "Άνοιγμα του Zzip για συμπλήρωση"
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  }
+}

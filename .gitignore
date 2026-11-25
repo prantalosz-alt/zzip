@@ -1,0 +1,10 @@
+# build output
+*.exe
+*.test
+/out/
+chazip/Zzip.exe
+chazip/chazip
+# never: signing keys stay off GitHub
+*.pem
+*private-key*
+secrets/
