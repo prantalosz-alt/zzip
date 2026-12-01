@@ -125,6 +125,7 @@ P="$STAGE/Zzip-$VERSION"
 mkdir -p "$P"
 cp installer/Zzip.exe "$P/Zzip.exe"
 cp ΔΙΑΒΑΣΕ_ΜΕ.txt ΑΛΛΑΓΕΣ.txt "$P/"
+[ -f ΕΠΑΛΗΘΕΥΣΗ.txt ] && cp ΕΠΑΛΗΘΕΥΣΗ.txt "$P/"
 cp installer/third-party.txt "$P/ΑΔΕΙΕΣ_ΤΡΙΤΩΝ.txt"
 cp -r extension "$P/extension"
 rm -f "$P/extension/KEY.txt"                       # not needed: the key is in manifest.json
@@ -187,6 +188,7 @@ step "9. SHA256SUMS-$VERSION.txt"
 	files=("Zzip-Setup-$VERSION.exe" "Zzip-Portable-$VERSION.zip")
 	[ -f "$UPD_ZIP" ] && files+=("$UPD_ZIP")
 	files+=("Zzip-Extension-$VERSION.zip" "Zzip-Extension-$VERSION-unpacked.zip" "DEPS-$VERSION.txt")
+	cp "$ROOT/ΕΠΑΛΗΘΕΥΣΗ.txt" . 2>/dev/null && files+=("ΕΠΑΛΗΘΕΥΣΗ.txt")
 	sha256sum "${files[@]}" > "SHA256SUMS-$VERSION.txt"
 	cat "SHA256SUMS-$VERSION.txt"
 )

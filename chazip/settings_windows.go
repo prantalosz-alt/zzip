@@ -47,13 +47,14 @@ func (a *app) showSettings() {
 	var dlg *walk.Dialog
 	var ok, cancel *walk.PushButton
 	var cAssoc, cScan, cLogin, cMenu, cPanic, cPanicOn, cUpd, cDen *walk.CheckBox
-	var cSessAsk, cSessLock, cSessRelock, cSessPw, cAct, cTray *walk.CheckBox
+	var cSessAsk, cSessLock, cSessRelock, cSessPw, cAct, cTray, cHello *walk.CheckBox
 	var cSessDur *walk.CheckBox
 	var cbIdle, cbLang *walk.ComboBox
 	sessAsk := settingOn("SessionAsk", true)
 	sessLock := settingOn("SessionEndOnLock", true)
 	sessRelock := settingOn("SessionRelockExtracted", true)
 	sessPw := settingOn("SessionUnlocksPasswords", false)
+	hello := helloEnabled()
 	idleIdx := sessionTimeoutIndex(getSetting("SessionIdleMin"))
 	sessDur := settingOn(sessionAskDurSetting, true)
 	idleLabels := make([]string, len(sessionTimeouts))
@@ -136,6 +137,8 @@ func (a *app) showSettings() {
 						CheckBox{Alignment: AlignHNearVCenter, AssignTo: &cSessRelock, Checked: sessRelock, Text: T("Κλείδωσε ξανά τα αρχεία που ξεκλείδωσα όταν τελειώνει η συνεδρία")},
 						CheckBox{Alignment: AlignHNearVCenter, AssignTo: &cSessPw, Checked: sessPw, Text: T("Ξεκλείδωσε και τους Κωδικούς με τη συνεδρία (αν έχουν τον ίδιο κωδικό)")},
 						TextLabel{Text: "    " + sessionNote, TextColor: gdiColor(cMuted), MinSize: Size{Width: 500}},
+						CheckBox{Alignment: AlignHNearVCenter, AssignTo: &cHello, Checked: hello, Text: T("Ξεκλείδωμα συνεδρίας με Windows Hello (PIN ή δαχτυλικό)")},
+						TextLabel{Text: "    " + T(helloNote), TextColor: gdiColor(cMuted), MinSize: Size{Width: 500}},
 					),
 					uiCardBox(nil,
 						secLabel(T("Ανάκτηση")),
@@ -160,6 +163,7 @@ func (a *app) showSettings() {
 						den = cDen.Checked()
 						actOn = cAct.Checked()
 						sessAsk, sessLock, sessRelock, sessPw = cSessAsk.Checked(), cSessLock.Checked(), cSessRelock.Checked(), cSessPw.Checked()
+						hello = cHello.Checked()
 						sessDur = cSessDur.Checked()
 						if i := cbIdle.CurrentIndex(); i >= 0 {
 							idleIdx = i
@@ -203,6 +207,12 @@ func (a *app) showSettings() {
 		walk.MsgBox(a.mw, appName, T("Η γλώσσα άλλαξε. Μερικές ετικέτες αλλάζουν μετά την επανεκκίνηση του Zzip."), walk.MsgBoxIconInformation)
 	}
 	boolSetting(sessionAskDurSetting, sessDur)
+	switch {
+	case hello && !helloEnabled():
+		a.helloEnable() // Hello asks once; the option turns on only if it all works
+	case !hello && (helloEnabled() || settingOn(helloSettingOn, false)):
+		a.helloDisable()
+	}
 	a.refreshSessionUI()
 	boolSetting("CloseToTray", toTray)
 	if toTray && a.tray == nil {

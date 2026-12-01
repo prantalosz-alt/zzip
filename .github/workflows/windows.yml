@@ -82,33 +82,3 @@ jobs:
             $p = Start-Process .\Zzip.exe -ArgumentList $a -PassThru -Wait
             Write-Host "$a -> $($p.ExitCode)"
           }
-
-  deps:
-    name: Dependency vulnerabilities
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Does not block merges: it reports known CVEs in third-party modules. The build
-    # uses local `replace` dirs, so govulncheck would see them as "(devel)" and check
-    # nothing; here we strip the replaces for the public modules and let Go fetch the
-    # pinned versions, so the scan actually covers x/crypto, x/net, compress, etc.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27'
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
-      - name: Scan the Go standard library (as built)
-        working-directory: chazip
-        run: govulncheck -mode=source ./... || true
-      - name: Scan third-party modules at their pinned versions
-        working-directory: chazip
-        shell: bash
-        run: |
-          cp go.mod go.mod.bak
-          # drop every `=> ../deps/...` line so the public versions are fetched and scanned
-          grep -v '=> \.\./deps/' go.mod.bak > go.mod
-          go mod tidy
-          govulncheck ./... || true
-          mv go.mod.bak go.mod

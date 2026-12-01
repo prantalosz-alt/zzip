@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -16,6 +18,7 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/chacha20poly1305"
+	"golang.org/x/crypto/hkdf"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -29,6 +32,17 @@ const (
 	saltLen   = 32
 	prefixLen = 16 // 16-byte random prefix + 8-byte counter = 24-byte XChaCha nonce
 	headerLen = 4 + 1 + 1 + 4 + 4 + 1 + 4 + saltLen + prefixLen
+
+	// VersionCommitted (v6) is the opt-in key-committing format: the same as v1, with a
+	// 32-byte commitment to the derived key appended to the header. XChaCha20-Poly1305 is
+	// not key-committing, so without this a single ciphertext could, in theory, be crafted
+	// to open under two different keys (a partitioning-oracle class). The commitment ties
+	// the header+ciphertext to exactly one key. The whole header (commitment included) is
+	// authenticated as associated data. Read is backward compatible: v1 files still open
+	// everywhere; only v6 files need Zzip 2.8.0+. Opt-in via Params.Commit.
+	VersionCommitted   = 6
+	commitLen          = 32
+	headerLenCommitted = headerLen + commitLen
 
 	// Limits for KDF settings read from a file: never more than what Zzip itself writes,
 	// so a crafted file cannot make the app allocate huge memory or spin for minutes.
@@ -48,6 +62,10 @@ type Params struct {
 	// a decoy-only deniable archive, which looks exactly like one with a hidden part
 	// (see CreateDeniable). Not stored in files; ignored by everything else.
 	Deniable bool
+	// Commit makes a new password archive the key-committing v6 format (opt-in "maximum
+	// security"). Write-time only, like Deniable: not a stored numeric parameter. A v6
+	// file needs Zzip 2.8.0+ to open; v1 files are unaffected.
+	Commit bool
 }
 
 // MaxParams is the "highest level" setting: 1 GiB memory, 4 passes, 4 lanes.
@@ -112,6 +130,7 @@ type header struct {
 	eph    []byte
 	recip  []stanza
 	signer []byte // Ed25519 key of the sender (v3)
+	commit []byte // v6 only: the key commitment, a slice into raw
 }
 
 func newHeader(p Params) (*header, error) {
@@ -125,15 +144,25 @@ func newHeader(p Params) (*header, error) {
 	if _, err := rand.Read(h.prefix); err != nil {
 		return nil, err
 	}
-	b := make([]byte, 0, headerLen)
+	ver := byte(Version)
+	size := headerLen
+	if p.Commit {
+		ver, size = VersionCommitted, headerLenCommitted
+	}
+	b := make([]byte, 0, size)
 	b = append(b, Magic...)
-	b = append(b, Version, kdfArgon2id)
+	b = append(b, ver, kdfArgon2id)
 	b = binary.BigEndian.AppendUint32(b, p.MemKiB)
 	b = binary.BigEndian.AppendUint32(b, p.Time)
 	b = append(b, p.Threads)
 	b = binary.BigEndian.AppendUint32(b, h.chunk)
 	b = append(b, h.salt...)
 	b = append(b, h.prefix...)
+	if p.Commit {
+		h.version = VersionCommitted
+		b = append(b, make([]byte, commitLen)...) // filled by sealCommit before the header is written
+		h.commit = b[len(b)-commitLen:]
+	}
 	h.raw = b
 	return h, nil
 }
@@ -152,10 +181,15 @@ func readHeader(r io.Reader) (*header, error) {
 	if b[4] == VersionDeniable && b[5] == kdfArgon2id {
 		return readHeaderDeniable(r, b)
 	}
-	if b[4] != Version || b[5] != kdfArgon2id {
+	committed := b[4] == VersionCommitted && b[5] == kdfArgon2id
+	if b[4] != Version && !committed || b[5] != kdfArgon2id {
 		return nil, errors.New(msgf("Μη υποστηριζόμενη έκδοση αρχείου (%d)", b[4]))
 	}
-	rest := make([]byte, headerLen-6)
+	size := headerLen
+	if committed {
+		size = headerLenCommitted
+	}
+	rest := make([]byte, size-6)
 	if _, err := io.ReadFull(r, rest); err != nil {
 		return nil, ErrNotArchive
 	}
@@ -169,6 +203,10 @@ func readHeader(r io.Reader) (*header, error) {
 	o += 13
 	h.salt = b[o : o+saltLen]
 	h.prefix = b[o+saltLen : o+saltLen+prefixLen]
+	if committed {
+		h.version = VersionCommitted
+		h.commit = b[o+saltLen+prefixLen : o+saltLen+prefixLen+commitLen]
+	}
 	if h.chunk != ChunkSize { // Zzip only writes 1 MiB chunks
 		return nil, ErrCorrupt
 	}
@@ -197,10 +235,50 @@ func deriveKey(password string, h *header) []byte {
 	return argonKey(pw, h.salt, h.params.Time, h.params.MemKiB, h.params.Threads)
 }
 
+// derivedKeys turns the password into the file key, and for v6 also the key commitment.
+// v1 (and every legacy format) keeps the Argon2id output AS the key, byte for byte, so old
+// files are unchanged. v6 runs the Argon2id output through HKDF-SHA256 into two independent
+// 32-byte values with distinct labels: the encryption key and the commitment. The caller
+// clears both.
+func derivedKeys(password string, h *header) (encKey, commit []byte) {
+	master := deriveKey(password, h)
+	if h.version != VersionCommitted {
+		return master, nil
+	}
+	defer clear(master)
+	return hkdfKey(master, "zzip file key v6"), hkdfKey(master, "zzip commit v6")
+}
+
+func hkdfKey(master []byte, label string) []byte {
+	out := make([]byte, 32)
+	r := hkdf.New(sha256.New, master, nil, []byte(label))
+	if _, err := io.ReadFull(r, out); err != nil {
+		panic("hkdf: " + err.Error()) // reading from HKDF never fails for 32 bytes
+	}
+	return out
+}
+
 func newAEAD(password string, h *header) (cipher.AEAD, error) {
-	key := deriveKey(password, h)
-	defer clear(key)
-	return chacha20poly1305.NewX(key)
+	encKey, commit := derivedKeys(password, h)
+	defer clear(encKey)
+	if h.version == VersionCommitted { // verify the key commitment before trusting the AEAD
+		ok := len(commit) == len(h.commit) && subtle.ConstantTimeCompare(commit, h.commit) == 1
+		clear(commit)
+		if !ok {
+			return nil, ErrWrongPassword
+		}
+	}
+	return chacha20poly1305.NewX(encKey)
+}
+
+// sealCommit is newAEAD for WRITING a v6 header: it fills h.commit (a slice into h.raw)
+// before the header is written, and returns the AEAD built from the encryption key.
+func sealCommit(password string, h *header) (cipher.AEAD, error) {
+	encKey, commit := derivedKeys(password, h)
+	defer clear(encKey)
+	copy(h.commit, commit)
+	clear(commit)
+	return chacha20poly1305.NewX(encKey)
 }
 
 func nonce(h *header, counter uint64) []byte {
@@ -242,12 +320,21 @@ func newEncryptWriterSalt(w io.Writer, password string, p Params, salt []byte) (
 		return nil, err
 	}
 	copy(h.salt, salt)
-	copy(h.raw[headerLen-prefixLen-saltLen:], salt) // the header written carries the old salt
-	aead, err := newAEAD(password, h)
+	// the header written carries the old salt (offset is the same for v1 and v6)
+	copy(h.raw[len(h.raw)-len(h.commit)-prefixLen-saltLen:len(h.raw)-len(h.commit)-prefixLen], salt)
+	aead, err := writeAEAD(password, h)
 	if err != nil {
 		return nil, err
 	}
 	return startWriterOwned(w, h, aead)
+}
+
+// writeAEAD builds the AEAD for writing a header, filling the v6 commitment when present.
+func writeAEAD(password string, h *header) (cipher.AEAD, error) {
+	if h.version == VersionCommitted {
+		return sealCommit(password, h)
+	}
+	return newAEAD(password, h)
 }
 
 // NewEncryptWriter writes the header to w and returns a writer that encrypts.
@@ -259,7 +346,7 @@ func NewEncryptWriter(w io.Writer, password string, p Params) (io.WriteCloser, e
 	if err != nil {
 		return nil, err
 	}
-	aead, err := newAEAD(password, h)
+	aead, err := writeAEAD(password, h)
 	if err != nil {
 		return nil, err
 	}

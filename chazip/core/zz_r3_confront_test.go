@@ -72,7 +72,7 @@ func TestR3ChunkOrdering(t *testing.T) {
 		name string
 		blob []byte
 	}{
-		{"swap c0/c1", cat(hdr, c1, c0, c2)},               // ordering via nonce counter
+		{"swap c0/c1", cat(hdr, c1, c0, c2)},                // ordering via nonce counter
 		{"duplicate c0 (replay)", cat(hdr, c0, c0, c1, c2)}, // replay
 		{"drop middle c1", cat(hdr, c0, c2)},                // clean removal, no byte flipped
 		{"drop final c2", cat(hdr, c0, c1)},                 // c1 (sealed Normal) now read as Final

@@ -224,6 +224,11 @@ func (a *app) sessionAdd(pw string) (int, error) {
 	if added {
 		a.sess.probed = map[string]bool{} // a new password may open what the others did not
 		a.unlockOthersFromSession()
+		if helloEnabled() { // keep Windows Hello in step: sealing needs no prompt
+			if err := a.helloReseal(); err != nil {
+				a.setStatus(Tf("Windows Hello: δεν ενημερώθηκε: %s", errText(err)))
+			}
+		}
 	}
 	a.refreshSessionUI()
 	return i, nil
@@ -514,6 +519,9 @@ func (a *app) showSessionDialog() {
 		}},
 		PushButton{Text: T("Τα αρχεία μου…"), OnClicked: func() { action = 3; pw = ""; pwE.SetText(""); dlg.Accept() }},
 	}
+	if !active && helloEnabled() { // PIN / fingerprint instead of typing the password
+		buttons = append([]Widget{PushButton{Text: T("🔑 Windows Hello"), OnClicked: func() { action = 4; pwE.SetText(""); dlg.Accept() }}}, buttons...)
+	}
 	if active {
 		buttons = append(buttons, PushButton{Text: T("🔒 Κλείδωμα όλων"), OnClicked: func() { action = 2; pwE.SetText(""); dlg.Accept() }})
 	}
@@ -550,6 +558,8 @@ func (a *app) showSessionDialog() {
 		a.lockAllButton()
 	case 3:
 		a.showPage(pageMyFiles)
+	case 4:
+		a.helloStartSession()
 	}
 }
 
