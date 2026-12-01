@@ -12,8 +12,11 @@ import (
 	"chazip/core"
 )
 
-// partNames: the lines of «Πώς υπολογίζεται».
-var partNames = [...]string{"Ρυθμίσεις του Zzip", "Έγγραφα", "Δίσκος", "Browser"}
+// partNames: the lines of «Πώς υπολογίζεται». A function, not a var: the translation
+// must happen after setLang, which runs long after package variables are built.
+func partNames() [4]string {
+	return [4]string{T("Ρυθμίσεις του Zzip"), T("Έγγραφα"), T("Δίσκος"), T("Browser")}
+}
 
 // dashParts: the parts of the overall score; base is the «Προστασία» part.
 func dashParts(in dashInputs, base int) []core.Part {
@@ -91,17 +94,25 @@ type partLine struct {
 
 const trendDays = 30
 
-var protMeaning = map[string]string{
-	"docs":    "Τι σημαίνει: Μετρά πόσα PDF, Word, Excel και κείμενα είναι κλειδωμένα και πού έμειναν ανοιχτά. Δεν εγγυάται ότι δεν υπάρχει κανένα ίχνος.",
-	"disk":    "Τι σημαίνει: Μετρά πόσο προστατεύει ο δίσκος ό,τι σβήνεις ή αφήνεις ανοιχτό· το BitLocker μετρά περισσότερο. Ό,τι είναι «άγνωστο» δεν μετρά.",
-	"browser": "Τι σημαίνει: Μετρά αν κωδικοί, ιστορικό και cookies υπάρχουν μόνο κλειδωμένα. Δεν βλέπει τι κρατά ο λογαριασμός σου στο cloud.",
+// protMeaning: «Τι σημαίνει» of one card. A function, not a map var, so the text is
+// translated when it is shown and not when the package is loaded.
+func protMeaning(card string) string {
+	switch card {
+	case "docs":
+		return T("Τι σημαίνει: Μετρά πόσα PDF, Word, Excel και κείμενα είναι κλειδωμένα και πού έμειναν ανοιχτά. Δεν εγγυάται ότι δεν υπάρχει κανένα ίχνος.")
+	case "disk":
+		return T("Τι σημαίνει: Μετρά πόσο προστατεύει ο δίσκος ό,τι σβήνεις ή αφήνεις ανοιχτό· το BitLocker μετρά περισσότερο. Ό,τι είναι «άγνωστο» δεν μετρά.")
+	case "browser":
+		return T("Τι σημαίνει: Μετρά αν κωδικοί, ιστορικό και cookies υπάρχουν μόνο κλειδωμένα. Δεν βλέπει τι κρατά ο λογαριασμός σου στο cloud.")
+	}
+	return ""
 }
 
 // protCards builds the cards (only those with inputs).
 func protCards(in dashInputs, log *actLog, rng int) []protCard {
 	var out []protCard
 	if in.DocsOn {
-		c := protCard{ID: "docs", Title: "Προστασία εγγράφων"}
+		c := protCard{ID: "docs", Title: T("Προστασία εγγράφων")}
 		cs := core.DocChecks(in.Docs)
 		c.Score, c.Known = core.ScoreChecks(cs)
 		for t := core.DocType(0); t < core.DocTypes; t++ {
@@ -113,7 +124,7 @@ func protCards(in dashInputs, log *actLog, rng int) []protCard {
 		out = append(out, c)
 	}
 	if len(in.Drives) > 0 {
-		c := protCard{ID: "disk", Title: "Προστασία δίσκου"}
+		c := protCard{ID: "disk", Title: T("Προστασία δίσκου")}
 		c.Score, c.Known = core.DiskScore(in.Drives)
 		sel := 0
 		for i, d := range in.Drives {
@@ -133,7 +144,7 @@ func protCards(in dashInputs, log *actLog, rng int) []protCard {
 		out = append(out, c)
 	}
 	if len(in.BrowserInfo) > 0 {
-		c := protCard{ID: "browser", Title: "Προστασία browser"}
+		c := protCard{ID: "browser", Title: T("Προστασία browser")}
 		c.Score, c.Known = core.BrowserScore(in.BrowserInfo)
 		sel := 0
 		for i, b := range in.BrowserInfo {
@@ -150,7 +161,7 @@ func protCards(in dashInputs, log *actLog, rng int) []protCard {
 	back := map[int]int64{rangeToday: 1, range7: 7, range30: 30}[rng]
 	for i := range out {
 		c := &out[i]
-		c.Meaning = protMeaning[c.ID]
+		c.Meaning = protMeaning(c.ID)
 		if len(c.Tabs) < 2 {
 			c.Tabs, c.TabIDs = nil, nil
 		}
@@ -181,14 +192,27 @@ func protCards(in dashInputs, log *actLog, rng int) []protCard {
 
 // deltaTextGR: «12 από χθες», «ίδιο με χθες».
 func deltaTextGR(d, rng int) string {
-	since := map[int]string{rangeToday: "από χθες", range7: "από πριν 7 ημέρες", range30: "από πριν 30 ημέρες"}[rng]
-	switch {
-	case d > 0:
-		return fmt.Sprintf("%d %s", d, since)
-	case d < 0:
-		return fmt.Sprintf("%d %s", -d, since)
+	if d < 0 {
+		d = -d
 	}
-	return "ίδιο με " + strings.TrimPrefix(since, "από ")
+	switch rng {
+	case rangeToday:
+		if d == 0 {
+			return T("ίδιο με χθες")
+		}
+		return Tf("%d από χθες", d)
+	case range7:
+		if d == 0 {
+			return T("ίδιο με πριν 7 ημέρες")
+		}
+		return Tf("%d από πριν 7 ημέρες", d)
+	case range30:
+		if d == 0 {
+			return T("ίδιο με πριν 30 ημέρες")
+		}
+		return Tf("%d από πριν 30 ημέρες", d)
+	}
+	return ""
 }
 
 // whereGR: the places with plaintext documents, most first («Λήψεις 7 · Επιφάνεια 5»).
@@ -202,7 +226,7 @@ func whereGR(n [core.DocPlaces]int) string {
 	sort.SliceStable(idx, func(a, b int) bool { return n[idx[a]] > n[idx[b]] })
 	var parts []string
 	for _, p := range idx {
-		parts = append(parts, fmt.Sprintf("%s %d", core.DocPlaceNames[p], n[p]))
+		parts = append(parts, fmt.Sprintf("%s %d", T(core.DocPlaceNames[p]), n[p]))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -210,7 +234,8 @@ func whereGR(n [core.DocPlaces]int) string {
 // protPartLines: «Πώς υπολογίζεται».
 func protPartLines(in dashInputs) []partLine {
 	var out []partLine
-	names := map[string]string{"base": partNames[0], "docs": partNames[1], "disk": partNames[2], "browser": partNames[3]}
+	pn := partNames()
+	names := map[string]string{"base": pn[0], "docs": pn[1], "disk": pn[2], "browser": pn[3]}
 	for _, p := range dashParts(in, scoreOf(baseFactors(in))) {
 		out = append(out, partLine{Name: names[p.ID], Weight: int(p.Weight), Score: p.Score, Known: p.Known})
 	}
@@ -221,11 +246,11 @@ func protPartLines(in dashInputs) []partLine {
 func protFixButton(fix string) string {
 	switch {
 	case strings.HasPrefix(fix, "lock:"):
-		return "Κλείδωσέ τα"
+		return T("Κλείδωσέ τα")
 	case fix == "scan":
-		return "Σάρωση τώρα"
+		return T("Σάρωση τώρα")
 	}
-	return "Διόρθωσε"
+	return T("Διόρθωσε")
 }
 
 // protNeeds: «Χρειάζεσαι εσύ» items from the cards' checks (every drive and every
@@ -246,7 +271,7 @@ func protNeeds(in dashInputs, sn snoozes) []dashNeed {
 		}
 		title := c.Title
 		if ctxName != "" {
-			title += " · " + ctxName
+			title = Tf("%s · %s", title, ctxName)
 		}
 		out = append(out, dashNeed{ID: id, Count: count, Title: title, Sub: capFirst(c.Sub) + ".",
 			Button: protFixButton(c.Fix), Go: goProt, Arg: c.Fix + "|" + ctx, Gain: g})
@@ -257,12 +282,13 @@ func protNeeds(in dashInputs, sn snoozes) []dashNeed {
 			n := 0
 			if i < int(core.DocTypes) {
 				n = in.Docs.Counts.UnlockedOf(core.DocType(i))
-				c.Title = fmt.Sprintf("%d ξεκλείδωτα %s", n, core.DocTypeNames[i])
-				if n == 1 {
-					c.Title = "1 ξεκλείδωτο " + core.DocTypeNames[i]
+				if pluralIsOne(curLang(), n) {
+					c.Title = Tf("1 ξεκλείδωτο %s", T(core.DocTypeNames[i]))
+				} else {
+					c.Title = Tf("%d ξεκλείδωτα %s", n, T(core.DocTypeNames[i]))
 				}
 				if w := whereGR(in.Docs.Counts.Unlocked[i]); w != "" {
-					c.Sub = "Στα " + w + ". Κλείδωσέ τα με τον κωδικό της συνεδρίας· τα πρωτότυπα σβήνονται αφού επαληθευτεί το κλείδωμα"
+					c.Sub = Tf("Στα %s. Κλείδωσέ τα με τον κωδικό της συνεδρίας· τα πρωτότυπα σβήνονται αφού επαληθευτεί το κλείδωμα", w)
 				}
 			}
 			add("docs", "", "", c, n)

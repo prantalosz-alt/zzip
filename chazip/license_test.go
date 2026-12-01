@@ -4,7 +4,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,12 +18,11 @@ func signLicense(priv ed25519.PrivateKey, l License) string {
 }
 
 func TestLicense(t *testing.T) {
-	seedB64, err := os.ReadFile("/home/claude/secrets/license-private-key.txt")
-	if err != nil {
-		t.Skip("no signing key here")
-	}
-	seed, _ := base64.StdEncoding.DecodeString(strings.TrimSpace(string(seedB64)))
-	priv := ed25519.NewKeyFromSeed(seed)
+	// A throw-away key: the test never touches the real signing key.
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	saved := licensePub
+	licensePub = pub
+	t.Cleanup(func() { licensePub = saved })
 	now := time.Date(2026, 11, 13, 0, 0, 0, 0, time.UTC)
 	start := now.AddDate(0, 0, -10)
 	if st := licenseStatus(now, start, ""); st.Expired || st.Licensed {

@@ -25,7 +25,7 @@ func runWipeDiskHelper(args []string) int {
 // warning box on top of everything, «Όχι» by default; true only on «Ναι».
 func elevatedConfirm(text string) bool {
 	t, err1 := windows.UTF16PtrFromString(text)
-	c, err2 := windows.UTF16PtrFromString(appName + " (διαχειριστής): επιβεβαίωση")
+	c, err2 := windows.UTF16PtrFromString(Tf("%s (διαχειριστής): επιβεβαίωση", appName))
 	if err1 != nil || err2 != nil {
 		return false
 	}
@@ -49,7 +49,7 @@ type wipeRun struct {
 // says no to UAC. Call Poll every second or so, Stop to cancel, Close when done.
 func startWipeDiskElevated(d core.Disk, m core.WipeMethod) (*wipeRun, error) {
 	if d.System {
-		return nil, errors.New("ο δίσκος προστατεύεται και δεν σβήνεται: " + d.Reason)
+		return nil, errors.New(Tf("ο δίσκος προστατεύεται και δεν σβήνεται: %s", d.Reason))
 	}
 	dir, id, err := core.NewWipeRun()
 	if err != nil {

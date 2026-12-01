@@ -16,7 +16,7 @@ import (
 
 var fast = Params{MemKiB: 8 * 1024, Time: 1, Threads: 1}
 
-const pw = "Αβγ-correct-horse-9!x" // 21 chars, Greek too
+const pw = "Αβγ-correct-horse-9!xQz7#vLm2" // Greek too; strong enough (CheckNewPassword)
 
 func roundtrip(t *testing.T, data []byte) {
 	var buf bytes.Buffer

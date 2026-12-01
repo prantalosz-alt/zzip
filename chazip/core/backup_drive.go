@@ -70,7 +70,7 @@ func MatchBackupDrive(d BackupDest, drives []BackupDrive, hasRepo func(root, rep
 func DriveName(d BackupDrive) string {
 	letter := strings.TrimSuffix(d.Root, `\`)
 	if strings.TrimSpace(d.Label) == "" {
-		return "Δίσκος " + letter
+		return msgf("Δίσκος %s", letter)
 	}
 	return strings.TrimSpace(d.Label) + " (" + letter + ")"
 }

@@ -87,8 +87,7 @@ func randomName() string {
 // openEntryFile unlocks one entry to a private folder and opens it with its program
 // (Word, Excel…; text and PDF open in memory instead: openEntry in memview_windows.go).
 func (a *app) openEntryFile(name string) {
-	if isProgramFile(name) && walk.MsgBox(a.mw, appName, "Το «"+filepath.Base(name)+"» είναι πρόγραμμα ή σενάριο εντολών.\n\n"+
-		"Αυτό είναι πρόγραμμα. Άνοιγμα μόνο αν εμπιστεύεσαι τον αποστολέα.\n\nΆνοιγμα;",
+	if isProgramFile(name) && walk.MsgBox(a.mw, appName, Tf("Το «%s» είναι πρόγραμμα ή σενάριο εντολών.\n\nΑυτό είναι πρόγραμμα. Άνοιγμα μόνο αν εμπιστεύεσαι τον αποστολέα.\n\nΆνοιγμα;", filepath.Base(name)),
 		walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -100,7 +99,7 @@ func (a *app) openEntryFile(name string) {
 	prepareOpenRoot()
 	if !openRootEncrypted() && !efsWarned {
 		efsWarned = true
-		if walk.MsgBox(a.mw, appName, efsMissingNote+"\n\nΣυνέχεια;", walk.MsgBoxOKCancel|walk.MsgBoxIconWarning) != walk.DlgCmdOK {
+		if walk.MsgBox(a.mw, appName, T(efsMissingNote)+"\n\n"+T("Συνέχεια;"), walk.MsgBoxOKCancel|walk.MsgBoxIconWarning) != walk.DlgCmdOK {
 			return
 		}
 	}
@@ -111,9 +110,9 @@ func (a *app) openEntryFile(name string) {
 	dir := filepath.Join(openRoot(), randomName())
 	// a neutral random name: Word/Excel/Windows record the names of opened files
 	// (recent lists, jump lists, MRU), so the real name never reaches them
-	path := filepath.Join(dir, "Έγγραφο-"+randomName()[:6]+filepath.Ext(name))
+	path := filepath.Join(dir, openCopyPrefix+randomName()[:6]+filepath.Ext(name))
 	gen := a.lockGen
-	a.run("Ξεκλείδωμα για άνοιγμα…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Ξεκλείδωμα για άνοιγμα…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		prepareOpenRoot() // again: the root may have been wiped meanwhile (before the folder is made)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", err
@@ -132,14 +131,15 @@ func (a *app) openEntryFile(name string) {
 			return "", core.ErrArchiveSwapped
 		}
 		copyMOTW(arc, path)
-		if foreign {
-			markFromInternet(path) // someone else's file: Protected View / SmartScreen as if downloaded
+		if foreign || policyForTempOpen(name).markWeb {
+			// someone else's file, or any program/script: Protected View / SmartScreen as if downloaded
+			markFromInternet(path)
 		}
 		staleCh := make(chan bool, 1)
 		a.mw.Synchronize(func() { staleCh <- gen != a.lockGen })
 		if ctx.Err() != nil || <-staleCh { // panic / screen lock meanwhile: never open it
 			wipeDir(dir)
-			return "", errors.New("ακυρώθηκε")
+			return "", errors.New(T("ακυρώθηκε"))
 		}
 		st, err := os.Stat(path)
 		if err != nil {
@@ -156,7 +156,7 @@ func (a *app) openEntryFile(name string) {
 			return "", err
 		}
 		a.mw.Synchronize(func() { s.proc = proc })
-		return quietPrefix + fmt.Sprintf("Άνοιξε το «%s». Όταν το κλείσεις, ξανακλειδώνεται αυτόματα μέσα στο αρχείο.", filepath.Base(name)), nil
+		return quietPrefix + Tf("Άνοιξε το «%s». Όταν το κλείσεις, ξανακλειδώνεται αυτόματα μέσα στο αρχείο.", filepath.Base(name)), nil
 	})
 }
 
@@ -204,18 +204,18 @@ func (a *app) finishSession(s *openSession) {
 		windows.CloseHandle(s.proc)
 		s.proc = 0
 	}
-	a.run("Ξανακλείδωμα του «"+filepath.Base(s.name)+"»…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(Tf("Ξανακλείδωμα του «%s»…", filepath.Base(s.name)), func(ctx context.Context, prog core.Progress) (string, error) {
 		st, err := os.Stat(s.path)
 		changed := err == nil && (st.Size() != s.size || !st.ModTime().Equal(s.mod))
-		msg := "Το «" + filepath.Base(s.name) + "» έκλεισε χωρίς αλλαγές· το προσωρινό αντίγραφο σβήστηκε."
+		msg := Tf("Το «%s» έκλεισε χωρίς αλλαγές· το προσωρινό αντίγραφο σβήστηκε.", filepath.Base(s.name))
 		if changed {
 			if err := core.ReplaceChecked(ctx, s.arc, s.pw, s.name, s.path, core.MaxParams, s.id); err != nil {
 				s.done = errors.Is(err, core.ErrArchiveSwapped) // keep the copy so no edits are lost; retry later unless swapped
-				return "", fmt.Errorf("Οι αλλαγές ΔΕΝ αποθηκεύτηκαν στο .zzip (το αρχείο μένει ανοιχτό στο %s): %s", s.dir, saveErrText(err))
+				return "", fmt.Errorf(T("Οι αλλαγές ΔΕΝ αποθηκεύτηκαν στο .zzip (το αρχείο μένει ανοιχτό στο %s): %s"), s.dir, saveErrText(err))
 			}
-			msg = "Οι αλλαγές στο «" + filepath.Base(s.name) + "» κλειδώθηκαν ξανά μέσα στο αρχείο."
+			msg = Tf("Οι αλλαγές στο «%s» κλειδώθηκαν ξανά μέσα στο αρχείο.", filepath.Base(s.name))
 			if !openRootEncrypted() { // no EFS (e.g. Windows Home): old versions may be on the disk in clear
-				msg += "\n\nΤο πρόγραμμα που το επεξεργάστηκε ίσως άφησε παλιές εκδόσεις στον δίσκο, που έχουν σβηστεί μόνο κανονικά. Προτείνεται «Καθαρισμός ελεύθερου χώρου» του δίσκου " + filepath.VolumeName(s.dir) + " (καρτέλα «Έλεγχος & διαγραφή»)."
+				msg += Tf("\n\nΤο πρόγραμμα που το επεξεργάστηκε ίσως άφησε παλιές εκδόσεις στον δίσκο, που έχουν σβηστεί μόνο κανονικά. Προτείνεται «Καθαρισμός ελεύθερου χώρου» του δίσκου %s (καρτέλα «Έλεγχος & διαγραφή»).", filepath.VolumeName(s.dir))
 			}
 		}
 		wipeDir(s.dir)
@@ -249,7 +249,7 @@ func (a *app) refreshSessions() {
 	for _, s := range a.sessions {
 		names = append(names, filepath.Base(s.name))
 	}
-	a.sessionLbl.SetText("Ανοιχτά ξεκλείδωτα: " + strings.Join(names, ", "))
+	a.sessionLbl.SetText(Tf("Ανοιχτά ξεκλείδωτα: %s", strings.Join(names, ", ")))
 	a.sessionBar.SetVisible(true)
 }
 
@@ -258,7 +258,7 @@ func (a *app) finishAll() {
 	for _, s := range a.sessions {
 		if !s.done {
 			if isLocked(s.path) {
-				walk.MsgBox(a.mw, appName, "Το «"+filepath.Base(s.name)+"» είναι ακόμα ανοιχτό. Αποθήκευσέ το και κλείσε το πρώτα.", walk.MsgBoxIconWarning)
+				walk.MsgBox(a.mw, appName, Tf("Το «%s» είναι ακόμα ανοιχτό. Αποθήκευσέ το και κλείσε το πρώτα.", filepath.Base(s.name)), walk.MsgBoxIconWarning)
 				return
 			}
 			a.finishSession(s)
@@ -293,8 +293,15 @@ func leftoverOpenFiles(tracked func(path string) bool) []string {
 // efsWarned: the «no EFS» note was shown in this run.
 var efsWarned bool
 
-const efsMissingNote = "Σε Windows Home το προσωρινό αντίγραφο δεν κρυπτογραφείται από τα Windows· προτίμησε BitLocker/Κρυπτογράφηση συσκευής.\n\n" +
-	"Το αντίγραφο γράφεται ΞΕΚΛΕΙΔΩΤΟ σε κρυφό ιδιωτικό φάκελο και σβήνεται οριστικά μόλις το κλείσεις· ό,τι γράψει όμως το πρόγραμμα στον δίσκο μπορεί να ανακτηθεί χωρίς κρυπτογράφηση δίσκου."
+// openCopyPrefix starts the name of the temporary copy. It is an identifier, not a
+// label: officeclean.go finds Office's leftovers of our copies by it, so it is the same
+// in every language and never translated.
+const openCopyPrefix = "Έγγραφο-"
+
+// One literal, so that it is one catalogue key (T(efsMissingNote) at its call site).
+const efsMissingNote = `Σε Windows Home το προσωρινό αντίγραφο δεν κρυπτογραφείται από τα Windows· προτίμησε BitLocker/Κρυπτογράφηση συσκευής.
+
+Το αντίγραφο γράφεται ΞΕΚΛΕΙΔΩΤΟ σε κρυφό ιδιωτικό φάκελο και σβήνεται οριστικά μόλις το κλείσεις· ό,τι γράψει όμως το πρόγραμμα στον δίσκο μπορεί να ανακτηθεί χωρίς κρυπτογράφηση δίσκου.`
 
 // copySHA256 is the hex SHA-256 of a temporary copy as it was unlocked.
 func copySHA256(path string) (string, error) {
@@ -423,21 +430,21 @@ func (a *app) leftoverOpenDialog(left []string) {
 	}
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:        "Zzip — ξεκλείδωτα αντίγραφα από προηγούμενη φορά",
+		Title:        T("Zzip — ξεκλείδωτα αντίγραφα από προηγούμενη φορά"),
 		CancelButton: &keepBtn,
 		MinSize:      Size{Width: 620, Height: 360},
 		Layout:       VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
-			Label{Text: "Βρέθηκαν ξεκλείδωτα αντίγραφα που έμειναν ανοιχτά (π.χ. διακοπή ρεύματος).", Font: Font{Family: fontSemibold, PointSize: 12}},
-			TextLabel{Text: "Τα πρωτότυπα είναι ακόμα κλειδωμένα στα .zzip τους· εδώ υπάρχουν μόνο τα αντίγραφα, με ουδέτερα ονόματα. Αν είχες κάνει αλλαγές που θέλεις να κρατήσεις, μετέφερέ τα σε έναν φάκελο και κλείδωσέ τα ξανά.", TextColor: gdiColor(cMuted), MinSize: Size{Width: 560}},
+			Label{Text: T("Βρέθηκαν ξεκλείδωτα αντίγραφα που έμειναν ανοιχτά (π.χ. διακοπή ρεύματος)."), Font: Font{Family: fontSemibold, PointSize: 12}},
+			TextLabel{Text: T("Τα πρωτότυπα είναι ακόμα κλειδωμένα στα .zzip τους· εδώ υπάρχουν μόνο τα αντίγραφα, με ουδέτερα ονόματα. Αν είχες κάνει αλλαγές που θέλεις να κρατήσεις, μετέφερέ τα σε έναν φάκελο και κλείδωσέ τα ξανά."), TextColor: gdiColor(cMuted), MinSize: Size{Width: 560}},
 			ListBox{Model: items, MinSize: Size{Height: 140}},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
-					PushButton{Text: "Οριστική διαγραφή", OnClicked: func() { choice = 1; dlg.Accept() }},
-					PushButton{Text: "Μεταφορά σε φάκελο…", OnClicked: func() { choice = 2; dlg.Accept() }},
+					PushButton{Text: T("Οριστική διαγραφή"), OnClicked: func() { choice = 1; dlg.Accept() }},
+					PushButton{Text: T("Μεταφορά σε φάκελο…"), OnClicked: func() { choice = 2; dlg.Accept() }},
 					HSpacer{},
-					PushButton{AssignTo: &keepBtn, Text: "Κράτησε προς το παρόν", OnClicked: func() { choice = 0; dlg.Cancel() }},
+					PushButton{AssignTo: &keepBtn, Text: T("Κράτησε προς το παρόν"), OnClicked: func() { choice = 0; dlg.Cancel() }},
 				},
 			},
 		},
@@ -455,15 +462,15 @@ func (a *app) leftoverOpenDialog(left []string) {
 			}
 		}
 		scrubOpenTracesSoon()
-		a.setStatus("Τα ξεκλείδωτα αντίγραφα σβήστηκαν οριστικά.")
+		a.setStatus(T("Τα ξεκλείδωτα αντίγραφα σβήστηκαν οριστικά."))
 	case 2:
-		fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Πού να μεταφερθούν; (θα είναι ΞΕΚΛΕΙΔΩΤΑ εκεί)"}
+		fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Πού να μεταφερθούν; (θα είναι ΞΕΚΛΕΙΔΩΤΑ εκεί)")}
 		if ok, _ := fd.ShowBrowseFolder(a.mw); !ok {
 			return
 		}
 		if r, err := resolvePath(fd.FilePath); err == nil {
 			if o, err := resolvePath(openRoot()); err == nil && underPath(r, o) {
-				a.warn("Διάλεξε φάκελο έξω από τον κρυφό φάκελο των αντιγράφων.")
+				a.warn(T("Διάλεξε φάκελο έξω από τον κρυφό φάκελο των αντιγράφων."))
 				return
 			}
 		}
@@ -476,9 +483,11 @@ func (a *app) leftoverOpenDialog(left []string) {
 			wipeDir(openRoot()) // only Office's "~$" lock files are left
 		}
 		scrubOpenTracesSoon()
-		msg := fmt.Sprintf("Αντιγράφηκαν και ελέγχθηκαν %d αρχεία στο %s (όπου υπήρχε ήδη ίδιο όνομα, το αντίγραφο πήρε όνομα «… (2)»). Είναι ΞΕΚΛΕΙΔΩΤΑ: κλείδωσέ τα ξανά και σβήσε τα αντίγραφα.", len(copied), fd.FilePath)
+		msg := Tf("Αντιγράφηκαν και ελέγχθηκαν %s στο %s (όπου υπήρχε ήδη ίδιο όνομα, το αντίγραφο πήρε όνομα «… (2)»). Είναι ΞΕΚΛΕΙΔΩΤΑ: κλείδωσέ τα ξανά και σβήσε τα αντίγραφα.",
+			Tn(len(copied), "%d αρχείο", "%d αρχεία"), fd.FilePath)
 		if len(kept) > 0 {
-			msg += fmt.Sprintf("\n\n%d αρχεία ΔΕΝ μεταφέρθηκαν (η αντιγραφή απέτυχε ή δεν επαληθεύτηκε, π.χ. γέμισε ο δίσκος) και κρατήθηκαν ως έχουν· θα ερωτηθείς ξανά την επόμενη φορά.", len(kept))
+			msg += "\n\n" + Tn(len(kept), "%d αρχείο ΔΕΝ μεταφέρθηκε (η αντιγραφή απέτυχε ή δεν επαληθεύτηκε, π.χ. γέμισε ο δίσκος) και κρατήθηκε ως είχε· θα ερωτηθείς ξανά την επόμενη φορά.",
+				"%d αρχεία ΔΕΝ μεταφέρθηκαν (η αντιγραφή απέτυχε ή δεν επαληθεύτηκε, π.χ. γέμισε ο δίσκος) και κρατήθηκαν ως έχουν· θα ερωτηθείς ξανά την επόμενη φορά.")
 		}
 		a.warn(msg)
 	}

@@ -161,7 +161,7 @@ func openNewFile(nf NewFile, strict bool) (*os.File, error) {
 func LockNewFiles(ctx context.Context, env RelockEnv, files []NewFile) (locked []string, kept []KeptFile) {
 	for _, nf := range files {
 		if ctx.Err() != nil {
-			kept = append(kept, KeptFile{nf.Path, "ακυρώθηκε"})
+			kept = append(kept, KeptFile{nf.Path, msg("ακυρώθηκε")})
 			continue
 		}
 		f, err := openNewFile(nf, false)
@@ -173,7 +173,7 @@ func LockNewFiles(ctx context.Context, env RelockEnv, files []NewFile) (locked [
 		n, err := io.Copy(h, f)
 		if err != nil {
 			f.Close()
-			kept = append(kept, KeptFile{nf.Path, "δεν διαβάζεται: " + err.Error()})
+			kept = append(kept, KeptFile{nf.Path, msgf("δεν διαβάζεται: %s", err.Error())})
 			continue
 		}
 		hd := held{TrackedFile: TrackedFile{Path: nf.Path, Root: nf.Root}, f: f, sum: hex.EncodeToString(h.Sum(nil)), n: n}
@@ -188,7 +188,7 @@ func LockNewFiles(ctx context.Context, env RelockEnv, files []NewFile) (locked [
 			env.OnShred(nf.Path)
 		}
 		if err := shredHandle(f, nf.Path); err != nil {
-			kept = append(kept, KeptFile{nf.Path, "κλειδώθηκε στο " + into + ", αλλά το ξεκλείδωτο δεν σβήστηκε: " + err.Error()})
+			kept = append(kept, KeptFile{nf.Path, msgf("κλειδώθηκε στο %s, αλλά το ξεκλείδωτο δεν σβήστηκε: %s", into, err.Error())})
 		}
 	}
 	return locked, kept
@@ -207,7 +207,7 @@ func ShredNewFiles(files []NewFile, onShred func(string)) (shredded []string, ke
 			onShred(nf.Path)
 		}
 		if err := shredHandle(f, nf.Path); err != nil {
-			kept = append(kept, KeptFile{nf.Path, "δεν σβήστηκε: " + err.Error()})
+			kept = append(kept, KeptFile{nf.Path, msgf("δεν σβήστηκε: %s", err.Error())})
 			continue
 		}
 		shredded = append(shredded, nf.Path)
@@ -228,18 +228,18 @@ func (r RelockReport) NewFilesText() string {
 	if len(r.NewFiles) == 0 && !r.NewFilesMore {
 		return ""
 	}
-	s := fmt.Sprintf("⚠ %s: %d ξεκλείδωτα αρχεία που δεν άνοιξε το Zzip (π.χ. «Αποθήκευση ως» με νέο όνομα) έμειναν ως έχουν:", NewFilesTitle, len(r.NewFiles))
+	s := msgf("⚠ %s: %d ξεκλείδωτα αρχεία που δεν άνοιξε το Zzip (π.χ. «Αποθήκευση ως» με νέο όνομα) έμειναν ως έχουν:", msg(NewFilesTitle), len(r.NewFiles))
 	for i, f := range r.NewFiles {
 		if i == 5 {
-			s += fmt.Sprintf("\n… και άλλα %d", len(r.NewFiles)-5)
+			s += msgf("\n… και άλλα %d", len(r.NewFiles)-5)
 			break
 		}
 		s += fmt.Sprintf("\n• %s (%s)", f.Path, humanSize(f.Size))
 	}
 	if r.NewFilesMore {
-		s += "\n… και ίσως κι άλλα (ο φάκελος είναι πολύ μεγάλος για πλήρη έλεγχο)."
+		s += msg("\n… και ίσως κι άλλα (ο φάκελος είναι πολύ μεγάλος για πλήρη έλεγχο).")
 	}
-	return s + "\nΔιάλεξε «Κλείδωσέ τα» (σε .zzip με τον κωδικό της συνεδρίας) ή «Σβήσ' τα»."
+	return s + msg("\nΔιάλεξε «Κλείδωσέ τα» (σε .zzip με τον κωδικό της συνεδρίας) ή «Σβήσ' τα».")
 }
 
 func humanSize(n int64) string {

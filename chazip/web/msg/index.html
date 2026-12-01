@@ -2,7 +2,7 @@
 <html lang="el">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Iy0ee6a5NLEBWZpEBvx2+QSZAUInCckgGTLwz5ygP+I=' 'sha256-yF2ZY8yGWLWI0Sr86yyqnuznk2lAdEpR2U1vRx67TkI=' 'wasm-unsafe-eval'; style-src 'sha256-eE4kCkCmxFwbYPxgB8Ys9dfLiAVFE0A30/OVrzb0INo='; connect-src https://jvdjxywtpztyvzovbssj.supabase.co; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Iy0ee6a5NLEBWZpEBvx2+QSZAUInCckgGTLwz5ygP+I=' 'sha256-tCsABbd9jFItzjWYbsY08zppOTOLkgVnHCboRrOuScQ=' 'wasm-unsafe-eval'; style-src 'sha256-+706pIEdmtBPuhe9oCtqwNdUZa5LqQGkQhaRBOVyInk='; connect-src https://jvdjxywtpztyvzovbssj.supabase.co; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -46,6 +46,9 @@ ul.att .name{overflow-wrap:anywhere;font-weight:600}
 @keyframes r{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
 footer{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
+html:not(.top) main{visibility:hidden}
+.framed{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:460px;width:100%;padding:24px}
+.framed a{color:var(--accent);font-weight:600}
 @media (max-width:420px){main{padding:18px;border-radius:12px;margin-top:0}h1{font-size:19px}}
 </style>
 </head>
@@ -59,7 +62,14 @@ footer{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
 <dt>Λήγει</dt><dd id="exp"></dd>
 <dt>Ανοίγματα</dt><dd id="left"></dd>
 </dl>
-<p id="oneread" class="warn hide">Μία ανάγνωση: μόλις γράψεις τον κωδικό, το μήνυμα κατεβαίνει και σβήνεται από τον διακομιστή. Αν κλείσεις αυτή τη σελίδα πριν το διαβάσεις, δεν ξανανοίγει.</p>
+<p id="oneread" class="warn hide">Μία ανάγνωση: μόλις γράψεις τον κωδικό, το μήνυμα κατεβαίνει και σβήνεται από τον διακομιστή. Αν κλείσεις αυτή τη σελίδα πριν το διαβάσεις, δεν ξανανοίγει. Αν ο κωδικός βγει λάθος, ξαναδοκιμάζεις εδώ χωρίς νέα λήψη.</p>
+<p id="noexp" class="warn hide">Αυτό το μήνυμα δεν λήγει· όποιος έχει το link και τη φράση μπορεί να το ανοίξει όποτε θέλει.</p>
+<div id="confirm" class="warn hide" role="alertdialog" aria-labelledby="confirmq" aria-describedby="confirmd">
+<p id="confirmq"><strong>Ανοίγει μόνο μία φορά. Έχεις τη φράση;</strong></p>
+<p id="confirmd">Με το «Ναι» το μήνυμα κατεβαίνει και σβήνεται από τον διακομιστή· μένει μόνο σε αυτή τη σελίδα μέχρι να την κλείσεις.</p>
+<button id="cyes" type="button">Ναι, έχω τη φράση</button>
+<button id="cno" type="button" class="sec">Όχι ακόμα</button>
+</div>
 <label for="pw">Κωδικός</label>
 <input id="pw" type="password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="pwhelp">
 <label class="check" for="show"><input id="show" type="checkbox"> Εμφάνιση κωδικού</label>
@@ -70,6 +80,7 @@ footer{margin-top:22px;border-top:1px solid var(--line);padding-top:12px}
 <section id="view" class="hide" aria-labelledby="subject" tabindex="-1">
 <h2 id="subject"></h2>
 <p id="when" class="muted"></p>
+<p id="expnote" class="muted"></p>
 <div id="body" class="body"></div>
 <div id="attbox" class="hide">
 <h3>Συνημμένα</h3>
@@ -340,20 +351,52 @@ const ZM = (() => {
     if (/[. ]$/.test(k)) name += "_";
     return name;
   }
+  // Programs, scripts and files that run something on a double-click (libraries, consoles,
+  // macro documents, disk images, shortcuts, HTML/SVG that can script or phish). Same list
+  // as the send page's (a superset of Go's sendRiskyExt). The last extension decides (case,
+  // NFKC look-alikes and trailing dots/spaces do not hide it); doubleExt flags «a.pdf.exe».
   const RISKY = new Set([".exe", ".scr", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
-    ".wsh", ".hta", ".msi", ".msp", ".lnk", ".url", ".reg", ".cpl", ".jar", ".pif"]);
-  function risky(name) {
-    const dot = name.lastIndexOf(".");
-    return dot >= 0 && RISKY.has(name.slice(dot).toLowerCase());
+    ".wsh", ".hta", ".msi", ".msp", ".lnk", ".url", ".reg", ".cpl", ".jar", ".pif",
+    ".dll", ".msc", ".scf", ".inf", ".chm", ".docm", ".xlsm", ".pptm", ".iso", ".img", ".vhd", ".vhdx", ".appref-ms",
+    ".gadget", ".xll", ".sct", ".jnlp", ".cab", ".html", ".htm", ".svg"]);
+  const extOf = (n) => {
+    n = String(n).normalize("NFKC").toLowerCase().replace(/[. \t]+$/, "");
+    const dot = n.lastIndexOf(".");
+    return dot >= 0 ? [n.slice(0, dot).replace(/[ \t]+$/, ""), n.slice(dot)] : [n, ""];
+  };
+  function risky(name) { return RISKY.has(extOf(name)[1]); }
+  function doubleExt(name) {
+    if (!risky(name)) return false;
+    const inner = extOf(extOf(name)[0])[1];
+    return /^\.[a-z0-9]{1,5}$/.test(inner);
   }
 
-  return { parseFragment, parseHeader, open, seal, inlineLink, innerSize, canonPassword, safeName, risky, paddedSize,
+  return { parseFragment, parseHeader, open, seal, inlineLink, innerSize, canonPassword, safeName, risky, doubleExt, paddedSize,
     b64urlEncode, b64urlDecode, looksGreek, GREEK_HINT, F_REPLY, F_SERVER, F_ONEREAD, F_OWNPW, INLINE_MAX, MAX_FRAG, SEND_PAGE };
 })();
 // END ZZMSG CORE
 
 (() => {
   if (typeof document === "undefined") return;
+  // Clickjacking: GitHub Pages sends no X-Frame-Options and a <meta> CSP cannot carry
+  // frame-ancestors, so <main> stays hidden (CSS) unless this page is the top window; framed,
+  // it shows only a link that opens it in its own tab.
+  let framed = true;
+  try { framed = window.top !== window.self; } catch (_) {}
+  if (framed) {
+    const box = document.createElement("div"), p = document.createElement("p"), a = document.createElement("a");
+    box.className = "framed";
+    p.textContent = "Για την ασφάλειά σου αυτή η σελίδα δεν ανοίγει μέσα σε άλλη σελίδα.";
+    a.href = location.href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = "Άνοιγμα σε νέα καρτέλα";
+    box.append(p, a);
+    document.querySelector("main").remove();
+    document.body.append(box);
+    return;
+  }
+  document.documentElement.classList.add("top");
   // Read the message once, then take it out of the address bar and the history.
   const frag = location.hash;
   history.replaceState(null, "", location.pathname + location.search);
@@ -401,11 +444,16 @@ const ZM = (() => {
 
   let blob = ref.kind === "inline" ? ref.blob : null;
   let pw = "", header = null, urls = [];
+  let serverExp = "", needConfirm = false, confirmed = false; // server mode: meta's expiry; last read asks first
 
   async function api(route) {
     let r;
     try {
-      r = await fetch(API + "/" + route + "?id=" + encodeURIComponent(ref.id), { headers: { apikey: APIKEY }, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+      // POST {id} keeps the id out of URLs and logs; until the server has the POST routes
+      // (404/405 only), fall back to the old GET ?id=.
+      const opts = { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" };
+      r = await fetch(API + "/" + route, Object.assign({ method: "POST", headers: { apikey: APIKEY, "content-type": "application/json" }, body: JSON.stringify({ id: ref.id }) }, opts));
+      if (r.status === 404 || r.status === 405) r = await fetch(API + "/" + route + "?id=" + encodeURIComponent(ref.id), Object.assign({ headers: { apikey: APIKEY } }, opts));
     } catch (_) { throw new Error("net"); }
     if (r.status === 404) throw new Error("gone");
     if (r.status === 409) throw new Error("notready");
@@ -432,6 +480,7 @@ const ZM = (() => {
     if (ref.kind === "inline") {
       const h = ZM.parseHeader(blob);
       if (h.flags & ZM.F_REPLY) $("title").textContent = "Σου απάντησαν κλειδωμένα";
+      show("noexp", true); // inline: no expiry, nothing to delete
       say("Γράψε τον κωδικό για να το διαβάσεις.");
       ready();
       return;
@@ -440,7 +489,9 @@ const ZM = (() => {
     try {
       const m = await api("meta");
       if (!Number.isSafeInteger(m.remaining) || m.remaining < 1) throw new Error("gone");
-      $("exp").textContent = new Date(m.expiresAt).toLocaleString("el-GR", { dateStyle: "medium", timeStyle: "short" });
+      serverExp = new Date(m.expiresAt).toLocaleString("el-GR", { dateStyle: "medium", timeStyle: "short" });
+      $("exp").textContent = serverExp;
+      needConfirm = m.remaining === 1;
       $("left").textContent = m.remaining === 1 ? "απομένει 1 (η τελευταία)" : "απομένουν " + m.remaining;
       show("info", true);
       show("oneread", m.remaining === 1);
@@ -461,12 +512,26 @@ const ZM = (() => {
   $("show").addEventListener("change", () => { $("pw").type = $("show").checked ? "text" : "password"; });
   $("pw").addEventListener("keydown", (e) => { if (e.key === "Enter") unlock(); });
   $("go").addEventListener("click", () => unlock());
+  $("cyes").addEventListener("click", () => { confirmed = true; show("confirm", false); unlock(); });
+  $("cno").addEventListener("click", () => {
+    show("confirm", false);
+    say("Το μήνυμα δεν κατέβηκε. Άνοιξέ το όταν έχεις τη φράση.");
+    $("pw").focus();
+  });
 
   let busy = false;
   async function unlock() {
     if (busy) return;
     const typed = $("pw").value;
     if (!ZM.canonPassword(typed)) { say("Γράψε τον κωδικό.", "bad"); $("pw").focus(); return; }
+    if (!blob && needConfirm && !confirmed) {
+      // the last (or only) read: the download deletes it, so ask before using it
+      show("confirm", true);
+      say("Επιβεβαίωσε πριν ανοίξει.", "muted");
+      $("cyes").focus();
+      return;
+    }
+    show("confirm", false);
     busy = true;
     $("go").disabled = true;
     try {
@@ -488,7 +553,8 @@ const ZM = (() => {
       let own = false;
       try { own = !!blob && !!(ZM.parseHeader(blob).flags & ZM.F_OWNPW); } catch (_) {}
       // a generated passphrase is Latin: Greek letters mean the Greek keyboard (a typed own password may be Greek)
-      say(explain(e) + (m === "wrongpw" && !own && ZM.looksGreek(typed) ? " " + ZM.GREEK_HINT : ""), "bad");
+      const kept = m === "wrongpw" && ref.kind === "server" && blob ? " Το μήνυμα κατέβηκε ήδη και κρατιέται σε αυτή τη σελίδα: ξαναδοκίμασε χωρίς να την κλείσεις." : "";
+      say(explain(e) + (m === "wrongpw" && !own && ZM.looksGreek(typed) ? " " + ZM.GREEK_HINT : "") + kept, "bad");
       if (m === "gone" || m === "corrupt" || m === "version" || m === "weakkdf" || m === "expired") { show("unlock", false); return; }
       $("pw").focus();
       $("pw").select();
@@ -502,10 +568,21 @@ const ZM = (() => {
     show("unlock", false);
     show("info", false);
     show("oneread", false);
+    show("noexp", false);
+    show("confirm", false);
     $("title").textContent = header.flags & ZM.F_REPLY ? "Απάντηση" : "Κλειδωμένο μήνυμα";
     say("Ξεκλειδώθηκε. Μόνο εσύ το βλέπεις, σε αυτή τη σελίδα.", "ok");
     $("subject").textContent = c.subject || "(χωρίς θέμα)";
     $("when").textContent = c.ts ? "Γράφτηκε " + date(c.ts) : "";
+    if (header.flags & ZM.F_SERVER) {
+      const exp = header.expires ? date(header.expires) : serverExp;
+      $("expnote").textContent = (exp ? "Λήγει: " + exp : "") +
+        (header.flags & ZM.F_ONEREAD ? (exp ? " · " : "") + "μίας ανάγνωσης: σβήστηκε ήδη από τον διακομιστή" : "");
+      $("expnote").className = "muted";
+    } else {
+      $("expnote").textContent = "Δεν λήγει· όποιος έχει το link και τη φράση μπορεί να το ανοίξει όποτε θέλει.";
+      $("expnote").className = "warn";
+    }
     $("body").textContent = c.body;
     const ul = $("att");
     ul.textContent = "";
@@ -529,7 +606,9 @@ const ZM = (() => {
       if (ZM.risky(a.name)) {
         const w = document.createElement("p");
         w.className = "warn bad";
-        w.textContent = "Προσοχή: εκτελέσιμο αρχείο. Μπορεί να τρέξει πρόγραμμα στον υπολογιστή σου· αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.";
+        w.textContent = (ZM.doubleExt(a.name) ? "Προσοχή: διπλή επέκταση — μοιάζει με έγγραφο αλλά είναι εκτελέσιμο ή ενεργό αρχείο. " :
+          "Προσοχή: εκτελέσιμο ή ενεργό αρχείο (πρόγραμμα, script, μακροεντολές, ιστοσελίδα, συντόμευση ή εικόνα δίσκου). ") +
+          "Μπορεί να τρέξει κώδικα στον υπολογιστή σου· αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.";
         li.append(w);
         btn.className = "small danger";
         btn.textContent = "Αποθήκευση παρ' όλα αυτά";
@@ -608,7 +687,7 @@ const ZM = (() => {
     pw = "";
     blob = null;
     replyThread = null;
-    for (const id of ["subject", "when", "body", "att", "linkinfo"]) $(id).textContent = "";
+    for (const id of ["subject", "when", "expnote", "body", "att", "linkinfo"]) $(id).textContent = "";
     $("linkbtn").removeAttribute("href");
     $("rtext").value = "";
     $("rlink").value = "";

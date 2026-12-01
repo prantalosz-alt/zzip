@@ -225,7 +225,7 @@ func MsgPasswordOK(pw string, own bool) error {
 		return errors.New("Χρησιμοποίησε τον κωδικό που φτιάχνει το Zzip, ή διάλεξε «Θα γράψω δικό μου κωδικό»")
 	}
 	if b := StrengthBits(c); b < MinStrengthBits {
-		return fmt.Errorf("%w (~%.0f bit· χρειάζονται τουλάχιστον %d). Προτίμησε τον κωδικό που φτιάχνει το Zzip", ErrMsgWeakPass, b, MinStrengthBits)
+		return fmt.Errorf("%w %s", ErrMsgWeakPass, msgf("(~%.0f bit· χρειάζονται τουλάχιστον %d). Προτίμησε τον κωδικό που φτιάχνει το Zzip", b, MinStrengthBits))
 	}
 	return nil
 }
@@ -323,16 +323,16 @@ func checkMsgContent(c MsgContent) error {
 		return errors.New("Το κείμενο δεν είναι έγκυρο UTF-8")
 	}
 	if utf8.RuneCountInString(c.Subject) > MsgMaxSubject {
-		return fmt.Errorf("Το θέμα είναι πολύ μεγάλο (μέχρι %d χαρακτήρες)", MsgMaxSubject)
+		return errors.New(msgf("Το θέμα είναι πολύ μεγάλο (μέχρι %d χαρακτήρες)", MsgMaxSubject))
 	}
 	if len(c.Body) > MsgMaxBody {
-		return fmt.Errorf("Το κείμενο είναι πολύ μεγάλο (μέχρι %d MB)", MsgMaxBody>>20)
+		return errors.New(msgf("Το κείμενο είναι πολύ μεγάλο (μέχρι %d MB)", MsgMaxBody>>20))
 	}
 	if len(c.Attachments) > MsgMaxAttachments {
-		return fmt.Errorf("Μέχρι %d συνημμένα σε ένα μήνυμα", MsgMaxAttachments)
+		return errors.New(msgf("Μέχρι %d συνημμένα σε ένα μήνυμα", MsgMaxAttachments))
 	}
 	if MsgPackedSize(c) > MsgMaxPacked {
-		return fmt.Errorf("Τα συνημμένα ξεπερνούν τα %d MB που χωρούν μέσα στο μήνυμα", MsgMaxPacked>>20)
+		return errors.New(msgf("Τα συνημμένα ξεπερνούν τα %d MB που χωρούν μέσα στο μήνυμα", MsgMaxPacked>>20))
 	}
 	if c.Link != nil && !msgSendLinkRe.MatchString(c.Link.URL) {
 		return errors.New("Μη έγκυρο link συνημμένων")
@@ -379,6 +379,22 @@ func encodeMsgInner(c MsgContent) ([]byte, error) {
 	return out[:cap(out)], nil // the rest is zero
 }
 
+// msgCleanSubject makes the (sender-chosen) subject safe to show on one line, with the
+// test of SafeSendName (invisibleRune): line breaks and other control characters become
+// a space; bidi overrides/isolates, zero-width and other format or private-use
+// characters become "_", so «‮gpj.exe» cannot pose as something else.
+func msgCleanSubject(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp):
+			return ' '
+		case invisibleRune(r):
+			return '_'
+		}
+		return r
+	}, strings.ToValidUTF8(s, "_"))
+}
+
 // decodeMsgInner parses an inner payload (strictly: sizes add up, padding is zero).
 func decodeMsgInner(b []byte) (MsgContent, error) {
 	var c MsgContent
@@ -404,7 +420,7 @@ func decodeMsgInner(b []byte) (MsgContent, error) {
 	if utf8.RuneCountInString(j.S) > MsgMaxSubject || len(j.B) > MsgMaxBody || len(j.A) > MsgMaxAttachments || j.TS < 0 {
 		return c, ErrMsgCorrupt
 	}
-	c.Subject, c.Body = j.S, j.B
+	c.Subject, c.Body = msgCleanSubject(j.S), j.B
 	if j.TS > 0 {
 		c.Time = time.Unix(j.TS, 0)
 	}
@@ -556,6 +572,11 @@ func SealMsg(c MsgContent, password string, p MsgParams, flags byte, expires tim
 	if CanonMsgPassword(password) == "" {
 		return nil, errors.New("Χρειάζεται κωδικός")
 	}
+	// the core enforces what the composer asks: a generated passphrase, or (MsgFlagOwnPw)
+	// a typed password of at least MinStrengthBits
+	if err := MsgPasswordOK(password, flags&MsgFlagOwnPw != 0); err != nil {
+		return nil, err
+	}
 	inner, err := encodeMsgInner(c)
 	if err != nil {
 		return nil, err
@@ -632,6 +653,14 @@ type MsgLinkRef struct {
 	ID   string
 }
 
+// MsgMaxPaste is the most text ParseMsgLink reads (a link, or a whole pasted e-mail):
+// an inline link is at most MsgMaxFragment characters, so 1 MiB leaves ample room for
+// the mail around it while keeping the regexes and replacers bounded.
+const MsgMaxPaste = 1 << 20
+
+// ErrMsgPasteBig: the pasted text is larger than MsgMaxPaste.
+var ErrMsgPasteBig = errors.New("Το κείμενο που επικολλήθηκε είναι πολύ μεγάλο· επικόλλησε μόνο το link του μηνύματος")
+
 var msgLinkStart = regexp.MustCompile(`#(m1|s1)\.`)
 
 // msgSafeLinkRe: an Outlook «Safe Links» wrapper (…safelinks.protection.outlook.com/?url=…).
@@ -644,6 +673,9 @@ var msgQP = strings.NewReplacer("=\r\n", "", "=\n", "", "=3D", "=", "=3d", "=")
 // msgUnwrapLinks undoes mail programs' wrapping of a pasted text: quoted-printable,
 // then each Outlook Safe Links URL is replaced by its decoded url= parameter (%23 → #).
 func msgUnwrapLinks(s string) string {
+	if len(s) > MsgMaxPaste {
+		return s
+	}
 	s = msgQP.Replace(s)
 	return msgSafeLinkRe.ReplaceAllStringFunc(s, func(w string) string {
 		u, err := url.Parse(w)
@@ -664,6 +696,9 @@ func msgUnwrapLinks(s string) string {
 // first (msgUnwrapLinks).
 func ParseMsgLink(s string) (MsgLinkRef, error) {
 	var r MsgLinkRef
+	if len(s) > MsgMaxPaste { // before any replace or regex: a huge paste costs nothing
+		return r, ErrMsgPasteBig
+	}
 	s = msgUnwrapLinks(s)
 	loc := msgLinkStart.FindStringSubmatchIndex(s)
 	if loc == nil {

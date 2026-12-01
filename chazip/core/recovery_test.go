@@ -553,7 +553,7 @@ func TestRecoveryKitPDF(t *testing.T) {
 func TestRecoverPwVault(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "passwords.zzip")
-	const pw = "Correct-Horse-Battery-Staple-99"
+	const pw = "Kx9#mQ2$vL7!pR4@wZ8&nB-Ψω-recover"
 	v, err := CreatePwVault(path, pw, fast)
 	if err != nil {
 		t.Fatal(err)

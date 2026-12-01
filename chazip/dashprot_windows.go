@@ -514,7 +514,7 @@ func (a *app) protClick(kind, arg string) bool {
 func (a *app) showFindingsOf(t core.DocType) {
 	if !a.scannedOnce {
 		a.startScan(true)
-		a.setStatus("Γίνεται έλεγχος για ακρυπτογράφητα " + core.DocTypeNames[t] + "…")
+		a.setStatus(Tf("Γίνεται έλεγχος για ακρυπτογράφητα %s…", T(core.DocTypeNames[t])))
 		return
 	}
 	a.showPage(3)
@@ -528,7 +528,7 @@ func (a *app) showFindingsOf(t core.DocType) {
 	if a.lbScan != nil {
 		a.lbScan.SetSelectedIndexes(idx)
 	}
-	a.setStatus(fmt.Sprintf("Επιλέχθηκαν %d ακρυπτογράφητα %s. Πάτα «Κλείδωμα με τον κωδικό της συνεδρίας».", len(idx), core.DocTypeNames[t]))
+	a.setStatus(Tf("Επιλέχθηκαν %d ακρυπτογράφητα %s. Πάτα «Κλείδωμα με τον κωδικό της συνεδρίας».", len(idx), T(core.DocTypeNames[t])))
 }
 
 // dashLockType: «Κλείδωσέ τα» for one kind: the lock-findings flow with the session
@@ -546,14 +546,14 @@ func (a *app) dashLockType(t core.DocType) {
 	if len(sel) == 0 {
 		if !a.scannedOnce {
 			a.startScan(true)
-			a.setStatus("Πρώτα ο έλεγχος: μετά πάτα ξανά «Κλείδωσέ τα».")
+			a.setStatus(T("Πρώτα ο έλεγχος: μετά πάτα ξανά «Κλείδωσέ τα»."))
 		} else {
-			a.setStatus("Δεν έμειναν ακρυπτογράφητα " + core.DocTypeNames[t] + ".")
+			a.setStatus(Tf("Δεν έμειναν ακρυπτογράφητα %s.", T(core.DocTypeNames[t])))
 		}
 		return
 	}
 	if !a.sessionActive() {
-		a.warn("Για να κλειδώσεις με ένα κλικ χρειάζεται ενεργή συνεδρία: γράψε τον κωδικό σου και ξαναπάτα «Κλείδωσέ τα».")
+		a.warn(T("Για να κλειδώσεις με ένα κλικ χρειάζεται ενεργή συνεδρία: γράψε τον κωδικό σου και ξαναπάτα «Κλείδωσέ τα»."))
 		a.showSessionDialog()
 		return
 	}
@@ -564,7 +564,7 @@ func (a *app) dashLockType(t core.DocType) {
 		return nil
 	})
 	if !strong {
-		a.warn("Ο κωδικός της συνεδρίας είναι πολύ μικρός ή εύκολος για νέα αρχεία. Στον «Έλεγχο» γράψε έναν ισχυρό κωδικό και πάτα «Κλείδωμα επιλεγμένων».")
+		a.warn(T("Ο κωδικός της συνεδρίας είναι πολύ μικρός ή εύκολος για νέα αρχεία. Στον «Έλεγχο» γράψε έναν ισχυρό κωδικό και πάτα «Κλείδωμα επιλεγμένων»."))
 		a.showFindingsOf(t)
 		return
 	}
@@ -596,7 +596,7 @@ func (a *app) protFix(fix, ctx string) {
 		case "recover":
 			a.chromeRecoverFix(ctx) // the safe dialog: «Αργότερα» by default, shredding asks twice
 		case "sync":
-			a.warn("Άνοιξε το κανονικό " + browserByID(ctx).name + " → Ρυθμίσεις → «Εσύ και η Google» (ή «Προφίλ») και πάτα «Απενεργοποίηση» / «Αποσύνδεση». Αλλιώς ό,τι σβηστεί από το κανονικό προφίλ ξανακατεβαίνει από τον λογαριασμό.")
+			a.warn(Tf("Άνοιξε το κανονικό %s → Ρυθμίσεις → «Εσύ και η Google» (ή «Προφίλ») και πάτα «Απενεργοποίηση» / «Αποσύνδεση». Αλλιώς ό,τι σβηστεί από το κανονικό προφίλ ξανακατεβαίνει από τον λογαριασμό.", browserByID(ctx).name))
 		}
 		return
 	}

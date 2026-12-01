@@ -22,7 +22,7 @@ func init() {
 // second (done/total count steps), Stop to stop between steps, Close when finished.
 func startDeepCleanElevated(o core.DeepCleanAdmin) (*wipeRun, error) {
 	if len(o.Volumes) == 0 && !o.HibernateOff && !o.ClearPagefile {
-		return nil, errors.New("δεν επιλέχτηκε τίποτα")
+		return nil, errors.New(T("δεν επιλέχτηκε τίποτα"))
 	}
 	dir, id, err := core.NewWipeRun()
 	if err != nil {

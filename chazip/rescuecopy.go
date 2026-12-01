@@ -45,7 +45,16 @@ func createFree(dir, base string) (*os.File, string, error) {
 }
 
 // errCopyMismatch: the copy read back differs from the original.
-var errCopyMismatch = errors.New("το αντίγραφο δεν ταιριάζει με το πρωτότυπο")
+//
+// The text of these two stays Greek, like core's, because the error is built once at
+// init and may outlive a language switch. errText translates it at the boundary where
+// it reaches a user, and the English is in the catalogue for that.
+const (
+	errCopyMismatchText = "το αντίγραφο δεν ταιριάζει με το πρωτότυπο"
+	errNotRegularText   = "δεν είναι απλό αρχείο"
+)
+
+var errCopyMismatch = errors.New(errCopyMismatchText)
 
 // copyVerified copies src into dir under a free name, flushes it to disk, reads it back
 // and compares size and SHA-256 with the original. On any error the partial copy is
@@ -61,7 +70,7 @@ func copyVerified(src, dir string) (string, error) {
 		return "", err
 	}
 	if !st.Mode().IsRegular() {
-		return "", errors.New("δεν είναι απλό αρχείο")
+		return "", errors.New(errNotRegularText)
 	}
 	out, dst, err := createFree(dir, filepath.Base(src))
 	if err != nil {

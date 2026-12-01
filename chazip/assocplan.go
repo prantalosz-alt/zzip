@@ -10,7 +10,9 @@ const (
 	progID  = "Zzip.Archive"
 	appName = "Zzip"
 
-	// assocTypeName is what Explorer shows in «Τύπος» and «Ιδιότητες».
+	// assocTypeName is what Explorer shows in «Τύπος» and «Ιδιότητες». These three are
+	// catalogue keys: assocPlan translates them with T, so Explorer shows them in the
+	// language Zzip was last registered in.
 	assocTypeName = "Κλειδωμένο αρχείο Zzip"
 	assocInfoTip  = "Κλειδωμένο (κρυπτογραφημένο) αρχείο Zzip. Διπλό κλικ: ανοίγει στο Zzip, που το ξεκλειδώνει με τη συνεδρία ή τον κωδικό του."
 	assocOpenVerb = "Άνοιγμα με Zzip"
@@ -26,12 +28,12 @@ const (
 func assocPlan(exe string) []regValue {
 	q := `"` + exe + `"`
 	return []regValue{
-		{progID, "", assocTypeName},
-		{progID, "FriendlyTypeName", assocTypeName},
-		{progID, "InfoTip", assocInfoTip},
+		{progID, "", T(assocTypeName)},
+		{progID, "FriendlyTypeName", T(assocTypeName)},
+		{progID, "InfoTip", T(assocInfoTip)},
 		{progID + `\DefaultIcon`, "", q + "," + strconv.Itoa(fileIconIndex)},
 		{progID + `\shell`, "", "open"},
-		{progID + `\shell\open`, "", assocOpenVerb},
+		{progID + `\shell\open`, "", T(assocOpenVerb)},
 		{progID + `\shell\open`, "Icon", q + ",0"},
 		{progID + `\shell\open\command`, "", openCommand(exe)},
 		{ext, "", progID},

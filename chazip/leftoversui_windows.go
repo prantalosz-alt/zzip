@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -16,15 +15,15 @@ import (
 func leftoverKindName(kind string) string {
 	switch kind {
 	case "copy":
-		return "Αντίγραφο"
+		return T("Αντίγραφο")
 	case "recycle":
-		return "Κάδος (ίδιο περιεχόμενο)"
+		return T("Κάδος (ίδιο περιεχόμενο)")
 	case "recycle-name":
-		return "Κάδος (ίδιο όνομα)"
+		return T("Κάδος (ίδιο όνομα)")
 	case "office":
-		return "Αντίγραφο ασφαλείας προγράμματος"
+		return T("Αντίγραφο ασφαλείας προγράμματος")
 	case "link":
-		return "Συντόμευση «Πρόσφατα»"
+		return T("Συντόμευση «Πρόσφατα»")
 	}
 	return kind
 }
@@ -69,7 +68,7 @@ func (a *app) cleanLeftovers() {
 	var found []core.Leftover
 	stopped := false
 	a.keepPw = true
-	a.runThen("Αναζήτηση υπολειμμάτων κλειδωμένων αρχείων…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Αναζήτηση υπολειμμάτων κλειδωμένων αρχείων…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var err error
 		found, err = core.ScanLeftovers(ctx, nil, nil)
 		if err == nil {
@@ -77,12 +76,12 @@ func (a *app) cleanLeftovers() {
 		}
 		if errors.Is(err, context.Canceled) {
 			stopped = true
-			return quietPrefix + "Η αναζήτηση σταμάτησε με «Ακύρωση».", nil
+			return quietPrefix + T("Η αναζήτηση σταμάτησε με «Ακύρωση»."), nil
 		}
 		if err != nil {
 			return "", err
 		}
-		return quietPrefix + "Η αναζήτηση υπολειμμάτων τελείωσε.", nil
+		return quietPrefix + T("Η αναζήτηση υπολειμμάτων τελείωσε."), nil
 	}, func() {
 		if !stopped {
 			a.leftoversDialog(found)
@@ -93,10 +92,10 @@ func (a *app) cleanLeftovers() {
 func (a *app) leftoversDialog(found []core.Leftover) {
 	muted := gdiColor(cMuted)
 	if core.LockedIndexReset() {
-		walk.MsgBox(a.mw, appName, "Το κλειδί των «αποτυπωμάτων» έπρεπε να ξαναφτιαχτεί. Αντίγραφα αρχείων που κλειδώθηκαν πριν από αυτό δεν αναγνωρίζονται πια ως αντίγραφα.", walk.MsgBoxIconInformation)
+		walk.MsgBox(a.mw, appName, T("Το κλειδί των «αποτυπωμάτων» έπρεπε να ξαναφτιαχτεί. Αντίγραφα αρχείων που κλειδώθηκαν πριν από αυτό δεν αναγνωρίζονται πια ως αντίγραφα."), walk.MsgBoxIconInformation)
 	}
 	if len(found) == 0 {
-		walk.MsgBox(a.mw, appName, "Δεν βρέθηκαν υπολείμματα κλειδωμένων αρχείων.\n\n"+core.LeftoverLimits, walk.MsgBoxIconInformation)
+		walk.MsgBox(a.mw, appName, Tf("Δεν βρέθηκαν υπολείμματα κλειδωμένων αρχείων.\n\n%s", T(core.LeftoverLimits)), walk.MsgBoxIconInformation)
 		return
 	}
 	m := &leftoverModel{items: found, checked: make([]bool, len(found))}
@@ -110,21 +109,21 @@ func (a *app) leftoversDialog(found []core.Leftover) {
 	var chosen []core.Leftover
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:         "Zzip — υπολείμματα κλειδωμένων αρχείων",
+		Title:         T("Zzip — υπολείμματα κλειδωμένων αρχείων"),
 		DefaultButton: &okBtn,
 		CancelButton:  &cancel,
 		MinSize:       Size{Width: 820, Height: 560},
 		Layout:        VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
-			Label{Text: "Ό,τι έμεινε από αρχεία που κλείδωσες", Font: Font{Family: fontSemibold, PointSize: 12}},
-			Label{Text: "Τσεκαρισμένα είναι μόνο τα σίγουρα. Τα υπόλοιπα έλεγξέ τα πριν τα τσεκάρεις. Τα .zzip δεν αγγίζονται ποτέ.", TextColor: muted},
+			Label{Text: T("Ό,τι έμεινε από αρχεία που κλείδωσες"), Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("Τσεκαρισμένα είναι μόνο τα σίγουρα. Τα υπόλοιπα έλεγξέ τα πριν τα τσεκάρεις. Τα .zzip δεν αγγίζονται ποτέ."), TextColor: muted},
 			TableView{
 				AssignTo: &tv, Model: m, CheckBoxes: true, AlternatingRowBG: true, MinSize: Size{Height: 280},
 				Columns: []TableViewColumn{
-					{Title: "Είδος", Width: 190},
-					{Title: "Αρχείο", Width: 210},
-					{Title: "Φάκελος", Width: 260},
-					{Title: "Μέγεθος", Width: 80},
+					{Title: T("Είδος"), Width: 190},
+					{Title: T("Αρχείο"), Width: 210},
+					{Title: T("Φάκελος"), Width: 260},
+					{Title: T("Μέγεθος"), Width: 80},
 				},
 				OnCurrentIndexChanged: func() {
 					if i := tv.CurrentIndex(); i >= 0 && i < len(found) {
@@ -133,13 +132,13 @@ func (a *app) leftoversDialog(found []core.Leftover) {
 				},
 			},
 			TextLabel{AssignTo: &why, TextColor: muted, MinSize: Size{Width: 760}},
-			TextLabel{Text: core.LeftoverLimits, TextColor: muted, MinSize: Size{Width: 760}},
-			Label{Text: "Μέθοδος: " + methodLine() + ". Χωρίς επαναφορά.", TextColor: muted},
+			TextLabel{Text: T(core.LeftoverLimits), TextColor: muted, MinSize: Size{Width: 760}},
+			Label{Text: Tf("Μέθοδος: %s. Χωρίς επαναφορά.", methodLine()), TextColor: muted},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
 					HSpacer{},
-					PushButton{AssignTo: &okBtn, Text: "Οριστική διαγραφή…", OnClicked: func() {
+					PushButton{AssignTo: &okBtn, Text: T("Οριστική διαγραφή…"), OnClicked: func() {
 						chosen = nil
 						for i, c := range m.checked {
 							if c {
@@ -147,12 +146,12 @@ func (a *app) leftoversDialog(found []core.Leftover) {
 							}
 						}
 						if len(chosen) == 0 {
-							walk.MsgBox(dlg, appName, "Τσέκαρε τουλάχιστον ένα αρχείο.", walk.MsgBoxIconWarning)
+							walk.MsgBox(dlg, appName, T("Τσέκαρε τουλάχιστον ένα αρχείο."), walk.MsgBoxIconWarning)
 							return
 						}
 						dlg.Accept()
 					}},
-					PushButton{AssignTo: &cancel, Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+					PushButton{AssignTo: &cancel, Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 				},
 			},
 		},
@@ -164,7 +163,8 @@ func (a *app) leftoversDialog(found []core.Leftover) {
 	for _, l := range chosen {
 		size += l.Size
 	}
-	msg := "Θα σβηστούν ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά: " + countGR(len(chosen), "αρχείο", "αρχεία") + " (" + sizeGR(size) + ").\n\nΚάθε αρχείο ελέγχεται ξανά λίγο πριν σβηστεί.\n\nΜέθοδος: " + methodLine() + ".\n\nΣυνέχεια;"
+	msg := Tf("Θα σβηστούν ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά: %s (%s).\n\nΚάθε αρχείο ελέγχεται ξανά λίγο πριν σβηστεί.\n\nΜέθοδος: %s.\n\nΣυνέχεια;",
+		Tn(len(chosen), "%d αρχείο", "%d αρχεία"), sizeGR(size), methodLine())
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -173,7 +173,7 @@ func (a *app) leftoversDialog(found []core.Leftover) {
 	}
 	method := core.Method
 	a.keepPw = true
-	a.run("Οριστική διαγραφή υπολειμμάτων…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Οριστική διαγραφή υπολειμμάτων…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		res, err := core.CleanLeftovers(ctx, chosen, prog)
 		cancelled := errors.Is(err, context.Canceled)
 		if err != nil && !cancelled && res.Cleaned == 0 && len(res.Skipped) == 0 {
@@ -182,26 +182,29 @@ func (a *app) leftoversDialog(found []core.Leftover) {
 		var msg string
 		switch {
 		case cancelled:
-			msg = "Σταμάτησε με «Ακύρωση». Σβήστηκαν " + countGR(res.Cleaned, "αρχείο", "αρχεία") + "."
-		case res.Cleaned == 1:
-			msg = "Σβήστηκε οριστικά 1 αρχείο (μέθοδος «" + method.Name() + "»)."
+			msg = Tf("Σταμάτησε με «Ακύρωση». Σβήστηκαν %s.", Tn(res.Cleaned, "%d αρχείο", "%d αρχεία"))
 		default:
-			msg = "Σβήστηκαν οριστικά " + countGR(res.Cleaned, "αρχείο", "αρχεία") + " (μέθοδος «" + method.Name() + "»)."
+			msg = Tf("%s (μέθοδος «%s»).",
+				Tn(res.Cleaned, "Σβήστηκε οριστικά %d αρχείο", "Σβήστηκαν οριστικά %d αρχεία"), method.Name())
 		}
 		if err != nil && !cancelled {
-			msg += "\n\nΣταμάτησε: " + err.Error()
+			msg += "\n\n" + Tf("Σταμάτησε: %s", errText(err))
 		}
 		if res.DeletedOnly > 0 {
-			msg += fmt.Sprintf("\n\nΔιαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud): %d", res.DeletedOnly)
+			msg += "\n\n" + Tn(res.DeletedOnly,
+				"Διαγράφηκε χωρίς αντικατάσταση (συνδεδεμένο, συμπιεσμένο ή αρχείο cloud): %d",
+				"Διαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud): %d")
 		}
 		if n := len(res.Skipped); n > 0 {
 			k := min(n, 10)
-			msg += fmt.Sprintf("\n\nΠαραλείφθηκαν %d (σε χρήση, άλλαξαν ή χωρίς άδεια):\n%s", n, strings.Join(res.Skipped[:k], "\n"))
+			msg += "\n\n" + Tf("%s:\n%s",
+				Tn(n, "Παραλείφθηκε %d (σε χρήση, άλλαξε ή χωρίς άδεια)", "Παραλείφθηκαν %d (σε χρήση, άλλαξαν ή χωρίς άδεια)"),
+				strings.Join(res.Skipped[:k], "\n"))
 			if n > k {
-				msg += fmt.Sprintf("\n… και άλλα %d", n-k)
+				msg += "\n" + Tn(n-k, "… και άλλο %d", "… και άλλα %d")
 			}
 		}
-		msg += "\n\nΓια ό,τι είχε σβηστεί παλιότερα με τον συνηθισμένο τρόπο: «Καθαρισμός ελεύθερου χώρου…»."
+		msg += "\n\n" + T("Για ό,τι είχε σβηστεί παλιότερα με τον συνηθισμένο τρόπο: «Καθαρισμός ελεύθερου χώρου…».")
 		if err == nil {
 			msg += a.keepCert(leftoversCert(method, chosen, res), false)
 		}
@@ -221,12 +224,14 @@ func leftoversCert(method core.WipeMethod, chosen []core.Leftover, res core.Trac
 	for _, l := range chosen {
 		it := core.CertItem{Name: l.Path, Size: l.Size, Result: core.ResDone, Reason: leftoverKindName(l.Kind), IsPath: true}
 		if skipped[l.Path] {
-			it.Result, it.Reason = core.ResSkipped, "σε χρήση, άλλαξε ή χωρίς άδεια"
+			it.Result, it.Reason = core.ResSkipped, T("σε χρήση, άλλαξε ή χωρίς άδεια")
 		}
 		cert.Add(it)
 	}
 	if res.DeletedOnly > 0 {
-		cert.Notes = append(cert.Notes, fmt.Sprintf("Από τα αρχεία που σβήστηκαν, %d διαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud).", res.DeletedOnly))
+		cert.Notes = append(cert.Notes, Tn(res.DeletedOnly,
+			"Από τα αρχεία που σβήστηκαν, %d διαγράφηκε χωρίς αντικατάσταση (συνδεδεμένο, συμπιεσμένο ή αρχείο cloud).",
+			"Από τα αρχεία που σβήστηκαν, %d διαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud)."))
 	}
 	return cert
 }

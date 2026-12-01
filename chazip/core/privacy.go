@@ -33,8 +33,10 @@ func PrivacyReport(vol string) PrivacyInfo { return buildPrivacy(vol, privacyFac
 
 func buildPrivacy(vol string, f privacyFacts) PrivacyInfo {
 	in := PrivacyInfo{Volume: vol}
+	// Every title, state and advice below is a catalogue key: add translates them, so
+	// a composed one (the SSD case) is already translated and passes through unchanged.
 	add := func(title, state, advice string, risk bool) {
-		in.Items = append(in.Items, PrivacyItem{title, state, advice, risk})
+		in.Items = append(in.Items, PrivacyItem{msg(title), msg(state), msg(advice), risk})
 	}
 	switch f.fs {
 	case "":
@@ -48,14 +50,14 @@ func buildPrivacy(vol string, f privacyFacts) PrivacyInfo {
 	}
 	switch f.ssd {
 	case 1:
-		state, advice := "SSD", "Σε SSD η αντικατάσταση δεν φτάνει με βεβαιότητα σε όλα τα κελιά (εφεδρικός χώρος, κατανομή φθοράς). Η πραγματική προστασία είναι η κρυπτογράφηση του δίσκου (BitLocker) και, για ολόκληρο δίσκο, το Secure Erase του κατασκευαστή."
+		state, advice := "SSD", msg("Σε SSD η αντικατάσταση δεν φτάνει με βεβαιότητα σε όλα τα κελιά (εφεδρικός χώρος, κατανομή φθοράς). Η πραγματική προστασία είναι η κρυπτογράφηση του δίσκου (BitLocker) και, για ολόκληρο δίσκο, το Secure Erase του κατασκευαστή.")
 		switch f.trim {
 		case 1:
-			state += ", TRIM ενεργό"
-			advice += " Μετά από διαγραφές τρέξε «Βελτιστοποίηση μονάδων δίσκου» (retrim) ή τον βαθύ καθαρισμό."
+			state = msgf("%s, TRIM ενεργό", state)
+			advice += msg(" Μετά από διαγραφές τρέξε «Βελτιστοποίηση μονάδων δίσκου» (retrim) ή τον βαθύ καθαρισμό.")
 		case 0:
-			state += ", TRIM ανενεργό"
-			advice += " Το TRIM είναι κλειστό: τα σβησμένα μπλοκ μένουν στον δίσκο. Ενεργοποίησέ το (fsutil behavior set DisableDeleteNotify 0)."
+			state = msgf("%s, TRIM ανενεργό", state)
+			advice += msg(" Το TRIM είναι κλειστό: τα σβησμένα μπλοκ μένουν στον δίσκο. Ενεργοποίησέ το (fsutil behavior set DisableDeleteNotify 0).")
 		}
 		add("Τύπος δίσκου", state, advice, true)
 	case 0:

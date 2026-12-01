@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -129,7 +130,7 @@ func restorePlace(s *BackupSnapshot, e *BackupEntry, toDir string) (string, []st
 	parts := strings.Split(e.Path, "/")
 	for _, part := range parts {
 		if runtime.GOOS == "windows" && !bkSafeName(part) {
-			return "", nil, fmt.Errorf("μη έγκυρο όνομα «%s»", part)
+			return "", nil, errors.New(msgf("μη έγκυρο όνομα «%s»", part))
 		}
 	}
 	base := s.Roots[e.Root].Path
@@ -185,6 +186,67 @@ func bkSafeDirs(base string, parts []string, create bool) error {
 
 // bkBeforeRename is a test hook: called right before a restored file takes its place.
 var bkBeforeRename func(target string)
+
+// bkAfterCheck is a test hook: called after the last check, right before the rename
+// (the window that remains; the check after the rename catches a swap in it).
+var bkAfterCheck func(target string)
+
+// heldDir is a folder opened and identified once, so that later a path can be checked
+// to still lead to that very folder (same identity, and the folder itself not moved).
+// On Windows the handle is open without FILE_SHARE_DELETE, so while it is held the
+// folder itself cannot be renamed or deleted (a swap needs a rename first).
+type heldDir struct {
+	path  string
+	f     *os.File
+	st    fs.FileInfo
+	final string // where the handle is, every link resolved
+}
+
+// holdDir opens dir after checking with Lstat that it is a real folder (no link,
+// junction or other reparse point) and that the handle is that same folder.
+func holdDir(dir string) (*heldDir, error) {
+	lst, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if !lst.IsDir() || bkIsLink(dir, lst) || linkLike(lst) {
+		return nil, errBKLinkInPath
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil || !st.IsDir() || !os.SameFile(lst, st) {
+		f.Close()
+		return nil, errBKLinkInPath
+	}
+	_, final, err := fileIdentity(f)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return &heldDir{path: dir, f: f, st: st, final: final}, nil
+}
+
+func (d *heldDir) Close() { d.f.Close() }
+
+// same: the path still names the held folder (no link there now, same identity) and
+// the folder has not been moved (its handle resolves where it did).
+func (d *heldDir) same() bool {
+	lst, err := os.Lstat(d.path)
+	if err != nil || !lst.IsDir() || bkIsLink(d.path, lst) || linkLike(lst) || !os.SameFile(lst, d.st) {
+		return false
+	}
+	_, final, err := fileIdentity(d.f)
+	return err == nil && strings.EqualFold(final, d.final)
+}
+
+// holds: name (a direct child of the folder) is, by Lstat, the very item want.
+func (d *heldDir) holds(name string, want fs.FileInfo) bool {
+	st, err := os.Lstat(filepath.Join(d.path, name))
+	return err == nil && os.SameFile(st, want)
+}
 
 // keepBothName: «name (2).ext», «name (3).ext», … that does not exist yet.
 func keepBothName(p string) string {
@@ -344,12 +406,24 @@ func (r *BackupRepo) Restore(ctx context.Context, s *BackupSnapshot, opt BackupR
 // restoreFile writes e to a temp file next to target, checks its hash, checks the folders
 // again (recheck: no link swapped in meanwhile), then renames it into place: replacing
 // target only if replace, else with a rename that fails if a file appeared meanwhile.
+// The folder is opened and identified before the temp file is made in it (heldDir), and
+// checked again right before the rename (still that folder, not moved, temp file still
+// there) and right after it (the restored file is in that folder under its name). If the
+// check after the rename fails, the file is taken back out of wherever it went.
 func (r *BackupRepo) restoreFile(ctx context.Context, e *BackupEntry, target string, replace bool, recheck func() error, step func(int64)) error {
 	idKey, _, _, _, err := r.keys()
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(target), bkTmpPrefix+"r*.tmp")
+	hd, err := holdDir(filepath.Dir(target))
+	if err != nil {
+		return err
+	}
+	defer hd.Close()
+	if err := recheck(); err != nil { // the folders above, now that this one is held
+		return err
+	}
+	f, err := os.CreateTemp(hd.path, bkTmpPrefix+"r*.tmp")
 	if err != nil {
 		return err
 	}
@@ -358,6 +432,10 @@ func (r *BackupRepo) restoreFile(ctx context.Context, e *BackupEntry, target str
 		f.Close()
 		os.Remove(tmp)
 		return err
+	}
+	tst, err := f.Stat()
+	if err != nil || !hd.holds(filepath.Base(tmp), tst) || !hd.same() {
+		return fail(errBKLinkInPath) // made somewhere else than the folder held
 	}
 	mac := hmac.New(sha256.New, idKey)
 	var n int64
@@ -389,23 +467,48 @@ func (r *BackupRepo) restoreFile(ctx context.Context, e *BackupEntry, target str
 	if bkBeforeRename != nil {
 		bkBeforeRename(target)
 	}
+	removeTmp := func() {
+		if hd.holds(filepath.Base(tmp), tst) { // never a file of the same name elsewhere
+			os.Remove(tmp)
+		}
+	}
 	if err := recheck(); err != nil {
-		os.Remove(tmp) // best effort: a folder swapped for a link keeps the temp file where it was made
+		removeTmp() // best effort: a folder swapped for a link keeps the temp file where it was made
 		return err
+	}
+	if !hd.same() || !hd.holds(filepath.Base(tmp), tst) {
+		removeTmp()
+		return errBKLinkInPath
 	}
 	if replace {
 		if info, err := os.Lstat(target); err == nil && (bkIsLink(target, info) || !info.Mode().IsRegular()) {
-			os.Remove(tmp)
+			removeTmp()
 			return errors.New("στη θέση του υπάρχει πλέον φάκελος ή σύνδεσμος· δεν αντικαταστάθηκε")
 		}
-		bkMakeWritable(target)
+		if runtime.GOOS == "windows" { // only Windows refuses to replace a read-only file
+			bkMakeWritable(target)
+		}
+	}
+	if bkAfterCheck != nil {
+		bkAfterCheck(target)
+	}
+	if replace {
 		err = os.Rename(tmp, target)
 	} else {
 		err = bkRenameNoReplace(tmp, target)
 	}
 	if err != nil {
-		os.Remove(tmp)
+		removeTmp()
 		return err
+	}
+	// After the rename: the file must be in the held folder, under its name, and the way
+	// there still free of links. Otherwise the folder (or one above it) was swapped in the
+	// instant between the check and the rename: the file is taken back out.
+	if recheck() != nil || !hd.same() || !hd.holds(filepath.Base(target), tst) {
+		if st, err := os.Lstat(target); err == nil && os.SameFile(st, tst) {
+			os.Remove(target) // it went through the link: out of there
+		}
+		return errBKLinkInPath
 	}
 	bkApplyMeta(target, e)
 	return nil

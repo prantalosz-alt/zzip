@@ -75,10 +75,10 @@ func LockedFolderKDFOK(root string) error { return CVaultKDFOK(lfVaultDir(root))
 func LFAccessWarning(root string) string {
 	var w []string
 	if lfOthersCanRead(root) {
-		w = append(w, "Άλλοι χρήστες αυτού του υπολογιστή μπορούν να διαβάσουν τον φάκελο «"+root+"»: όσα αρχεία δεν έχουν κλειδωθεί ακόμα (νέες λήψεις) ή επαναφέρεις, τα βλέπουν κι αυτοί. Τα κλειδωμένα μένουν κρυπτογραφημένα.")
+		w = append(w, msgf("Άλλοι χρήστες αυτού του υπολογιστή μπορούν να διαβάσουν τον φάκελο «%s»: όσα αρχεία δεν έχουν κλειδωθεί ακόμα (νέες λήψεις) ή επαναφέρεις, τα βλέπουν κι αυτοί. Τα κλειδωμένα μένουν κρυπτογραφημένα.", root))
 	}
 	if box := LFBox(root); lfForeignOwner(box) {
-		w = append(w, "Ο κρυφός φάκελος "+LFBoxName+" ανήκει σε άλλον χρήστη: μπορεί να αντικαταστάθηκε. Μην κλειδώσεις νέα αρχεία πριν το ελέγξεις.")
+		w = append(w, msgf("Ο κρυφός φάκελος %s ανήκει σε άλλον χρήστη: μπορεί να αντικαταστάθηκε. Μην κλειδώσεις νέα αρχεία πριν το ελέγξεις.", LFBoxName))
 	}
 	return strings.Join(w, "\n")
 }
@@ -507,7 +507,7 @@ func (f *LockedFolder) loadJournal() (*lfJournal, error) {
 	}
 	pt, err := cvOpen32(f.jAEAD, lfJournalMag, f.V.vid, b)
 	if err != nil {
-		return nil, fmt.Errorf("το ημερολόγιο του κλειδώματος είναι αλλοιωμένο: %w", err)
+		return nil, fmt.Errorf("%s: %w", msg("το ημερολόγιο του κλειδώματος είναι αλλοιωμένο"), err)
 	}
 	defer clear(pt)
 	var j lfJournal
@@ -945,13 +945,20 @@ func shredIfIdentity(p string, vol, id uint64) (bool, error) {
 	if id == 0 {
 		return false, nil
 	}
-	os.Chmod(p, 0o666)
-	fh, err := openExclusive(p)
+	same := func(h *os.File) bool {
+		v2, id2, _, err := lfIdentity(h)
+		return err == nil && v2 == vol && id2 == id
+	}
+	fh, keep, err := openForShred(p, same) // never chmod by path (it may be a link now)
+	if errors.Is(err, errShredSwapped) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
 	v2, id2, _, err := lfIdentity(fh)
 	if err != nil || v2 != vol || id2 != id {
+		keep()
 		fh.Close()
 		return false, err
 	}
@@ -994,7 +1001,7 @@ func (f *LockedFolder) lockOne(ctx context.Context, c lfCand, raw []byte, step f
 	}
 	p, err := CVCleanPath(c.rel)
 	if err != nil || p == "" {
-		return nil, fmt.Errorf("μη έγκυρο όνομα: %q", c.rel)
+		return nil, errors.New(msgf("μη έγκυρο όνομα: %q", c.rel))
 	}
 	p = v.uniquePath(p)
 	key, err := newCVKey()
@@ -1069,23 +1076,31 @@ const (
 // file (identity), size and SHA-256, read through the exclusive handle that then
 // overwrites it (as ShredOriginals / ShredVerified).
 func shredMatching(src string, w verified) (lfShredOut, error) {
-	os.Chmod(src, 0o666)
-	fh, err := openExclusive(src)
+	fh, keep, err := openForShred(src, func(h *os.File) bool { // no chmod by path
+		st, err := h.Stat()
+		return err == nil && os.SameFile(st, w.fi)
+	})
+	if errors.Is(err, errShredSwapped) {
+		return lfUntouched, nil
+	}
 	if err != nil {
 		return lfUntouched, err
 	}
 	st, err := fh.Stat()
 	if err != nil || !os.SameFile(st, w.fi) || st.Size() != w.fi.Size() {
+		keep()
 		fh.Close()
 		return lfUntouched, nil
 	}
 	fp := newFingerprinter(st.Size(), true)
 	h := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(h, fp.writer()), fh); err != nil || [32]byte(h.Sum(nil)) != w.sum {
+		keep()
 		fh.Close()
 		return lfUntouched, nil
 	}
 	if _, err := fh.Seek(0, io.SeekStart); err != nil {
+		keep()
 		fh.Close()
 		return lfUntouched, err
 	}
@@ -1310,7 +1325,9 @@ func (f *LockedFolder) shredRenamed(src string, e lfJEnt) {
 // cleanTmp removes temporary .zzc of an interrupted write (ciphertext) and restored
 // files that were not complete (plaintext: shredded).
 func (f *LockedFolder) cleanTmp() {
-	filepath.WalkDir(filepath.Join(f.V.Dir, cvDataDir), func(p string, d fs.DirEntry, err error) error {
+	// the whole box, not only its data folder: an interrupted write of the index or the
+	// settings leaves its temporary file next to them, at the box's root (QA seed 7).
+	filepath.WalkDir(f.V.Dir, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() && strings.HasPrefix(d.Name(), cvTmpPrefix) {
 			os.Remove(p)
 		}

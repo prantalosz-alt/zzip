@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,9 +116,9 @@ func TestRev24PartialLeftoverWipedAtStart(t *testing.T) {
 	if len(l2.Pending()) < 2 {
 		t.Fatalf("not kept across runs: %v", l2.Pending())
 	}
-	wiped, kept := l2.WipeLeftovers()
-	if len(wiped) != 1 || wiped[0] != ours {
-		t.Fatalf("wiped %v kept %v", wiped, kept)
+	wiped, kept, err := l2.WipeLeftovers()
+	if len(wiped) != 1 || wiped[0] != ours || err != nil {
+		t.Fatalf("wiped %v kept %v err %v", wiped, kept, err)
 	}
 	if _, err := os.Stat(ours); !os.IsNotExist(err) {
 		t.Fatal("our folder still there")
@@ -131,4 +132,74 @@ func TestRev24PartialLeftoverWipedAtStart(t *testing.T) {
 		t.Fatalf("still listed: %v", l2.Pending())
 	}
 	_ = l
+}
+
+// failProt seals nothing: it stands for a disk that cannot be written any more.
+type failProt struct{ fail bool }
+
+func (p *failProt) Protect(b []byte) ([]byte, error) {
+	if p.fail {
+		return nil, errors.New("no space left on device")
+	}
+	return append([]byte("SEALED"), b...), nil
+}
+func (p *failProt) Unprotect(b []byte) ([]byte, error) {
+	if !bytes.HasPrefix(b, []byte("SEALED")) {
+		return nil, errors.New("not sealed")
+	}
+	return append([]byte(nil), b[6:]...), nil
+}
+
+// fix25 #7: remove() never dropped an entry from memory while leaving it on the disk.
+// On a full disk the list used to only grow, with nothing left to ever clear it.
+func TestFix25PartialRemoveSaveError(t *testing.T) {
+	prot := &failProt{}
+	path := filepath.Join(t.TempDir(), "partial.list")
+	l, err := OpenPartialList(path, prot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := filepath.Join(t.TempDir(), ".a.partial-aa"), filepath.Join(t.TempDir(), ".b.partial-bb")
+	if err := l.add(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.add(b); err != nil {
+		t.Fatal(err)
+	}
+	prot.fail = true
+	if err := l.remove(a); err == nil {
+		t.Fatal("a failed save was reported as done")
+	}
+	if got := l.Pending(); len(got) != 2 {
+		t.Fatalf("memory and disk out of step: %v", got) // the entry must be kept
+	}
+	// what is in memory is what the next start reads
+	l2, err := OpenPartialList(path, &failProt{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := l2.Pending(); len(got) != 2 {
+		t.Fatalf("on the disk: %v", got)
+	}
+	// the disk is writable again: the entry goes, and the list shrinks
+	prot.fail = false
+	if err := l.remove(a); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Pending(); len(got) != 1 || got[0] != b {
+		t.Fatalf("after the retry: %v", got)
+	}
+	// WipeLeftovers reports the failure and keeps the entries for the next start
+	if err := l.add(filepath.Join(t.TempDir(), ".c.partial-cc")); err != nil { // never created
+		t.Fatal(err)
+	}
+	prot.fail = true
+	os.MkdirAll(b, 0o700)
+	wiped, kept, err := l.WipeLeftovers()
+	if err == nil {
+		t.Fatal("the failed save was not reported")
+	}
+	if len(wiped) != 1 || wiped[0] != b || len(kept) != 0 || len(l.Pending()) != 2 {
+		t.Fatalf("wiped %v kept %v pending %v", wiped, kept, l.Pending())
+	}
 }

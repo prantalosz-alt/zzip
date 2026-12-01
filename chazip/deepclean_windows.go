@@ -21,6 +21,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// privacyDiskKindTitle is core.PrivacyInfo's own title for the disk-type row, matched
+// here, never shown: core speaks Greek across the package boundary.
+const privacyDiskKindTitle = "Τύπος δίσκου"
+
+// deepAdminOtherAccount is part of the message the elevated helper prints
+// (deepclean_helper_windows.go); it is matched, not shown.
+const deepAdminOtherAccount = "άλλος λογαριασμός διαχειριστή"
+
 var procWerAddExcludedApplication = windows.NewLazySystemDLL("wer.dll").NewProc("WerAddExcludedApplication")
 
 // startupPrivacy (when Zzip starts): crash reports never include Zzip's memory (it may
@@ -41,7 +49,7 @@ func deepCleanHint(files []string, clouds []cloudTarget) string {
 	home = strings.ToLower(filepath.Clean(home))
 	for _, f := range files {
 		if _, ok := insideCloud(f, clouds); ok {
-			return "\n\nΤα αρχικά ήταν σε φάκελο cloud: το cloud κρατά παλιές εκδόσεις και κάδο στο web. Προτείνεται και «Βαθύς καθαρισμός» (καρτέλα «Έλεγχος & διαγραφή»)."
+			return "\n\n" + T("Τα αρχικά ήταν σε φάκελο cloud: το cloud κρατά παλιές εκδόσεις και κάδο στο web. Προτείνεται και «Βαθύς καθαρισμός» (καρτέλα «Έλεγχος & διαγραφή»).")
 		}
 		lf := strings.ToLower(filepath.Clean(f))
 		if home == "" || home == "." || !strings.HasPrefix(lf, home+`\`) {
@@ -49,7 +57,7 @@ func deepCleanHint(files []string, clouds []cloudTarget) string {
 		}
 		p, _ := windows.UTF16PtrFromString(filepath.Dir(f))
 		if a, err := windows.GetFileAttributes(p); err == nil && a&windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED == 0 {
-			return "\n\nΤα αρχικά ήταν σε φάκελο που ευρετηριάζει η Αναζήτηση των Windows: το ευρετήριο ίσως κρατά λέξεις και ονόματά τους. Προτείνεται «Βαθύς καθαρισμός» (καρτέλα «Έλεγχος & διαγραφή»)."
+			return "\n\n" + T("Τα αρχικά ήταν σε φάκελο που ευρετηριάζει η Αναζήτηση των Windows: το ευρετήριο ίσως κρατά λέξεις και ονόματά τους. Προτείνεται «Βαθύς καθαρισμός» (καρτέλα «Έλεγχος & διαγραφή»).")
 		}
 	}
 	return ""
@@ -90,15 +98,15 @@ type volInfo struct {
 }
 
 func (v volInfo) label() string {
-	kind := "HDD/στικάκι"
+	kind := T("HDD/στικάκι")
 	if v.ssd {
 		kind = "SSD"
 	}
 	fs := volumeFS(v.vol)
 	if fs == "" {
-		fs = "άγνωστο σύστημα αρχείων"
+		fs = T("άγνωστο σύστημα αρχείων")
 	}
-	return v.vol + "  (" + kind + ", " + fs + ")"
+	return Tf("%s  (%s, %s)", v.vol, kind, fs)
 }
 
 // deepClean is the «Βαθύς καθαρισμός…» wizard.
@@ -108,7 +116,7 @@ func (a *app) deepClean() {
 	}
 	var vols []volInfo
 	a.keepPw = true
-	a.runThen("Έλεγχος των δίσκων…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Έλεγχος των δίσκων…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		for _, v := range localVolumes() {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
@@ -116,13 +124,13 @@ func (a *app) deepClean() {
 			r := core.PrivacyReport(v)
 			vi := volInfo{vol: v, report: r, ntfs: strings.EqualFold(volumeFS(v), "NTFS")}
 			for _, it := range r.Items {
-				if it.Title == "Τύπος δίσκου" && strings.HasPrefix(it.State, "SSD") {
+				if it.Title == privacyDiskKindTitle && strings.HasPrefix(it.State, "SSD") {
 					vi.ssd = true
 				}
 			}
 			vols = append(vols, vi)
 		}
-		return quietPrefix + "Ο έλεγχος των δίσκων τελείωσε.", nil
+		return quietPrefix + T("Ο έλεγχος των δίσκων τελείωσε."), nil
 	}, func() { safely(func() { a.deepCleanReport(vols) }) })
 }
 
@@ -130,7 +138,7 @@ func (a *app) deepClean() {
 func (a *app) deepCleanReport(vols []volInfo) {
 	var b strings.Builder
 	for _, v := range vols {
-		fmt.Fprintf(&b, "■ Δίσκος %s\r\n", v.label())
+		b.WriteString(Tf("■ Δίσκος %s", v.label()) + "\r\n")
 		for _, it := range v.report.Items {
 			mark := "  •"
 			if it.Risk {
@@ -147,21 +155,21 @@ func (a *app) deepCleanReport(vols []volInfo) {
 	var next, cancel *walk.PushButton
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:         "Zzip — βαθύς καθαρισμός · 1. Τι κρατά αντίγραφα σε αυτόν τον υπολογιστή",
+		Title:         T("Zzip — βαθύς καθαρισμός · 1. Τι κρατά αντίγραφα σε αυτόν τον υπολογιστή"),
 		DefaultButton: &next,
 		CancelButton:  &cancel,
 		MinSize:       Size{Width: 760, Height: 520},
 		Layout:        VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
-			Label{Text: "Τι μπορεί να κρατά αντίγραφα σβησμένων αρχείων", Font: Font{Family: fontSemibold, PointSize: 12}},
-			Label{Text: "⚠ = κρατά αντίγραφα ή αδυνατίζει τη διαγραφή. Δεν έχει αλλάξει τίποτα ακόμα.", TextColor: gdiColor(cMuted)},
+			Label{Text: T("Τι μπορεί να κρατά αντίγραφα σβησμένων αρχείων"), Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("⚠ = κρατά αντίγραφα ή αδυνατίζει τη διαγραφή. Δεν έχει αλλάξει τίποτα ακόμα."), TextColor: gdiColor(cMuted)},
 			TextEdit{Text: b.String(), ReadOnly: true, VScroll: true, MinSize: Size{Height: 360}},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
 					HSpacer{},
-					PushButton{AssignTo: &next, Text: "Συνέχεια…", OnClicked: func() { dlg.Accept() }},
-					PushButton{AssignTo: &cancel, Text: "Κλείσιμο", OnClicked: func() { dlg.Cancel() }},
+					PushButton{AssignTo: &next, Text: T("Συνέχεια…"), OnClicked: func() { dlg.Accept() }},
+					PushButton{AssignTo: &cancel, Text: T("Κλείσιμο"), OnClicked: func() { dlg.Cancel() }},
 				},
 			},
 		},
@@ -203,36 +211,36 @@ func (a *app) deepCleanOptions(vols []volInfo) {
 	section := Font{Family: fontSemibold, PointSize: 11}
 	var grid []Widget
 	add := func(w ...Widget) { grid = append(grid, w...) }
-	add(Label{Text: "2. Χωρίς δικαιώματα διαχειριστή", Font: section, ColumnSpan: 2})
-	add(row(&cOpen, "Ίχνη ανοιγμένων και κλειδωμένων αρχείων", "πρόσφατα, λίστες, Office, υπολείμματα", true)...)
-	add(row(&cWin, "Ίχνη των Windows", "προσωρινά, αντίγραφα Office, πρόχειρο", true)...)
-	add(row(&cRecycle, "Και άδειασμα του Κάδου ανακύκλωσης", "ό,τι είναι στον Κάδο σβήνεται οριστικά", false)...)
-	add(Label{Text: "3. Ως διαχειριστής (θα ζητηθεί άδεια) · στους δίσκους που τσεκάρεις παρακάτω", Font: section, ColumnSpan: 2})
-	add(row(&cShadows, "Σβήσιμο σημείων επαναφοράς", "χάνονται οι «Προηγούμενες εκδόσεις» και τα σημεία επαναφοράς", false)...)
-	add(row(&cUSN, "Διαγραφή ημερολογίου αλλαγών (USN)", "κρατά ονόματα πρόσφατων αρχείων· τα Windows το ξαναφτιάχνουν", false)...)
-	add(row(&cHiber, "Απενεργοποίηση αδρανοποίησης", "σβήνει το hiberfil.sys, αντίγραφο της μνήμης", false)...)
-	add(row(&cPF, "Άδειασμα σελιδοποίησης σε κάθε τερματισμό", "ο τερματισμός αργεί λίγο", false)...)
-	add(row(&cTrim, "Retrim (μόνο SSD)", "λέει στον SSD ποια μπλοκ είναι ελεύθερα", false)...)
-	add(Label{Text: "4. Δίσκοι", Font: section, ColumnSpan: 2})
+	add(Label{Text: T("2. Χωρίς δικαιώματα διαχειριστή"), Font: section, ColumnSpan: 2})
+	add(row(&cOpen, T("Ίχνη ανοιγμένων και κλειδωμένων αρχείων"), T("πρόσφατα, λίστες, Office, υπολείμματα"), true)...)
+	add(row(&cWin, T("Ίχνη των Windows"), T("προσωρινά, αντίγραφα Office, πρόχειρο"), true)...)
+	add(row(&cRecycle, T("Και άδειασμα του Κάδου ανακύκλωσης"), T("ό,τι είναι στον Κάδο σβήνεται οριστικά"), false)...)
+	add(Label{Text: T("3. Ως διαχειριστής (θα ζητηθεί άδεια) · στους δίσκους που τσεκάρεις παρακάτω"), Font: section, ColumnSpan: 2})
+	add(row(&cShadows, T("Σβήσιμο σημείων επαναφοράς"), T("χάνονται οι «Προηγούμενες εκδόσεις» και τα σημεία επαναφοράς"), false)...)
+	add(row(&cUSN, T("Διαγραφή ημερολογίου αλλαγών (USN)"), T("κρατά ονόματα πρόσφατων αρχείων· τα Windows το ξαναφτιάχνουν"), false)...)
+	add(row(&cHiber, T("Απενεργοποίηση αδρανοποίησης"), T("σβήνει το hiberfil.sys, αντίγραφο της μνήμης"), false)...)
+	add(row(&cPF, T("Άδειασμα σελιδοποίησης σε κάθε τερματισμό"), T("ο τερματισμός αργεί λίγο"), false)...)
+	add(row(&cTrim, T("Retrim (μόνο SSD)"), T("λέει στον SSD ποια μπλοκ είναι ελεύθερα"), false)...)
+	add(Label{Text: T("4. Δίσκοι"), Font: section, ColumnSpan: 2})
 	for i, v := range vols {
 		add(CheckBox{AssignTo: &volChecks[i], Alignment: AlignHNearVCenter, Text: v.label(), ColumnSpan: 2})
 	}
-	add(row(&cFree, "Ημερολόγια και ελεύθερος χώρος", "στους δίσκους που τσεκάρεις· κρατά ώρες", false)...)
+	add(row(&cFree, T("Ημερολόγια και ελεύθερος χώρος"), T("στους δίσκους που τσεκάρεις· κρατά ώρες"), false)...)
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:        "Zzip — βαθύς καθαρισμός · 2–4. Τι να γίνει",
+		Title:        T("Zzip — βαθύς καθαρισμός · 2–4. Τι να γίνει"),
 		CancelButton: &cancel,
 		MinSize:      Size{Width: 760},
 		Layout:       VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 8},
 		Children: []Widget{
 			Composite{Layout: Grid{Columns: 2, MarginsZero: true, Spacing: 6}, Children: grid},
-			TextLabel{Text: "Ο ελεύθερος χώρος γράφεται με τη μέθοδο " + methodLine() + ", " + verifyLine() + ", μαζί με τις ελεύθερες εγγραφές MFT (ονόματα, μικρά αρχεία) και τα ημερολόγια του NTFS. Σε SSD ένα πέρασμα θα αρκούσε, αλλά κρατιέται η μέθοδος που διάλεξες.", TextColor: muted, MinSize: Size{Width: 700}},
+			TextLabel{Text: Tf("Ο ελεύθερος χώρος γράφεται με τη μέθοδο %s, %s, μαζί με τις ελεύθερες εγγραφές MFT (ονόματα, μικρά αρχεία) και τα ημερολόγια του NTFS. Σε SSD ένα πέρασμα θα αρκούσε, αλλά κρατιέται η μέθοδος που διάλεξες.", methodLine(), verifyLine()), TextColor: muted, MinSize: Size{Width: 700}},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
 					HSpacer{},
-					PushButton{AssignTo: &start, Text: "Έναρξη…", OnClicked: func() { dlg.Accept() }},
-					PushButton{AssignTo: &cancel, Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+					PushButton{AssignTo: &start, Text: T("Έναρξη…"), OnClicked: func() { dlg.Accept() }},
+					PushButton{AssignTo: &cancel, Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 				},
 			},
 		},
@@ -252,7 +260,7 @@ func (a *app) deepCleanOptions(vols []volInfo) {
 	}
 	perVol := p.admin.DeleteShadows || p.admin.DeleteUSN || p.admin.Retrim || cFree.Checked()
 	if perVol && len(chosen) == 0 {
-		a.warn("Τσέκαρε στο βήμα 4 σε ποιους δίσκους να γίνουν τα βήματα που αφορούν δίσκο.")
+		a.warn(T("Τσέκαρε στο βήμα 4 σε ποιους δίσκους να γίνουν τα βήματα που αφορούν δίσκο."))
 		return
 	}
 	if !p.admin.DeleteShadows && !p.admin.DeleteUSN && !p.admin.Retrim {
@@ -264,45 +272,43 @@ func (a *app) deepCleanOptions(vols []volInfo) {
 	// the question (default No)
 	var lines []string
 	if p.openTraces {
-		lines = append(lines, "• Ίχνη ανοιγμένων και κλειδωμένων αρχείων")
+		lines = append(lines, "• "+T("Ίχνη ανοιγμένων και κλειδωμένων αρχείων"))
 	}
 	if p.windowsTraces {
 		var names []string
 		for _, c := range core.DefaultTraces() {
 			names = append(names, c.Name)
 		}
-		lines = append(lines, "• Ίχνη των Windows: "+strings.Join(names, ", ")+
-			" (όχι οι καρτέλες του Σημειωματαρίου ούτε η προσωρινή μνήμη αρχείων του Office: αυτά μόνο από τον «Καθαρισμό ιχνών των Windows…»)")
+		lines = append(lines, "• "+Tf("Ίχνη των Windows: %s (όχι οι καρτέλες του Σημειωματαρίου ούτε η προσωρινή μνήμη αρχείων του Office: αυτά μόνο από τον «Καθαρισμό ιχνών των Windows…»)", strings.Join(names, ", ")))
 	}
 	if p.recycle {
-		lines = append(lines, "• Άδειασμα του Κάδου ανακύκλωσης")
+		lines = append(lines, "• "+T("Άδειασμα του Κάδου ανακύκλωσης"))
 	}
 	if p.admin.DeleteShadows {
-		lines = append(lines, "• Σβήσιμο σημείων επαναφοράς (χάνονται οι «Προηγούμενες εκδόσεις»)")
+		lines = append(lines, "• "+T("Σβήσιμο σημείων επαναφοράς (χάνονται οι «Προηγούμενες εκδόσεις»)"))
 	}
 	if p.admin.DeleteUSN {
-		lines = append(lines, "• Διαγραφή ημερολογίου αλλαγών (USN)")
+		lines = append(lines, "• "+T("Διαγραφή ημερολογίου αλλαγών (USN)"))
 	}
 	if p.admin.HibernateOff {
-		lines = append(lines, "• Απενεργοποίηση αδρανοποίησης")
+		lines = append(lines, "• "+T("Απενεργοποίηση αδρανοποίησης"))
 	}
 	if p.admin.ClearPagefile {
-		lines = append(lines, "• Άδειασμα σελιδοποίησης σε κάθε τερματισμό")
+		lines = append(lines, "• "+T("Άδειασμα σελιδοποίησης σε κάθε τερματισμό"))
 	}
 	if p.admin.Retrim {
 		lines = append(lines, "• Retrim")
 	}
 	for _, v := range p.free {
-		lines = append(lines, "• Ημερολόγια και ελεύθερος χώρος του "+v.vol)
+		lines = append(lines, "• "+Tf("Ημερολόγια και ελεύθερος χώρος του %s", v.vol))
 	}
 	if len(lines) == 0 {
 		return
 	}
 	if len(p.admin.Volumes) > 0 {
-		lines = append(lines, "", "Δίσκοι για τα βήματα διαχειριστή: "+strings.Join(p.admin.Volumes, ", "))
+		lines = append(lines, "", Tf("Δίσκοι για τα βήματα διαχειριστή: %s", strings.Join(p.admin.Volumes, ", ")))
 	}
-	if walk.MsgBox(a.mw, appName, "Θα γίνουν, με αυτή τη σειρά:\n\n"+strings.Join(lines, "\n")+
-		"\n\nΌσα σβηστούν δεν επαναφέρονται. Μπορείς να σταματήσεις με «Ακύρωση» (ένα βήμα διαχειριστή που έχει ξεκινήσει τελειώνει πρώτα).\n\nΣυνέχεια;",
+	if walk.MsgBox(a.mw, appName, Tf("Θα γίνουν, με αυτή τη σειρά:\n\n%s\n\nΌσα σβηστούν δεν επαναφέρονται. Μπορείς να σταματήσεις με «Ακύρωση» (ένα βήμα διαχειριστή που έχει ξεκινήσει τελειώνει πρώτα).\n\nΣυνέχεια;", strings.Join(lines, "\n")),
 		walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -321,15 +327,15 @@ func (a *app) deepRunUser(p deepPlan, rep []string) {
 	}
 	stopped := false
 	a.keepPw = true
-	a.runThen("Βαθύς καθαρισμός: ίχνη και υπολείμματα…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Βαθύς καθαρισμός: ίχνη και υπολείμματα…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		if p.openTraces {
 			n, err := func() (int, error) { scrubMu.Lock(); defer scrubMu.Unlock(); return core.ScrubOpenTraces(openRoot()) }()
 			if err != nil {
-				rep = append(rep, "Ίχνη ανοιγμένων αρχείων: "+err.Error())
-				p.step("Ίχνη ανοιγμένων αρχείων", core.ResFailed, err.Error(), 0)
+				rep = append(rep, Tf("Ίχνη ανοιγμένων αρχείων: %s", errText(err)))
+				p.step(T("Ίχνη ανοιγμένων αρχείων"), core.ResFailed, errText(err), 0)
 			} else {
-				rep = append(rep, "Ίχνη ανοιγμένων αρχείων: σβήστηκαν "+countGR(n, "στοιχείο", "στοιχεία")+".")
-				p.step("Ίχνη ανοιγμένων αρχείων", core.ResDone, "σβήστηκαν "+countGR(n, "στοιχείο", "στοιχεία"), 0)
+				rep = append(rep, Tn(n, "Ίχνη ανοιγμένων αρχείων: σβήστηκε %d στοιχείο.", "Ίχνη ανοιγμένων αρχείων: σβήστηκαν %d στοιχεία."))
+				p.step(T("Ίχνη ανοιγμένων αρχείων"), core.ResDone, Tn(n, "σβήστηκε %d στοιχείο", "σβήστηκαν %d στοιχεία"), 0)
 			}
 			found, err := core.ScanLeftovers(ctx, nil, nil)
 			if err == nil {
@@ -337,7 +343,7 @@ func (a *app) deepRunUser(p deepPlan, rep []string) {
 			}
 			if errors.Is(err, context.Canceled) {
 				stopped = true
-				return quietPrefix + "Σταμάτησε με «Ακύρωση».", nil
+				return quietPrefix + T("Σταμάτησε με «Ακύρωση»."), nil
 			}
 			var sure []core.Leftover
 			for _, l := range found {
@@ -347,23 +353,23 @@ func (a *app) deepRunUser(p deepPlan, rep []string) {
 			}
 			if err == nil && len(sure) > 0 {
 				res, cerr := core.CleanLeftovers(ctx, sure, prog)
-				rep = append(rep, fmt.Sprintf("Υπολείμματα κλειδωμένων αρχείων: σβήστηκαν %d, παραλείφθηκαν %d.", res.Cleaned, len(res.Skipped)))
-				p.step("Υπολείμματα κλειδωμένων αρχείων", core.ResDone, fmt.Sprintf("σβήστηκαν %d, παραλείφθηκαν %d, χωρίς αντικατάσταση %d", res.Cleaned, len(res.Skipped), res.DeletedOnly), 0)
+				rep = append(rep, Tf("Υπολείμματα κλειδωμένων αρχείων: σβήστηκαν %d, παραλείφθηκαν %d.", res.Cleaned, len(res.Skipped)))
+				p.step(T("Υπολείμματα κλειδωμένων αρχείων"), core.ResDone, Tf("σβήστηκαν %d, παραλείφθηκαν %d, χωρίς αντικατάσταση %d", res.Cleaned, len(res.Skipped), res.DeletedOnly), 0)
 				if errors.Is(cerr, context.Canceled) {
 					stopped = true
-					return quietPrefix + "Σταμάτησε με «Ακύρωση».", nil
+					return quietPrefix + T("Σταμάτησε με «Ακύρωση»."), nil
 				}
 			} else if err != nil {
-				rep = append(rep, "Υπολείμματα κλειδωμένων αρχείων: ο έλεγχος απέτυχε ("+err.Error()+").")
+				rep = append(rep, Tf("Υπολείμματα κλειδωμένων αρχείων: ο έλεγχος απέτυχε (%s).", errText(err)))
 			} else {
-				rep = append(rep, "Υπολείμματα κλειδωμένων αρχείων: δεν βρέθηκαν σίγουρα υπολείμματα (τα αμφίβολα θέλουν έλεγχο στο «Υπολείμματα κλειδωμένων αρχείων…»).")
+				rep = append(rep, T("Υπολείμματα κλειδωμένων αρχείων: δεν βρέθηκαν σίγουρα υπολείμματα (τα αμφίβολα θέλουν έλεγχο στο «Υπολείμματα κλειδωμένων αρχείων…»)."))
 			}
 		}
 		if p.windowsTraces || p.recycle {
 			cats, err := core.ScanTraces(ctx)
 			if errors.Is(err, context.Canceled) {
 				stopped = true
-				return quietPrefix + "Σταμάτησε με «Ακύρωση».", nil
+				return quietPrefix + T("Σταμάτησε με «Ακύρωση»."), nil
 			}
 			if err != nil {
 				return "", err
@@ -381,26 +387,26 @@ func (a *app) deepRunUser(p deepPlan, rep []string) {
 				}
 			}
 			res, err := cleanTraces(ctx, ids, prog)
-			rep = append(rep, fmt.Sprintf("Ίχνη των Windows: καθαρίστηκαν %d, παραλείφθηκαν %d (σε χρήση ή χωρίς άδεια).", res.Cleaned, len(res.Skipped)))
-			name := "Ίχνη των Windows"
+			rep = append(rep, Tf("Ίχνη των Windows: καθαρίστηκαν %d, παραλείφθηκαν %d (σε χρήση ή χωρίς άδεια).", res.Cleaned, len(res.Skipped)))
+			name := T("Ίχνη των Windows")
 			if !p.windowsTraces {
-				name = "Άδειασμα του Κάδου ανακύκλωσης"
+				name = T("Άδειασμα του Κάδου ανακύκλωσης")
 			} else if p.recycle {
-				name += " και Κάδος ανακύκλωσης"
+				name = T("Ίχνη των Windows και Κάδος ανακύκλωσης")
 			}
-			p.step(name, core.ResDone, fmt.Sprintf("καθαρίστηκαν %d, παραλείφθηκαν %d, χωρίς αντικατάσταση %d", res.Cleaned, len(res.Skipped), res.DeletedOnly), 0)
+			p.step(name, core.ResDone, Tf("καθαρίστηκαν %d, παραλείφθηκαν %d, χωρίς αντικατάσταση %d", res.Cleaned, len(res.Skipped), res.DeletedOnly), 0)
 			if res.DeletedOnly > 0 {
-				rep = append(rep, fmt.Sprintf("  Διαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud): %d", res.DeletedOnly))
+				rep = append(rep, Tf("  Διαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud): %d", res.DeletedOnly))
 			}
 			if errors.Is(err, context.Canceled) {
 				stopped = true
-				return quietPrefix + "Σταμάτησε με «Ακύρωση».", nil
+				return quietPrefix + T("Σταμάτησε με «Ακύρωση»."), nil
 			}
 		}
-		return quietPrefix + "Βαθύς καθαρισμός: τα ίχνη τελείωσαν.", nil
+		return quietPrefix + T("Βαθύς καθαρισμός: τα ίχνη τελείωσαν."), nil
 	}, func() {
 		if stopped {
-			a.deepReport(append(rep, "Σταμάτησε με «Ακύρωση»."), p, true)
+			a.deepReport(append(rep, T("Σταμάτησε με «Ακύρωση».")), p, true)
 			return
 		}
 		a.deepRunAdmin(p, rep)
@@ -420,18 +426,18 @@ func (a *app) deepRunAdmin(p deepPlan, rep []string) {
 	run, err := startDeepCleanElevated(o)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_CANCELLED) {
-			rep = append(rep, "Βήματα διαχειριστή: δεν δόθηκε άδεια· δεν έγιναν.")
-			p.step("Βήματα διαχειριστή", core.ResSkipped, "δεν δόθηκε άδεια διαχειριστή", 0)
+			rep = append(rep, T("Βήματα διαχειριστή: δεν δόθηκε άδεια· δεν έγιναν."))
+			p.step(T("Βήματα διαχειριστή"), core.ResSkipped, T("δεν δόθηκε άδεια διαχειριστή"), 0)
 		} else {
-			rep = append(rep, "Βήματα διαχειριστή: δεν ξεκίνησαν ("+err.Error()+").")
-			p.step("Βήματα διαχειριστή", core.ResFailed, err.Error(), 0)
+			rep = append(rep, Tf("Βήματα διαχειριστή: δεν ξεκίνησαν (%s).", errText(err)))
+			p.step(T("Βήματα διαχειριστή"), core.ResFailed, errText(err), 0)
 		}
 		a.deepRunFree(p, rep)
 		return
 	}
 	stopped := false
 	a.keepPw = true
-	a.runThen("Βαθύς καθαρισμός: βήματα διαχειριστή…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Βαθύς καθαρισμός: βήματα διαχειριστή…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		defer run.Close()
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
@@ -454,20 +460,20 @@ func (a *app) deepRunAdmin(p deepPlan, rep []string) {
 			steps := adminSteps(o)
 			switch {
 			case state == "done":
-				rep = append(rep, "Βήματα διαχειριστή: έγιναν όλα.")
-				p.step("Βήματα διαχειριστή: "+steps, core.ResDone, "", 0)
+				rep = append(rep, T("Βήματα διαχειριστή: έγιναν όλα."))
+				p.step(Tf("Βήματα διαχειριστή: %s", steps), core.ResDone, "", 0)
 			case state == "stopped":
 				stopped = true
-				rep = append(rep, fmt.Sprintf("Βήματα διαχειριστή: σταμάτησαν με «Ακύρωση» (έγιναν %d από %d).", done, total))
-				p.step("Βήματα διαχειριστή: "+steps, core.ResSkipped, fmt.Sprintf("σταμάτησαν με «Ακύρωση» (έγιναν %d από %d)", done, total), 0)
-			case strings.Contains(errMsg, "άλλος λογαριασμός διαχειριστή"):
-				rep = append(rep, "Βήματα διαχειριστή: τα Windows ζήτησαν άλλον λογαριασμό διαχειριστή· γίνονται μόνο όταν είσαι συνδεδεμένος με λογαριασμό διαχειριστή. Δεν έγινε τίποτα.")
-				p.step("Βήματα διαχειριστή: "+steps, core.ResSkipped, "άλλος λογαριασμός διαχειριστή: δεν έγινε τίποτα", 0)
+				rep = append(rep, Tf("Βήματα διαχειριστή: σταμάτησαν με «Ακύρωση» (έγιναν %d από %d).", done, total))
+				p.step(Tf("Βήματα διαχειριστή: %s", steps), core.ResSkipped, Tf("σταμάτησαν με «Ακύρωση» (έγιναν %d από %d)", done, total), 0)
+			case strings.Contains(errMsg, deepAdminOtherAccount):
+				rep = append(rep, T("Βήματα διαχειριστή: τα Windows ζήτησαν άλλον λογαριασμό διαχειριστή· γίνονται μόνο όταν είσαι συνδεδεμένος με λογαριασμό διαχειριστή. Δεν έγινε τίποτα."))
+				p.step(Tf("Βήματα διαχειριστή: %s", steps), core.ResSkipped, T("άλλος λογαριασμός διαχειριστή: δεν έγινε τίποτα"), 0)
 			default:
-				rep = append(rep, "Βήματα διαχειριστή: κάποια απέτυχαν: "+errMsg)
-				p.step("Βήματα διαχειριστή: "+steps, core.ResFailed, errMsg, 0)
+				rep = append(rep, Tf("Βήματα διαχειριστή: κάποια απέτυχαν: %s", errMsg))
+				p.step(Tf("Βήματα διαχειριστή: %s", steps), core.ResFailed, errMsg, 0)
 			}
-			return quietPrefix + "Βαθύς καθαρισμός: τα βήματα διαχειριστή τελείωσαν.", nil
+			return quietPrefix + T("Βαθύς καθαρισμός: τα βήματα διαχειριστή τελείωσαν."), nil
 		}
 	}, func() {
 		if stopped {
@@ -498,35 +504,35 @@ func (a *app) deepRunFree(p deepPlan, rep []string) {
 	method := core.Method
 	stopped := false
 	a.keepPw = true
-	a.runThen("Βαθύς καθαρισμός: ημερολόγια και ελεύθερος χώρος του "+v.vol+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tf("Βαθύς καθαρισμός: ημερολόγια και ελεύθερος χώρος του %s…", v.vol), func(ctx context.Context, prog core.Progress) (string, error) {
 		r, err := core.WipeFreeSpaceOpts(ctx, dir, prog, core.FreeSpaceOptions{MFT: v.ntfs, Churn: v.ntfs, NoCaps: true})
 		switch {
 		case errors.Is(err, context.Canceled):
 			stopped = true
-			rep = append(rep, "Ελεύθερος χώρος του "+v.vol+": σταμάτησε με «Ακύρωση»· τα αρχεία γεμίσματος σβήστηκαν.")
-			p.step("Ημερολόγια και ελεύθερος χώρος του "+v.vol, core.ResSkipped, "σταμάτησε με «Ακύρωση» πριν τελειώσει", 0)
+			rep = append(rep, Tf("Ελεύθερος χώρος του %s: σταμάτησε με «Ακύρωση»· τα αρχεία γεμίσματος σβήστηκαν.", v.vol))
+			p.step(Tf("Ημερολόγια και ελεύθερος χώρος του %s", v.vol), core.ResSkipped, T("σταμάτησε με «Ακύρωση» πριν τελειώσει"), 0)
 		case err != nil:
-			rep = append(rep, "Ελεύθερος χώρος του "+v.vol+": απέτυχε ("+err.Error()+").")
-			p.step("Ημερολόγια και ελεύθερος χώρος του "+v.vol, core.ResFailed, err.Error(), 0)
+			rep = append(rep, Tf("Ελεύθερος χώρος του %s: απέτυχε (%s).", v.vol, errText(err)))
+			p.step(Tf("Ημερολόγια και ελεύθερος χώρος του %s", v.vol), core.ResFailed, errText(err), 0)
 		default:
-			line := fmt.Sprintf("Ελεύθερος χώρος του %s: %s GB γράφτηκαν από πάνω (μέθοδος «%s», %s)", v.vol, decGR(float64(r.Bytes)/1e9), method.Name(), verifiedLine())
+			line := Tf("Ελεύθερος χώρος του %s: %s GB γράφτηκαν από πάνω (μέθοδος «%s», %s)", v.vol, decGR(float64(r.Bytes)/1e9), method.Name(), verifiedLine())
 			if v.ntfs {
-				line += fmt.Sprintf(", μαζί με %d ελεύθερες εγγραφές MFT και τα ημερολόγια", r.MFTFiles)
+				line += Tn(r.MFTFiles, ", μαζί με %d ελεύθερη εγγραφή MFT και τα ημερολόγια", ", μαζί με %d ελεύθερες εγγραφές MFT και τα ημερολόγια")
 				if r.MFTPartial {
-					line += " (το MFT δεν καλύφθηκε ολόκληρο)"
+					line += T(" (το MFT δεν καλύφθηκε ολόκληρο)")
 				}
 			}
 			rep = append(rep, line+".")
 			reason := ""
 			if v.ntfs {
-				reason = fmt.Sprintf("μαζί με %d ελεύθερες εγγραφές MFT και τα ημερολόγια του NTFS", r.MFTFiles)
+				reason = Tn(r.MFTFiles, "μαζί με %d ελεύθερη εγγραφή MFT και τα ημερολόγια του NTFS", "μαζί με %d ελεύθερες εγγραφές MFT και τα ημερολόγια του NTFS")
 				if r.MFTPartial {
-					reason += " (το MFT δεν καλύφθηκε ολόκληρο)"
+					reason += T(" (το MFT δεν καλύφθηκε ολόκληρο)")
 				}
 			}
-			p.step("Ημερολόγια και ελεύθερος χώρος του "+v.vol, core.ResDone, reason, r.Bytes)
+			p.step(Tf("Ημερολόγια και ελεύθερος χώρος του %s", v.vol), core.ResDone, reason, r.Bytes)
 		}
-		return quietPrefix + "Ο ελεύθερος χώρος του " + v.vol + " τελείωσε.", nil
+		return quietPrefix + Tf("Ο ελεύθερος χώρος του %s τελείωσε.", v.vol), nil
 	}, func() {
 		if stopped {
 			a.deepReport(rep, rest, true)
@@ -539,38 +545,38 @@ func (a *app) deepRunFree(p deepPlan, rep []string) {
 // Step 5: what was done, and honestly what may remain.
 func (a *app) deepReport(rep []string, p deepPlan, stopped bool) {
 	var b strings.Builder
-	b.WriteString("Τι έγινε:\r\n")
+	b.WriteString(T("Τι έγινε:") + "\r\n")
 	for _, l := range rep {
 		b.WriteString("  " + l + "\r\n")
 	}
-	b.WriteString("\r\nΤι μπορεί να έχει μείνει (το Zzip δεν το φτάνει):\r\n")
+	b.WriteString("\r\n" + T("Τι μπορεί να έχει μείνει (το Zzip δεν το φτάνει):") + "\r\n")
 	for _, l := range []string{
-		"Αντίγραφα στο cloud (OneDrive, Google Drive, Dropbox): παλιές εκδόσεις και κάδος στο web. Σβήσ' τα από τη σελίδα του cloud.",
-		"Αντίγραφα ασφαλείας (Ιστορικό αρχείων, εξωτερικοί δίσκοι, backup εταιρείας).",
-		"Εφεδρική μνήμη SSD και στικακιών: η αντικατάσταση δεν φτάνει με βεβαιότητα σε όλα τα κελιά. Η προστασία εκεί είναι το BitLocker.",
-		"Αντίγραφα που έστειλες αλλού (email, μηνύματα, συνημμένα).",
+		T("Αντίγραφα στο cloud (OneDrive, Google Drive, Dropbox): παλιές εκδόσεις και κάδος στο web. Σβήσ' τα από τη σελίδα του cloud."),
+		T("Αντίγραφα ασφαλείας (Ιστορικό αρχείων, εξωτερικοί δίσκοι, backup εταιρείας)."),
+		T("Εφεδρική μνήμη SSD και στικακιών: η αντικατάσταση δεν φτάνει με βεβαιότητα σε όλα τα κελιά. Η προστασία εκεί είναι το BitLocker."),
+		T("Αντίγραφα που έστειλες αλλού (email, μηνύματα, συνημμένα)."),
 	} {
 		b.WriteString("  • " + l + "\r\n")
 	}
 	if !p.admin.DeleteShadows {
-		b.WriteString("  • Σημεία επαναφοράς / «Προηγούμενες εκδόσεις»: δεν σβήστηκαν σε αυτή την εκτέλεση.\r\n")
+		b.WriteString("  • " + T("Σημεία επαναφοράς / «Προηγούμενες εκδόσεις»: δεν σβήστηκαν σε αυτή την εκτέλεση.") + "\r\n")
 	}
 	if len(p.free) > 0 && stopped {
-		b.WriteString("  • Ο ελεύθερος χώρος δεν καλύφθηκε σε όλους τους δίσκους που διάλεξες.\r\n")
+		b.WriteString("  • " + T("Ο ελεύθερος χώρος δεν καλύφθηκε σε όλους τους δίσκους που διάλεξες.") + "\r\n")
 	}
-	title := "Ο βαθύς καθαρισμός τελείωσε"
+	title := T("Ο βαθύς καθαρισμός τελείωσε")
 	if stopped {
-		title = "Ο βαθύς καθαρισμός σταμάτησε"
+		title = T("Ο βαθύς καθαρισμός σταμάτησε")
 	}
 	if hint := keepCertUI(p.cert, stopped); hint != "" {
 		b.WriteString(strings.ReplaceAll(hint, "\n", "\r\n"))
 	}
-	a.setStatus(title + ".")
+	a.setStatus(Tf("%s.", title))
 	var dlg *walk.Dialog
 	var ok *walk.PushButton
 	Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:         "Zzip — βαθύς καθαρισμός · 5. Αναφορά",
+		Title:         T("Zzip — βαθύς καθαρισμός · 5. Αναφορά"),
 		DefaultButton: &ok,
 		CancelButton:  &ok,
 		MinSize:       Size{Width: 760, Height: 480},
@@ -582,7 +588,7 @@ func (a *app) deepReport(rep []string, p deepPlan, stopped bool) {
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
 					HSpacer{},
-					PushButton{AssignTo: &ok, Text: "Κλείσιμο", OnClicked: func() { dlg.Accept() }},
+					PushButton{AssignTo: &ok, Text: T("Κλείσιμο"), OnClicked: func() { dlg.Accept() }},
 				},
 			},
 		},
@@ -593,16 +599,16 @@ func (a *app) deepReport(rep []string, p deepPlan, stopped bool) {
 func adminSteps(o core.DeepCleanAdmin) string {
 	var l []string
 	if o.DeleteShadows {
-		l = append(l, "σημεία επαναφοράς")
+		l = append(l, T("σημεία επαναφοράς"))
 	}
 	if o.DeleteUSN {
-		l = append(l, "ημερολόγιο αλλαγών (USN)")
+		l = append(l, T("ημερολόγιο αλλαγών (USN)"))
 	}
 	if o.HibernateOff {
-		l = append(l, "αδρανοποίηση")
+		l = append(l, T("αδρανοποίηση"))
 	}
 	if o.ClearPagefile {
-		l = append(l, "σελιδοποίηση σε κάθε τερματισμό")
+		l = append(l, T("σελιδοποίηση σε κάθε τερματισμό"))
 	}
 	if o.Retrim {
 		l = append(l, "retrim")

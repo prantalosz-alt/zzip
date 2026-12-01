@@ -94,7 +94,7 @@ func (v chromeVault) discardLive() error {
 	wipeTree(v.live())
 	v.wipeLeftovers()
 	if isDir(v.live()) {
-		return errors.New("κάποια αρχεία του ξεκλείδωτου προφίλ δεν σβήστηκαν (ανοιχτά από άλλο πρόγραμμα;)")
+		return errors.New(T("κάποια αρχεία του ξεκλείδωτου προφίλ δεν σβήστηκαν (ανοιχτά από άλλο πρόγραμμα;)"))
 	}
 	return nil
 }
@@ -111,8 +111,8 @@ func (v chromeVault) state() vaultState {
 
 // setup creates the vault key, protected by password.
 func (v chromeVault) setup(password string) (*core.Identity, error) {
-	if core.PasswordLen(password) < core.MinPasswordLen {
-		return nil, core.ErrShortPassword
+	if err := core.CheckNewPassword(password); err != nil { // length AND strength, as every create path
+		return nil, err
 	}
 	if err := os.MkdirAll(v.dir, 0o700); err != nil {
 		return nil, err
@@ -173,7 +173,7 @@ func (v chromeVault) extractTo(id *core.Identity, dest string) error {
 		return err
 	}
 	if !bytes.Equal(info.Signer, id.SignPublic()) {
-		return errors.New("Το αποθηκευμένο προφίλ Chrome δεν υπογράφηκε από το δικό σου κλειδί: ίσως το αντικατέστησε κάποιος. Δεν το άνοιξα.")
+		return errors.New(T("Το αποθηκευμένο προφίλ Chrome δεν υπογράφηκε από το δικό σου κλειδί: ίσως το αντικατέστησε κάποιος. Δεν το άνοιξα."))
 	}
 	core.SetExtraIdentity("chrome", id)
 	defer core.SetExtraIdentity("chrome", nil)
@@ -228,7 +228,5 @@ func wipeTree(dir string) {
 // chromeShredConfirm: the second question before the unlocked leftover of a browser
 // is shredded (its default answer is No).
 func chromeShredConfirm(name string) string {
-	return "Σίγουρα να σβηστεί ΟΡΙΣΤΙΚΑ το ξεκλείδωτο υπόλοιπο του " + name + ";\n\n" +
-		"Ό,τι άλλαξε από το τελευταίο κλείδωμα (νέο ιστορικό, κωδικοί, συνδέσεις) χάνεται και δεν επανέρχεται. " +
-		"Για να το κρατήσεις, πάτα «Όχι» και διάλεξε «Κλείδωμα ξανά»."
+	return Tf("Σίγουρα να σβηστεί ΟΡΙΣΤΙΚΑ το ξεκλείδωτο υπόλοιπο του %s;\n\nΌ,τι άλλαξε από το τελευταίο κλείδωμα (νέο ιστορικό, κωδικοί, συνδέσεις) χάνεται και δεν επανέρχεται. Για να το κρατήσεις, πάτα «Όχι» και διάλεξε «Κλείδωμα ξανά».", name)
 }

@@ -51,7 +51,7 @@ func freshIndex(t *testing.T) string {
 	return dir
 }
 
-const testPW = "correct horse battery staple 2026!"
+const testPW = "correct horse battery staple 2026!Qz7#vLm2"
 
 func bigText(s string) []byte { return []byte(strings.Repeat(s, 8<<10/len(s)+1)) } // > 4 KiB
 

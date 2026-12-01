@@ -75,7 +75,7 @@ func nativeHostJSON() string { return filepath.Join(nativeHostDir(), core.Native
 func registerNativeHost() error {
 	exe := exePath()
 	if exe == "" {
-		return errors.New("δεν βρέθηκε η θέση του Zzip.exe")
+		return errors.New(T("δεν βρέθηκε η θέση του Zzip.exe"))
 	}
 	m, err := core.NativeHostManifest(exe, allowedExtensionIDs)
 	if err != nil {
@@ -128,8 +128,8 @@ func (a *app) setAutofill(on bool) error {
 		stopAutofillServer()
 		return unregisterNativeHost()
 	}
-	if !mayRegister(a.mw, "συμπλήρωση κωδικών στον browser") {
-		return errors.New("δεν ενεργοποιήθηκε: δεν είναι το εγκατεστημένο Zzip")
+	if !mayRegister(a.mw, T("συμπλήρωση κωδικών στον browser")) {
+		return errors.New(T("δεν ενεργοποιήθηκε: δεν είναι το εγκατεστημένο Zzip"))
 	}
 	if err := registerNativeHost(); err != nil {
 		unregisterNativeHost()
@@ -153,7 +153,7 @@ func (a *app) startAutofill() {
 		registerNativeHost()
 	}
 	if err := a.startAutofillServer(); err != nil {
-		a.setStatus("Η συμπλήρωση κωδικών στον browser δεν ξεκίνησε: " + err.Error())
+		a.setStatus(Tf("Η συμπλήρωση κωδικών στον browser δεν ξεκίνησε: %s", errText(err)))
 	}
 }
 
@@ -397,7 +397,7 @@ func (a *app) startAutofillServer() error {
 	}
 	if err != nil {
 		// someone else holds the name: never serve (or talk) behind them
-		return errors.New("το κανάλι επικοινωνίας με τον browser χρησιμοποιείται ήδη")
+		return errors.New(T("το κανάλι επικοινωνίας με τον browser χρησιμοποιείται ήδη"))
 	}
 	s := &afServer{stopCh: make(chan struct{})}
 	if s.stop, err = windows.CreateEvent(nil, 1, 0, nil); err != nil {
@@ -744,7 +744,7 @@ func (a *app) afHandle(req core.AutofillRequest, s *afServer) core.AutofillRespo
 		host := core.PageHost(req.URL)
 		a.mw.Synchronize(func() { // not waited for: a dialog may be open
 			if a.tray != nil {
-				a.tray.ShowInfo(appName, "Συμπληρώθηκε κωδικός για "+host)
+				a.tray.ShowInfo(appName, Tf("Συμπληρώθηκε κωδικός για %s", host))
 			}
 		})
 		return core.AfFill(user, pass, totp)

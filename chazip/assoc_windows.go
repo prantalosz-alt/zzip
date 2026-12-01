@@ -74,7 +74,7 @@ func registerAssociation() (changed bool, err error) {
 	}
 	exe := exePath()
 	if exe == "" {
-		return false, errors.New("δεν βρέθηκε η διαδρομή του Zzip.exe")
+		return false, errors.New(T("δεν βρέθηκε η διαδρομή του Zzip.exe"))
 	}
 	for _, v := range assocPlan(exe) {
 		if err := setValue(v.Key, v.Name, v.Value); err != nil {
@@ -181,7 +181,7 @@ func registerContextMenu() error {
 		if err != nil {
 			return err
 		}
-		k.SetStringValue("", "Κλείδωμα με Zzip")
+		k.SetStringValue("", T("Κλείδωμα με Zzip"))
 		k.SetStringValue("Icon", `"`+exe+`",0`)
 		k.SetStringValue("MultiSelectModel", "Player") // allow selecting many files at once
 		k.Close()
@@ -194,7 +194,7 @@ func registerContextMenu() error {
 		if err != nil {
 			return err
 		}
-		k.SetStringValue("", "Οριστική διαγραφή (Zzip)")
+		k.SetStringValue("", T("Οριστική διαγραφή (Zzip)"))
 		k.SetStringValue("Icon", `"`+exe+`",0`)
 		k.SetStringValue("MultiSelectModel", "Player")
 		k.Close()

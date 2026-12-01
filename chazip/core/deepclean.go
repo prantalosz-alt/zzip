@@ -100,7 +100,7 @@ func deepSteps(o DeepCleanAdmin) []deepStep {
 			v := v
 			// vssadmin fails when the volume has no shadow copies at all: that is the
 			// state we want, so its exit code is not reported as a failure.
-			st = append(st, deepStep{"Σβήσιμο των σκιωδών αντιγράφων του " + v, func(ctx context.Context) error {
+			st = append(st, deepStep{msgf("Σβήσιμο των σκιωδών αντιγράφων του %s", v), func(ctx context.Context) error {
 				err := deepTool(ctx, "vssadmin.exe", "delete", "shadows", "/for="+v, "/all", "/quiet")
 				if ctx.Err() != nil {
 					return ctx.Err()
@@ -110,18 +110,18 @@ func deepSteps(o DeepCleanAdmin) []deepStep {
 			}})
 		}
 		if o.DeleteUSN {
-			tool("Διαγραφή του ημερολογίου αλλαγών (USN) του "+v, "fsutil.exe", "usn", "deletejournal", "/d", v)
+			tool(msgf("Διαγραφή του ημερολογίου αλλαγών (USN) του %s", v), "fsutil.exe", "usn", "deletejournal", "/d", v)
 		}
 	}
 	if o.HibernateOff {
-		tool("Απενεργοποίηση της αδρανοποίησης", "powercfg.exe", "/h", "off")
+		tool(msg("Απενεργοποίηση της αδρανοποίησης"), "powercfg.exe", "/h", "off")
 	}
 	if o.ClearPagefile {
-		st = append(st, deepStep{"Σβήσιμο του αρχείου σελιδοποίησης σε κάθε τερματισμό", func(context.Context) error { return deepSetPagefile() }})
+		st = append(st, deepStep{msg("Σβήσιμο του αρχείου σελιδοποίησης σε κάθε τερματισμό"), func(context.Context) error { return deepSetPagefile() }})
 	}
 	if o.Retrim {
 		for _, v := range o.Volumes {
-			tool("Retrim (TRIM) του "+v, "defrag.exe", v, "/L")
+			tool(msgf("Retrim (TRIM) του %s", v), "defrag.exe", v, "/L")
 		}
 	}
 	return st
@@ -130,17 +130,17 @@ func deepSteps(o DeepCleanAdmin) []deepStep {
 // deepCleanQuestion names every step the helper is about to run, and the drives.
 func deepCleanQuestion(o DeepCleanAdmin, steps []deepStep) string {
 	var b strings.Builder
-	b.WriteString("Το Zzip πήρε δικαιώματα διαχειριστή για τον βαθύ καθαρισμό. Θα γίνουν αυτές οι μόνιμες αλλαγές στο σύστημα:\n\n")
+	b.WriteString(msg("Το Zzip πήρε δικαιώματα διαχειριστή για τον βαθύ καθαρισμό. Θα γίνουν αυτές οι μόνιμες αλλαγές στο σύστημα:\n\n"))
 	for _, s := range steps {
 		b.WriteString("• " + s.name + "\n")
 	}
 	if len(o.Volumes) > 0 {
-		b.WriteString("\nΜονάδες: " + strings.Join(o.Volumes, " ") + "\n")
+		b.WriteString(msgf("\nΜονάδες: %s\n", strings.Join(o.Volumes, " ")))
 	}
 	if o.DeleteShadows {
-		b.WriteString("\nΤα σκιώδη αντίγραφα (σημεία επαναφοράς, προηγούμενες εκδόσεις αρχείων) χάνονται οριστικά.\n")
+		b.WriteString(msg("\nΤα σκιώδη αντίγραφα (σημεία επαναφοράς, προηγούμενες εκδόσεις αρχείων) χάνονται οριστικά.\n"))
 	}
-	b.WriteString("\nΑν δεν το ζήτησες εσύ μόλις τώρα από το Zzip, πάτησε «Όχι».\n\nΝα γίνουν;")
+	b.WriteString(msg("\nΑν δεν το ζήτησες εσύ μόλις τώρα από το Zzip, πάτησε «Όχι».\n\nΝα γίνουν;"))
 	return b.String()
 }
 
@@ -219,7 +219,7 @@ func RunDeepCleanHelper(args []string) int {
 	case stopped:
 		st.State, code = "stopped", wipeExitStopped
 	case len(failed) > 0:
-		st.State, st.Error, code = "error", "Απέτυχαν: "+strings.Join(failed, "· "), wipeExitError
+		st.State, st.Error, code = "error", msgf("Απέτυχαν: %s", strings.Join(failed, "· ")), wipeExitError
 	}
 	rd.writeStatus(st)
 	return code

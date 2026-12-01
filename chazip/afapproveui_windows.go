@@ -73,8 +73,21 @@ func (a *app) afApproveDialog(title, host string, still func() bool) core.FillAn
 		no.SetFocus()
 		win.SetForegroundWindow(dlg.Handle())
 	})
+	// stop ends the countdown goroutine. It runs when the dialog starts closing, not
+	// after Run() returned: between those two the dialog is destroyed, and a
+	// Synchronize on a destroyed dialog is a call into a window that is no longer
+	// there. close is once-only because both the Closing handler and the line after
+	// Run() call it.
 	done := make(chan struct{})
 	closed := false
+	var stopOnce sync.Once
+	stop := func() {
+		stopOnce.Do(func() {
+			closed = true
+			close(done)
+		})
+	}
+	dlg.Closing().Attach(func(*bool, walk.CloseReason) { stop() })
 	safeGoRecover("autofill-ask", nil, func() {
 		t := time.NewTicker(500 * time.Millisecond)
 		defer t.Stop()
@@ -84,8 +97,13 @@ func (a *app) afApproveDialog(title, host string, still func() bool) core.FillAn
 				return
 			case <-t.C:
 			}
+			select { // closed meanwhile: nothing more is queued on the dialog
+			case <-done:
+				return
+			default:
+			}
 			dlg.Synchronize(func() {
-				if closed {
+				if closed || dlg.IsDisposed() {
 					return
 				}
 				rest := time.Until(deadline)
@@ -101,8 +119,7 @@ func (a *app) afApproveDialog(title, host string, still func() bool) core.FillAn
 	if dlg.Run() != walk.DlgCmdOK {
 		ans = core.FillNo
 	}
-	closed = true
-	close(done)
+	stop() // already done by the Closing handler in the normal case
 	if time.Now().After(deadline) || !still() {
 		return core.FillNo // a click in the very last moment, or locked meanwhile
 	}
@@ -115,7 +132,7 @@ func (a *app) afApprovalSaved(v *core.PwVault) {
 		return // locked meanwhile: the approval was not saved, the next fill asks again
 	}
 	if err := v.Save(); err != nil {
-		a.setStatus("Η έγκριση για τον browser δεν αποθηκεύτηκε: " + err.Error())
+		a.setStatus(Tf("Η έγκριση για τον browser δεν αποθηκεύτηκε: %s", errText(err)))
 		return
 	}
 	rememberPwCounter(v)
@@ -152,5 +169,5 @@ func (a *app) pwForgetApprovals(id string) {
 		rememberPwCounter(v)
 	}
 	a.pwApprovalsRefresh()
-	a.setStatus("Οι εγκρίσεις ξεχάστηκαν: ο browser θα ξαναρωτήσει πριν συμπληρώσει.")
+	a.setStatus(T("Οι εγκρίσεις ξεχάστηκαν: ο browser θα ξαναρωτήσει πριν συμπληρώσει."))
 }

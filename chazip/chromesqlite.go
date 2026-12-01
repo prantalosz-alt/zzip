@@ -17,11 +17,23 @@ import (
 	"time"
 )
 
-var errSQLiteFormat = errors.New("μη αναγνωρίσιμη βάση SQLite")
+// The error texts of this file are internal diagnostics: a failure here makes the
+// caller report the count as unknown (chromemigrate.go), so none of them is ever shown
+// to a user and none is translated. They are consts so that the i18n guard can see that.
+const (
+	msgSQLiteFormat = "μη αναγνωρίσιμη βάση SQLite"
+	msgSQLiteWAL    = "η βάση έχει εκκρεμές αρχείο -wal"
+	msgSQLiteBudget = "η βάση SQLite χρειάζεται υπερβολικά πολλές αναγνώσεις"
+	msgSQLiteEnc    = "%w: κωδικοποίηση %d"
+	msgSQLiteTable  = "δεν υπάρχει πίνακας %s"
+	msgSQLiteColumn = "δεν υπάρχει στήλη %s"
+)
+
+var errSQLiteFormat = errors.New(msgSQLiteFormat)
 
 // errSQLiteWAL: recent rows may still be in the -wal file (the browser did not close
 // cleanly), so a count of the main file alone could be wrong.
-var errSQLiteWAL = errors.New("η βάση έχει εκκρεμές αρχείο -wal")
+var errSQLiteWAL = errors.New(msgSQLiteWAL)
 
 type sqliteDB struct {
 	r        io.ReaderAt
@@ -34,7 +46,7 @@ type sqliteDB struct {
 
 // errSQLiteBudget: the file makes us read far more than its own size (a loop or a
 // crafted file), or takes too long. The count is then reported as unknown.
-var errSQLiteBudget = errors.New("η βάση SQLite χρειάζεται υπερβολικά πολλές αναγνώσεις")
+var errSQLiteBudget = errors.New(msgSQLiteBudget)
 
 // sqliteTimeLimit: per database. A real History of a few hundred MB needs well under this.
 var sqliteTimeLimit = 20 * time.Second
@@ -80,7 +92,7 @@ func newSQLite(r io.ReaderAt, size int64) (*sqliteDB, error) {
 		return nil, errSQLiteFormat
 	}
 	if enc := binary.BigEndian.Uint32(h[56:]); enc > 1 {
-		return nil, fmt.Errorf("%w: κωδικοποίηση %d", errSQLiteFormat, enc) // only UTF-8 (Chromium)
+		return nil, fmt.Errorf(msgSQLiteEnc, errSQLiteFormat, enc) // only UTF-8 (Chromium)
 	}
 	// every page is read about once (b-tree pages once, each overflow page by the one row
 	// it belongs to), so a few times the file size is plenty
@@ -322,7 +334,7 @@ func (db *sqliteDB) table(name string) (uint32, []string, error) {
 		return 0, nil, err
 	}
 	if root == 0 {
-		return 0, nil, fmt.Errorf("δεν υπάρχει πίνακας %s", name)
+		return 0, nil, fmt.Errorf(msgSQLiteTable, name)
 	}
 	return root, sqliteColumns(sql), nil
 }
@@ -399,7 +411,7 @@ func sqlitePrefixes(path, table, column string) (map[string]int, error) {
 		}
 	}
 	if ci < 0 {
-		return nil, fmt.Errorf("δεν υπάρχει στήλη %s", column)
+		return nil, fmt.Errorf(msgSQLiteColumn, column)
 	}
 	out := map[string]int{}
 	err = db.walkTable(root, func(pg []byte, off int) error {

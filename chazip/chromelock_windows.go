@@ -5,7 +5,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -233,7 +233,7 @@ func (a *app) chromeLockNow(force bool) <-chan error {
 		finished := false
 		defer func() {
 			if !finished { // panicked: waiters (the session end) are released with an error
-				err := fmt.Errorf("Το %s ΔΕΝ κλειδώθηκε (σφάλμα στο Zzip)", name)
+				err := errors.New(Tf("Το %s ΔΕΝ κλειδώθηκε (σφάλμα στο Zzip)", name))
 				r.finish(err)
 				done <- err
 				close(done)
@@ -264,9 +264,9 @@ func (a *app) chromeLockNow(force bool) <-chan error {
 		err := r.vault.lock(context.Background(), r.id, nil)
 		if err != nil && force {
 			wipeTree(r.vault.live()) // Panic: no plaintext stays; changes since unlocking are lost
-			err = fmt.Errorf("Το %s δεν ξανακρυπτογραφήθηκε (%v): το ξεκλείδωτο αντίγραφο σβήστηκε, οι αλλαγές από το τελευταίο ξεκλείδωμα χάθηκαν", name, err)
+			err = errors.New(Tf("Το %s δεν ξανακρυπτογραφήθηκε (%s): το ξεκλείδωτο αντίγραφο σβήστηκε, οι αλλαγές από το τελευταίο ξεκλείδωμα χάθηκαν", name, errText(err)))
 		} else if err != nil {
-			err = fmt.Errorf("Το %s ΔΕΝ κλειδώθηκε: %w", name, err)
+			err = errors.New(Tf("Το %s ΔΕΝ κλειδώθηκε: %s", name, errText(err)))
 		}
 		r.finish(err)
 		a.mw.Synchronize(func() {
@@ -276,9 +276,9 @@ func (a *app) chromeLockNow(force bool) <-chan error {
 				a.refreshChrome()
 			}
 			if a.tray != nil {
-				msg := "Το " + name + " κλειδώθηκε."
+				msg := Tf("Το %s κλειδώθηκε.", name)
 				if err != nil {
-					msg = err.Error()
+					msg = errText(err)
 				}
 				a.tray.ShowInfo(appName, msg)
 			}

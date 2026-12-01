@@ -409,10 +409,19 @@ const ZZ = new Function(fs.readFileSync(path.join(dir, "core.js"), "utf8") + "\n
   }
   const bad = [];
   for (const n of JSON.parse(fs.readFileSync(path.join(dir, "names.json"), "utf8"))) {
+    // the page flags a superset of Go's extensions: it may never miss one Go flags
     const safe = ZZ.safeName(n.In, n.Kind), r = ZZ.risky(safe);
-    if (safe !== n.Safe || r !== n.Risky) bad.push({ in: n.In, kind: n.Kind, go: n.Safe, js: safe, goRisky: n.Risky, jsRisky: r });
+    if (safe !== n.Safe || (n.Risky && !r)) bad.push({ in: n.In, kind: n.Kind, go: n.Safe, js: safe, goRisky: n.Risky, jsRisky: r });
   }
   if (bad.length) { console.error("safeName/risky differ from Go: " + JSON.stringify(bad)); process.exit(1); }
+  const ext = [];
+  for (const e of [".dll", ".msc", ".scf", ".inf", ".chm", ".docm", ".xlsm", ".pptm", ".iso", ".img", ".vhd", ".vhdx", ".appref-ms",
+    ".gadget", ".xll", ".sct", ".jnlp", ".cab", ".html", ".htm", ".hta", ".svg", ".lnk", ".url", ".exe"])
+    for (const n of ["a" + e, "A" + e.toUpperCase(), "a.pdf" + e, "a" + e + ". ."]) if (!ZZ.risky(n)) ext.push(n);
+  for (const n of ["a.pdf", "a.exe.txt", "a.docx", "a.zip", "a.xlsx", "readme"]) if (ZZ.risky(n)) ext.push("flagged " + n);
+  for (const [n, d] of [["a.pdf.exe", true], ["Τιμολόγιο.PDF   .ExE", true], ["a.exe", false], ["a.b.c.reallylong.exe", false], ["a.pdf", false]])
+    if (ZZ.doubleExt(n) !== d) ext.push("doubleExt " + n);
+  if (ext.length) { console.error("risky extensions: " + JSON.stringify(ext)); process.exit(1); }
   console.log(JSON.stringify(out));
 })().catch((e) => { console.error(e); process.exit(1); });
 `
@@ -454,7 +463,7 @@ const ZZ = new Function(fs.readFileSync(path.join(dir, "core.js"), "utf8") + "\n
 }
 
 // TestSendPageCSP: the page's CSP hashes must match its inline script and style
-// (they need recomputing after every edit of the page).
+// (they need recomputing after every edit of the page; ZZIP_UPDATE_CSP=1 rewrites them).
 func TestSendPageCSP(t *testing.T) {
 	page, err := os.ReadFile("../web/send/index.html")
 	if err != nil {
@@ -469,7 +478,15 @@ func TestSendPageCSP(t *testing.T) {
 		sum := sha256.Sum256(body[1])
 		want := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 		if !bytes.Contains(csp[1], []byte(tag+"-src "+want)) {
-			t.Errorf("%s-src hash out of date; want %s", tag, want)
+			if os.Getenv("ZZIP_UPDATE_CSP") == "1" {
+				fixed := regexp.MustCompile(tag+`-src 'sha256-[A-Za-z0-9+/=]+'`).ReplaceAll(csp[1], []byte(tag+"-src "+want))
+				page = bytes.Replace(page, csp[1], fixed, 1)
+				csp[1] = fixed
+				os.WriteFile("../web/send/index.html", page, 0o644)
+				t.Logf("%s-src updated", tag)
+				continue
+			}
+			t.Errorf("%s-src hash out of date (ZZIP_UPDATE_CSP=1 rewrites it); want %s", tag, want)
 		}
 	}
 	for _, bad := range []string{"http://", "<script src", "<link rel=\"stylesheet\"", "unsafe-inline", "unsafe-eval", "googleapis", "cdn"} {

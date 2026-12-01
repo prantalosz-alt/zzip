@@ -254,13 +254,13 @@ func denCopyRandom(w io.Writer, n int64) error {
 // ReadEntry using either password. Size: the decoy + 291 bytes + max(256 KiB, the decoy
 // rounded up to 64 KiB), i.e. about twice the decoy.
 func CreateDeniable(ctx context.Context, out string, outerFiles []string, outerPassword string, hiddenFiles []string, hiddenPassword string, p Params, prog Progress) (res Result, err error) {
-	if PasswordLen(outerPassword) < MinPasswordLen {
-		return res, ErrShortPassword
+	if err := CheckNewPassword(outerPassword); err != nil {
+		return res, err
 	}
 	hidden := hiddenPassword != ""
 	if hidden {
-		if PasswordLen(hiddenPassword) < MinPasswordLen {
-			return res, ErrShortPassword
+		if err := CheckNewPassword(hiddenPassword); err != nil {
+			return res, err
 		}
 		if bytes.Equal(normalize(hiddenPassword), normalize(outerPassword)) {
 			return res, ErrSamePasswords
@@ -437,7 +437,7 @@ func denReplaceEntries(ctx context.Context, srcs map[string]entrySource) tarTran
 		found := map[string]bool{}
 		for {
 			if ctx.Err() != nil {
-				return errors.New("Ακυρώθηκε")
+				return ErrCancelled
 			}
 			h, err := tr.Next()
 			if err == io.EOF {

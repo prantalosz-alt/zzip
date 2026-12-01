@@ -32,6 +32,15 @@ const (
 	ErrNoSpace  = errStr("Δεν υπάρχει αρκετός χώρος στον δίσκο για την αποσυμπίεση")
 )
 
+// ErrCancelled: the user stopped the operation. It is a sentinel rather than a fresh
+// errors.New of the same text at each site so that code can recognise it with
+// errors.Is instead of matching its Greek text, which the UI translates.
+const ErrCancelled = errStr("Ακυρώθηκε")
+
+// ErrUnsafeName: a name inside an archive that would escape the destination («..»,
+// an absolute path, a device name). The offending name is wrapped around it.
+const ErrUnsafeName = errStr("Μη ασφαλές όνομα μέσα στο αρχείο")
+
 type errStr string
 
 func (e errStr) Error() string { return string(e) }
@@ -169,7 +178,7 @@ func (c *ctxCopy) copy(dst io.Writer, src io.Reader) error {
 	defer clear(buf) // plaintext passed through it
 	for {
 		if err := c.ctx.Err(); err != nil {
-			return errors.New("Ακυρώθηκε")
+			return ErrCancelled
 		}
 		n, err := src.Read(buf)
 		if n > 0 {
@@ -194,8 +203,8 @@ func (c *ctxCopy) copy(dst io.Writer, src io.Reader) error {
 // It writes to a temporary file in the same folder and replaces outPath only on success,
 // so a failed or cancelled run never destroys an existing archive.
 func Create(ctx context.Context, outPath string, inputs []string, password string, p Params, prog Progress) (res Result, err error) {
-	if PasswordLen(password) < MinPasswordLen {
-		return res, ErrShortPassword
+	if err := CheckNewPassword(password); err != nil {
+		return res, err
 	}
 	if p.Deniable { // every archive in the deniable format (setting)
 		return CreateDeniable(ctx, outPath, inputs, password, nil, "", p, prog)
@@ -320,7 +329,7 @@ func archiveTo(ctx context.Context, w io.Writer, skipSame fs.FileInfo, inputs []
 			return res, err
 		}
 		if n != st.Size() {
-			return res, fmt.Errorf("Το αρχείο άλλαξε όσο διαβαζόταν: %s", it.src)
+			return res, errors.New(msgf("Το αρχείο άλλαξε όσο διαβαζόταν: %s", it.src))
 		}
 		res.Files++
 	}
@@ -341,7 +350,7 @@ type ctxWriter struct {
 
 func (c *ctxWriter) Write(p []byte) (int, error) {
 	if c.cc.ctx.Err() != nil {
-		return 0, errors.New("Ακυρώθηκε")
+		return 0, ErrCancelled
 	}
 	n, err := c.w.Write(p)
 	c.cc.done += int64(n)
@@ -419,7 +428,7 @@ func wrapErr(err error) error {
 			return known
 		}
 	}
-	if err != nil && !strings.HasPrefix(err.Error(), "Ακυρώθηκε") && !strings.HasPrefix(err.Error(), "Μη ασφαλές") {
+	if err != nil && !errors.Is(err, ErrCancelled) && !errors.Is(err, ErrUnsafeName) {
 		return fmt.Errorf("%w (%v)", ErrCorrupt, err)
 	}
 	return err
@@ -458,7 +467,7 @@ const maxNameLen = 4096
 // safeJoin maps an archive name to a path inside dest, or fails.
 func safeJoin(dest, name string) (string, error) {
 	bad := func() (string, error) {
-		return "", fmt.Errorf("Μη ασφαλές όνομα μέσα στο αρχείο: %q", name)
+		return "", fmt.Errorf("%w: %q", ErrUnsafeName, name)
 	}
 	if len(name) > maxNameLen {
 		return bad()
@@ -539,7 +548,7 @@ func extract(ctx context.Context, archive, password, dest string, prog Progress,
 	var restored []*fingerprinter
 	dest = filepath.Clean(dest)
 	if _, err := os.Lstat(dest); err == nil {
-		return nil, fmt.Errorf("Ο φάκελος υπάρχει ήδη: %s", dest)
+		return nil, errors.New(msgf("Ο φάκελος υπάρχει ήδη: %s", dest))
 	}
 	tr, finish, closeFn, err := openTar(archive, password, prog)
 	if err != nil {
@@ -561,7 +570,12 @@ func extract(ctx context.Context, archive, password, dest string, prog Progress,
 		if err != nil {
 			shredTree(tmp) // what was already unlocked is destroyed, not just deleted
 		}
-		donePartial(tmp) // moved into place or destroyed (kept listed if still there)
+		// moved into place or destroyed (kept listed if still there). A list that
+		// cannot be written is worth reporting: the leftover would be shredded at the
+		// next start, but the user should know the disk refused the write.
+		if derr := donePartial(tmp); derr != nil && err == nil {
+			err = derr
+		}
 	}()
 	cc := &ctxCopy{ctx: ctx}
 	seen := map[string]bool{}
@@ -603,7 +617,7 @@ func extract(ctx context.Context, archive, password, dest string, prog Progress,
 			}
 		case tar.TypeReg:
 			if seen[key] {
-				return nil, fmt.Errorf("Διπλό όνομα μέσα στο αρχείο: %q", h.Name)
+				return nil, errors.New(msgf("Διπλό όνομα μέσα στο αρχείο: %q", h.Name))
 			}
 			seen[key] = true
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -706,6 +720,23 @@ func isVowel(r rune) bool {
 
 // MinStrengthBits: Zzip refuses new passwords weaker than this (by StrengthBits).
 const MinStrengthBits = 70
+
+// ErrWeakPassword: a new archive or message would be locked with a password that is long
+// enough but easy to guess (StrengthBits below MinStrengthBits).
+var ErrWeakPassword = fmt.Errorf("Ο κωδικός είναι μακρύς αλλά εύκολος να μαντευτεί (χρειάζονται τουλάχιστον %d bit)", MinStrengthBits)
+
+// CheckNewPassword is the core's check for a password that locks something new: at least
+// MinPasswordLen characters and StrengthBits >= MinStrengthBits. Opening never uses it,
+// so files made with older, weaker passwords still open.
+func CheckNewPassword(password string) error {
+	if PasswordLen(password) < MinPasswordLen {
+		return ErrShortPassword
+	}
+	if StrengthBits(password) < MinStrengthBits {
+		return ErrWeakPassword
+	}
+	return nil
+}
 
 // StrengthBits estimates a password's entropy, deliberately conservatively.
 // Random characters count fully; dictionary-like words, keyboard walks, sequences,
@@ -840,7 +871,8 @@ func StrengthBits(pw string) float64 {
 // token costs at most what an attacker needs to guess it from a list:
 //   - a pronounceable word or name (any language, greeklish too): 5–17 bits, whatever its length
 //   - a year (1900–2099): 7 bits; a date like 25/12/1985 or 25121985: 15 bits; other digits 3.3 bits each
-//   - a single space between words: 1 bit; another single separator (. - _ / !): 3 bits
+//   - separators between words (space, tab, - _ . · – —, any run of them): 0 bits, since
+//     CanonMsgPassword makes them all «-»; another single separator (/ ! …): 3 bits
 //   - a token seen before in the same password: 1 bit
 //
 // Random-looking runs keep their full per-character cost.
@@ -885,6 +917,7 @@ func tokenCaps(r, n []rune, cost []float64) float64 {
 	}
 	seen := map[string]bool{}
 	total := 0.0
+	free := 0 // word separators: no part of the template either
 	for ti, t := range toks {
 		raw := string(r[t.i:t.j])
 		norm := string(n[t.i:t.j])
@@ -935,12 +968,13 @@ func tokenCaps(r, n []rune, cost []float64) float64 {
 			}
 			c = math.Min(c, d)
 		case 's':
-			if ln == 1 && ti > 0 {
-				if r[t.i] == ' ' {
-					c = math.Min(c, 1) // spaces between words are expected
-				} else {
-					c = math.Min(c, 3) // another separator or a trailing "!"
-				}
+			if ti > 0 && isWordSep(r[t.i:t.j]) {
+				// space, «-», «_», «.» … between (or after) words: CanonMsgPassword turns
+				// any run of them into one «-», so they add nothing an attacker must guess
+				c = 0
+				free++
+			} else if ln == 1 && ti > 0 {
+				c = math.Min(c, 3) // another single separator or a trailing "!"
 			}
 		}
 		if seen[norm] && ln > 1 {
@@ -949,10 +983,20 @@ func tokenCaps(r, n []rune, cost []float64) float64 {
 		seen[norm] = true
 		total += c
 	}
-	if len(toks) > 1 {
-		total += math.Log2(float64(len(toks))) // the order/template itself
+	if len(toks)-free > 1 {
+		total += math.Log2(float64(len(toks) - free)) // the order/template itself
 	}
 	return total
+}
+
+// isWordSep reports whether every rune of s is a phrase separator (msgSep).
+func isWordSep(s []rune) bool {
+	for _, c := range s {
+		if !strings.ContainsRune(" \t-_.\u00B7\u00A0\u2013\u2014", c) {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 // deLeet undoes the usual digit/symbol-for-letter swaps.

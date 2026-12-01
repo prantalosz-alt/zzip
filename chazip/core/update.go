@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -218,7 +217,7 @@ func httpGet(ctx context.Context, c *http.Client, rawURL string, limit int64, w 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("ο διακομιστής ενημερώσεων απάντησε %s", resp.Status)
+		return 0, errors.New(msgf("ο διακομιστής ενημερώσεων απάντησε %s", resp.Status))
 	}
 	n, err := io.Copy(w, io.LimitReader(resp.Body, limit+1))
 	if err == nil && n > limit {
@@ -352,13 +351,13 @@ const StaleUpdateAfter = 14 * 24 * time.Hour
 func UpdateStatus(lastFresh time.Time, lastErr error, now time.Time) (UpdateHealth, string) {
 	switch {
 	case errors.Is(lastErr, ErrStaleUpdate) || errors.Is(lastErr, ErrUpdateRollback):
-		return UpdateHealthStale, "Οι ενημερώσεις έχουν «παγώσει»: " + lastErr.Error() + "."
+		return UpdateHealthStale, msgf("Οι ενημερώσεις έχουν «παγώσει»: %s.", msg(lastErr.Error()))
 	case errors.Is(lastErr, ErrBadUpdate):
-		return UpdateHealthStale, "Ο διακομιστής ενημερώσεων δίνει πληροφορία χωρίς έγκυρη υπογραφή. Έλεγξε για νέα έκδοση χειροκίνητα."
+		return UpdateHealthStale, msg("Ο διακομιστής ενημερώσεων δίνει πληροφορία χωρίς έγκυρη υπογραφή. Έλεγξε για νέα έκδοση χειροκίνητα.")
 	case lastFresh.IsZero():
 		return UpdateHealthUnknown, ""
 	case now.Sub(lastFresh) > StaleUpdateAfter:
-		return UpdateHealthStale, fmt.Sprintf("Δεν έχει γίνει επιτυχημένος έλεγχος για ενημερώσεις εδώ και %d ημέρες. Έλεγξε τη σύνδεση ή κατέβασε τη νέα έκδοση χειροκίνητα.", int(now.Sub(lastFresh).Hours()/24))
+		return UpdateHealthStale, msgf("Δεν έχει γίνει επιτυχημένος έλεγχος για ενημερώσεις εδώ και %d ημέρες. Έλεγξε τη σύνδεση ή κατέβασε τη νέα έκδοση χειροκίνητα.", int(now.Sub(lastFresh).Hours()/24))
 	}
 	return UpdateHealthOK, ""
 }

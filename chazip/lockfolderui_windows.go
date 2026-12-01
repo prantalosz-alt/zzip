@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"image/jpeg"
 	"os"
 	"path"
@@ -31,13 +30,27 @@ import (
 // pageLockedFolders is the page index (main_windows.go adds it to pageNames/pageSubs).
 const pageLockedFolders = 10
 
-// lfHonest is shown on the page and before the first lock (also in ΔΙΑΒΑΣΕ_ΜΕ).
-const lfHonest = "Τι να ξέρεις:\n" +
-	"• Όσο είναι κλειδωμένα, άλλα προγράμματα (Φωτογραφίες των Windows, Εξερεύνηση, επεξεργαστές) ΔΕΝ τα βλέπουν· ανοίγουν μόνο από εδώ, μέχρι να κάνεις «Επαναφορά φακέλου».\n" +
-	"• Αντίγραφα ασφαλείας που υπάρχουν ήδη (OneDrive, Google Photos, iCloud, Φωτογραφίες των Windows, κινητό) ΔΕΝ σβήνονται: σβήσ' τα κι από εκεί αν χρειάζεται.\n" +
-	"• Σε SSD, κομμάτια των αρχικών μπορεί να μείνουν σε εφεδρικά μπλοκ του δίσκου που κανένα πρόγραμμα δεν φτάνει. Γι' αυτό προτείνεται και BitLocker.\n" +
-	"• Το πρώτο κλείδωμα μιας μεγάλης βιβλιοθήκης κρατά ώρα (κάθε αρχείο κρυπτογραφείται, ελέγχεται και σβήνεται οριστικά). Τρέχει στο παρασκήνιο και συνεχίζει μετά από διακοπή.\n" +
-	"• Ό,τι νέο μπαίνει στον φάκελο (λήψεις, φωτογραφίες από κινητό) μένει ακρυπτογράφητο μέχρι να κλειδωθεί: στο τέλος της συνεδρίας ή λίγα λεπτά αφού σταματήσει να αλλάζει, αν το ενεργοποιήσεις."
+// lfHonest is shown on the page and before the first lock (also in ΔΙΑΒΑΣΕ_ΜΕ). One
+// literal, so that it is one catalogue key (T(lfHonest) at its call sites).
+const lfHonest = `Τι να ξέρεις:
+• Όσο είναι κλειδωμένα, άλλα προγράμματα (Φωτογραφίες των Windows, Εξερεύνηση, επεξεργαστές) ΔΕΝ τα βλέπουν· ανοίγουν μόνο από εδώ, μέχρι να κάνεις «Επαναφορά φακέλου».
+• Αντίγραφα ασφαλείας που υπάρχουν ήδη (OneDrive, Google Photos, iCloud, Φωτογραφίες των Windows, κινητό) ΔΕΝ σβήνονται: σβήσ' τα κι από εκεί αν χρειάζεται.
+• Σε SSD, κομμάτια των αρχικών μπορεί να μείνουν σε εφεδρικά μπλοκ του δίσκου που κανένα πρόγραμμα δεν φτάνει. Γι' αυτό προτείνεται και BitLocker.
+• Το πρώτο κλείδωμα μιας μεγάλης βιβλιοθήκης κρατά ώρα (κάθε αρχείο κρυπτογραφείται, ελέγχεται και σβήνεται οριστικά). Τρέχει στο παρασκήνιο και συνεχίζει μετά από διακοπή.
+• Ό,τι νέο μπαίνει στον φάκελο (λήψεις, φωτογραφίες από κινητό) μένει ακρυπτογράφητο μέχρι να κλειδωθεί: στο τέλος της συνεδρίας ή λίγα λεπτά αφού σταματήσει να αλλάζει, αν το ενεργοποιήσεις.`
+
+// Names written to disk, not labels: they must be the same whatever the UI language is,
+// so they are never translated (lfFromScanDir is a subfolder inside the vault, and the
+// two others are parts of file names). Where one appears inside a sentence it is given
+// to Tf as an argument.
+const (
+	lfCopyPrefix    = "Αρχείο-"
+	lfChangedSuffix = " (αλλαγμένο)"
+	lfFromScanDir   = "Από τον έλεγχο"
+)
+
+// lfPictures is the name of the Pictures known folder; lfImportFindings matches on it.
+const lfPictures = "Εικόνες"
 
 type lfFolder struct {
 	root    string
@@ -84,7 +97,8 @@ type lfUI struct {
 	lastClk time.Time
 	lastIdx int
 	thumbs  map[string]*walk.Bitmap
-	order   []string // thumbnail bitmaps, oldest first (bounded)
+	used    map[string]uint64 // thumbnail -> when it was last drawn or made (lfUse)
+	useN    uint64            // the counter behind lfs.used
 	queued  map[string]bool
 	thumbCh chan lfThumbReq
 	gen     int
@@ -108,7 +122,7 @@ type lfThumbReq struct {
 	gen int
 }
 
-var lfs = lfUI{sel: map[int]bool{}, thumbs: map[string]*walk.Bitmap{}, queued: map[string]bool{}}
+var lfs = lfUI{sel: map[int]bool{}, thumbs: map[string]*walk.Bitmap{}, used: map[string]uint64{}, queued: map[string]bool{}}
 
 const (
 	lfCell     = 212 // grid cell, pixels at 96 DPI
@@ -164,7 +178,7 @@ func lfKnownFolders() []struct{ name, path string } {
 	for _, k := range []struct {
 		name string
 		id   *windows.KNOWNFOLDERID
-	}{{"Εικόνες", windows.FOLDERID_Pictures}, {"Λήψεις", windows.FOLDERID_Downloads}, {"Έγγραφα", windows.FOLDERID_Documents}} {
+	}{{T(lfPictures), windows.FOLDERID_Pictures}, {T("Λήψεις"), windows.FOLDERID_Downloads}, {T("Έγγραφα"), windows.FOLDERID_Documents}} {
 		if p, err := windows.KnownFolderPath(k.id, windows.KF_FLAG_DEFAULT); err == nil && isDir(p) {
 			out = append(out, struct{ name, path string }{k.name, p})
 		}
@@ -177,7 +191,7 @@ func (a *app) lfCheckRoot(p string) error {
 	p = filepath.Clean(p)
 	l := strings.ToLower(p)
 	if len(p) <= 3 || filepath.Dir(p) == p {
-		return errors.New("Ολόκληρος δίσκος δεν κλειδώνεται έτσι. Διάλεξε έναν φάκελο.")
+		return errors.New(T("Ολόκληρος δίσκος δεν κλειδώνεται έτσι. Διάλεξε έναν φάκελο."))
 	}
 	under := func(dir string) bool {
 		if dir == "" {
@@ -189,22 +203,22 @@ func (a *app) lfCheckRoot(p string) error {
 	for _, bad := range []string{os.Getenv("SystemRoot"), os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"),
 		os.Getenv("ProgramData"), os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA")} {
 		if under(bad) {
-			return fmt.Errorf("Ο φάκελος «%s» είναι φάκελος του συστήματος ή των προγραμμάτων και δεν κλειδώνεται.", p)
+			return errors.New(Tf("Ο φάκελος «%s» είναι φάκελος του συστήματος ή των προγραμμάτων και δεν κλειδώνεται.", p))
 		}
 	}
 	if home := os.Getenv("USERPROFILE"); home != "" && strings.EqualFold(filepath.Clean(home), p) {
-		return errors.New("Ολόκληρος ο φάκελος χρήστη δεν κλειδώνεται (έχει ρυθμίσεις προγραμμάτων). Διάλεξε π.χ. τις Εικόνες ή τις Λήψεις.")
+		return errors.New(T("Ολόκληρος ο φάκελος χρήστη δεν κλειδώνεται (έχει ρυθμίσεις προγραμμάτων). Διάλεξε π.χ. τις Εικόνες ή τις Λήψεις."))
 	}
 	if d := cvVaultDir(); d != "" {
 		cd := strings.ToLower(filepath.Clean(d))
 		if strings.HasPrefix(cd, l+`\`) || cd == l {
-			return errors.New("Μέσα σε αυτόν τον φάκελο είναι ο «Φάκελος cloud» σου. Κλείδωσε έναν άλλον φάκελο.")
+			return errors.New(T("Μέσα σε αυτόν τον φάκελο είναι ο «Φάκελος cloud» σου. Κλείδωσε έναν άλλον φάκελο."))
 		}
 	}
 	for _, f := range lfs.folders {
 		o := strings.ToLower(f.root)
 		if l == o || strings.HasPrefix(l, o+`\`) || strings.HasPrefix(o, l+`\`) {
-			return fmt.Errorf("Ο φάκελος είναι ήδη (ή περιέχει) κλειδωμένο φάκελο: %s", f.root)
+			return errors.New(Tf("Ο φάκελος είναι ήδη (ή περιέχει) κλειδωμένο φάκελο: %s", f.root))
 		}
 	}
 	return nil
@@ -233,17 +247,19 @@ func (a *app) lockedFoldersPage(section Font, muted walk.Color) Composite {
 		return PushButton{Text: text, OnClicked: func() { safely(f) }}
 	}
 	hero := newPanel(func(w int, sc, fs float64) *uiScene {
-		return uiHeroScene(heroSpec{Icon: iconFolder, Tone: toneOK, Label: lfPageName, Title: "Κλειδωμένοι", Chip: "Κλειδωμένο"}, w, sc, fs, uiM())
-	}, func() string { return "Οι κλειδωμένοι φάκελοι είναι κλειδωμένοι" })
+		return uiHeroScene(heroSpec{Icon: iconFolder, Tone: toneOK, Label: lfPageName, Title: T("Κλειδωμένοι"), Chip: T("Κλειδωμένο")}, w, sc, fs, uiM())
+	}, func() string {
+		return T("Οι κλειδωμένοι φάκελοι είναι κλειδωμένοι")
+	})
 	return Composite{
 		AssignTo:   &lfs.page,
 		Visible:    false,
 		Background: bgBrush{Color: gdiColor(cCard)},
 		Layout:     VBox{Margins: Margins{Left: 20, Top: 18, Right: 20, Bottom: 18}, Spacing: 8},
 		Children: []Widget{
-			uiEmpty(&lfs.empty, iconFolder, "Δεν υπάρχει κλειδωμένος φάκελος ακόμα",
-				"Κλείδωσε τις Εικόνες, τις Λήψεις ή όποιον φάκελο θέλεις: ανοίγουν μόνο εδώ, με τη συνεδρία.",
-				PushButton{Text: "Προσθήκη φακέλου…", OnClicked: func() { safely(a.lfAddFolder) }}),
+			uiEmpty(&lfs.empty, iconFolder, T("Δεν υπάρχει κλειδωμένος φάκελος ακόμα"),
+				T("Κλείδωσε τις Εικόνες, τις Λήψεις ή όποιον φάκελο θέλεις: ανοίγουν μόνο εδώ, με τη συνεδρία."),
+				PushButton{Text: T("Προσθήκη φακέλου…"), OnClicked: func() { safely(a.lfAddFolder) }}),
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 				ComboBox{AssignTo: &lfs.folderCB, MinSize: Size{Width: 200}, OnCurrentIndexChanged: func() {
 					safely(func() {
@@ -256,36 +272,36 @@ func (a *app) lockedFoldersPage(section Font, muted walk.Color) Composite {
 				HSpacer{},
 			}},
 			pillRow(
-				primary(tb("Κλείδωμα φακέλου", a.lfLockNow)),
-				tb("Προσθήκη φακέλου…", a.lfAddFolder),
-				tb("Επαναφορά φακέλου…", a.lfRestore),
+				primary(tb(T("Κλείδωμα φακέλου"), a.lfLockNow)),
+				tb(T("Προσθήκη φακέλου…"), a.lfAddFolder),
+				tb(T("Επαναφορά φακέλου…"), a.lfRestore),
 			),
 			// locked: password (only without a session)
 			Composite{AssignTo: &lfs.lockedBox, Layout: VBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 				hero.widget(),
 				Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-					LineEdit{AssignTo: &lfs.pw, PasswordMode: true, CueBanner: "Κωδικός (της συνεδρίας ή των φακέλων)", OnKeyDown: func(k walk.Key) {
+					LineEdit{AssignTo: &lfs.pw, PasswordMode: true, CueBanner: T("Κωδικός (της συνεδρίας ή των φακέλων)"), OnKeyDown: func(k walk.Key) {
 						if k == walk.KeyReturn {
 							safely(a.lfUnlockTyped)
 						}
 					}},
-					primary(tb("Ξεκλείδωμα", a.lfUnlockTyped)),
+					primary(tb(T("Ξεκλείδωμα"), a.lfUnlockTyped)),
 				}},
-				TextLabel{TextColor: muted, MinSize: Size{Width: 500}, Text: "Με ενεργή συνεδρία ξεκλειδώνουν μόνοι τους. Κλειδώνουν ξανά με τον Πανικό, το Win+L, την αδράνεια και το κλείσιμο του Zzip."},
+				TextLabel{TextColor: muted, MinSize: Size{Width: 500}, Text: T("Με ενεργή συνεδρία ξεκλειδώνουν μόνοι τους. Κλειδώνουν ξανά με τον Πανικό, το Win+L, την αδράνεια και το κλείσιμο του Zzip.")},
 			}},
 			// open: browse
 			Composite{AssignTo: &lfs.openBox, Layout: VBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 				Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-					LineEdit{AssignTo: &lfs.search, CueBanner: "Αναζήτηση…", MinSize: Size{Width: 140}, OnTextChanged: func() { safely(a.lfFill) }},
-					ComboBox{AssignTo: &lfs.sortCB, Model: []string{"Νεότερα πρώτα", "Παλαιότερα πρώτα", "Όνομα", "Μέγεθος"}, CurrentIndex: 0,
+					LineEdit{AssignTo: &lfs.search, CueBanner: T("Αναζήτηση…"), MinSize: Size{Width: 140}, OnTextChanged: func() { safely(a.lfFill) }},
+					ComboBox{AssignTo: &lfs.sortCB, Model: []string{T("Νεότερα πρώτα"), T("Παλαιότερα πρώτα"), T("Όνομα"), T("Μέγεθος")}, CurrentIndex: 0,
 						OnCurrentIndexChanged: func() { safely(a.lfFill) }},
-					ComboBox{AssignTo: &lfs.viewCB, Model: []string{"Μικρογραφίες", "Λίστα"}, CurrentIndex: 0,
+					ComboBox{AssignTo: &lfs.viewCB, Model: []string{T("Μικρογραφίες"), T("Λίστα")}, CurrentIndex: 0,
 						OnCurrentIndexChanged: func() { safely(a.lfFill) }},
 				}},
 				pillRow(
-					tb("Άνοιγμα", a.lfOpenSelected),
-					tb("Άνοιγμα με πρόγραμμα", a.lfOpenWithSelected),
-					tb("Εξαγωγή επιλεγμένων…", a.lfExportSelected),
+					tb(T("Άνοιγμα"), a.lfOpenSelected),
+					tb(T("Άνοιγμα με πρόγραμμα"), a.lfOpenWithSelected),
+					tb(T("Εξαγωγή επιλεγμένων…"), a.lfExportSelected),
 				),
 				ScrollView{
 					AssignTo: &lfs.sv, HorizontalFixed: true, MinSize: Size{Height: 260},
@@ -303,17 +319,17 @@ func (a *app) lockedFoldersPage(section Font, muted walk.Color) Composite {
 					AssignTo: &lfs.tv, Model: lfs.model, MultiSelection: true, AlternatingRowBG: true, LastColumnStretched: true,
 					Visible: false, MinSize: Size{Height: 260},
 					Columns: []TableViewColumn{
-						{Title: "Όνομα", Width: 280},
-						{Title: "Φάκελος", Width: 160},
-						{Title: "Μέγεθος", Width: 80, Alignment: AlignFar},
-						{Title: "Ημερομηνία", Width: 130},
+						{Title: T("Όνομα"), Width: 280},
+						{Title: T("Φάκελος"), Width: 160},
+						{Title: T("Μέγεθος"), Width: 80, Alignment: AlignFar},
+						{Title: T("Ημερομηνία"), Width: 130},
 					},
 					OnItemActivated: func() { safely(a.lfOpenSelected) },
 				},
 				Composite{Layout: HBox{MarginsZero: true, Spacing: 6}, Children: []Widget{
-					CheckBox{AssignTo: &lfs.autoLock, Text: "Αυτόματο κλείδωμα νέων αρχείων στο τέλος της συνεδρίας",
+					CheckBox{AssignTo: &lfs.autoLock, Text: T("Αυτόματο κλείδωμα νέων αρχείων στο τέλος της συνεδρίας"),
 						Checked: settingOn("LFAutoLock", true), OnCheckedChanged: func() { boolSetting("LFAutoLock", lfs.autoLock.Checked()) }},
-					ComboBox{AssignTo: &lfs.watchCB, Model: []string{"και όσο δουλεύω: όχι", "και 5′ αφού σταματήσει να αλλάζει", "και 15′ αφού σταματήσει να αλλάζει", "και 60′ αφού σταματήσει να αλλάζει"},
+					ComboBox{AssignTo: &lfs.watchCB, Model: []string{T("και όσο δουλεύω: όχι"), Tf("και %d′ αφού σταματήσει να αλλάζει", 5), Tf("και %d′ αφού σταματήσει να αλλάζει", 15), Tf("και %d′ αφού σταματήσει να αλλάζει", 60)},
 						CurrentIndex: map[int]int{0: 0, 5: 1, 15: 2, 60: 3}[lfWatchMinutes()],
 						OnCurrentIndexChanged: func() {
 							safely(func() {
@@ -326,14 +342,14 @@ func (a *app) lockedFoldersPage(section Font, muted walk.Color) Composite {
 			}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				TextLabel{AssignTo: &lfs.jobLbl, TextColor: muted, MinSize: Size{Width: 480}},
-				PushButton{AssignTo: &lfs.cancelBtn, Text: "Διακοπή", Visible: false, OnClicked: func() {
+				PushButton{AssignTo: &lfs.cancelBtn, Text: T("Διακοπή"), Visible: false, OnClicked: func() {
 					if lfs.jobStop != nil {
 						lfs.jobStop()
 					}
 				}},
 			}},
 			TextLabel{AssignTo: &lfs.info, TextColor: muted, MinSize: Size{Width: 500}},
-			TextLabel{TextColor: muted, MinSize: Size{Width: 500}, Text: lfHonest},
+			TextLabel{TextColor: muted, MinSize: Size{Width: 500}, Text: T(lfHonest)},
 		},
 	}
 }
@@ -365,7 +381,7 @@ func (a *app) lfCur() *lfFolder {
 func lfName(root string) string {
 	for _, k := range lfKnownFolders() {
 		if strings.EqualFold(filepath.Clean(k.path), filepath.Clean(root)) {
-			return k.name + " — " + root
+			return Tf("%s — %s", k.name, root)
 		}
 	}
 	return root
@@ -407,18 +423,18 @@ func (a *app) lfShow() {
 	a.lfFill()
 	switch {
 	case len(lfs.folders) == 0:
-		lfs.info.SetText("Δεν υπάρχει κλειδωμένος φάκελος ακόμα. «Προσθήκη φακέλου…» προτείνει τις Εικόνες και τις Λήψεις σου.")
+		lfs.info.SetText(T("Δεν υπάρχει κλειδωμένος φάκελος ακόμα. «Προσθήκη φακέλου…» προτείνει τις Εικόνες και τις Λήψεις σου."))
 	case cur != nil && !core.IsLockedFolder(cur.root):
-		lfs.info.SetText("Ο φάκελος δεν έχει κλειδωθεί ακόμα. Πάτα «Κλείδωμα φακέλου».")
+		lfs.info.SetText(T("Ο φάκελος δεν έχει κλειδωθεί ακόμα. Πάτα «Κλείδωμα φακέλου»."))
 	case cur != nil && cur.f == nil && a.sessionActive():
-		lfs.info.SetText("Ξεκλειδώνει με τον κωδικό της συνεδρίας…")
+		lfs.info.SetText(T("Ξεκλειδώνει με τον κωδικό της συνεδρίας…"))
 	case cur != nil && cur.f != nil:
 		n, size := 0, int64(0)
 		for _, e := range cur.f.Entries() {
 			n++
 			size += e.Size
 		}
-		lfs.info.SetText(fmt.Sprintf("%d κλειδωμένα αρχεία (%s). Άνοιγμα: διπλό κλικ. Ctrl+κλικ για πολλά.", n, sizeGR(size)))
+		lfs.info.SetText(Tf("%s (%s). Άνοιγμα: διπλό κλικ. Ctrl+κλικ για πολλά.", Tn(n, "%d κλειδωμένο αρχείο", "%d κλειδωμένα αρχεία"), sizeGR(size)))
 	default:
 		lfs.info.SetText("")
 	}
@@ -525,7 +541,7 @@ func (a *app) lfOpenWith(todo []*lfFolder, use lfPwUse, quiet bool) {
 					if quiet { // the session password does not open it: not again this session
 						r.lf.noSess = gen + 1
 					}
-					failed = append(failed, r.lf.root+": "+r.err.Error())
+					failed = append(failed, Tf("%s: %s", r.lf.root, errText(r.err)))
 					continue
 				}
 				if gen != lfs.gen || r.lf.f != nil { // locked again meanwhile
@@ -535,14 +551,14 @@ func (a *app) lfOpenWith(todo []*lfFolder, use lfPwUse, quiet bool) {
 				r.lf.f = r.f
 				actRecord(actUnlock, areaFolder)
 				for _, w := range r.f.V.Warnings() {
-					failed = append(failed, r.lf.root+": "+w.Text)
+					failed = append(failed, Tf("%s: %s", r.lf.root, w.Text))
 				}
 				if r.note != "" {
 					notes = append(notes, r.note)
 				}
 			}
 			if len(failed) > 0 && !quiet {
-				a.warn("Δεν ξεκλείδωσαν όλοι οι φάκελοι:\n\n" + strings.Join(failed, "\n"))
+				a.warn(Tf("Δεν ξεκλείδωσαν όλοι οι φάκελοι:\n\n%s", strings.Join(failed, "\n")))
 			}
 			if len(notes) > 0 {
 				if quiet { // silent session unlock: the status line, not a popup
@@ -565,7 +581,7 @@ func (a *app) lfAfterUnlock() {
 	}
 	for _, lf := range lfs.folders {
 		if lf.f != nil && core.LFUnfinished(lf.root) {
-			a.lfRunJob(lf, "Ολοκληρώνεται το κλείδωμα που είχε διακοπεί", false)
+			a.lfRunJob(lf, T("Ολοκληρώνεται το κλείδωμα που είχε διακοπεί"), false)
 		}
 	}
 	a.lfStartWatchers()
@@ -594,10 +610,10 @@ func (a *app) lfStartWatchers() {
 			lf.watch = lf.f.Watch(time.Duration(minutes)*time.Minute, isLocked, func(rep core.LockReport, err error) {
 				a.mw.Synchronize(func() {
 					if err != nil {
-						a.setStatus("Κλειδωμένοι φάκελοι: " + err.Error())
+						a.setStatus(Tf("Κλειδωμένοι φάκελοι: %s", errText(err)))
 						return
 					}
-					a.setStatus(fmt.Sprintf("Κλειδώθηκαν %d νέα αρχεία στο %s.", len(rep.Locked), filepath.Base(root)))
+					a.setStatus(Tf("%s στο %s.", Tn(len(rep.Locked), "Κλειδώθηκε %d νέο αρχείο", "Κλειδώθηκαν %d νέα αρχεία"), filepath.Base(root)))
 					if lfs.page != nil && lfs.page.Visible() {
 						a.lfShow()
 					}
@@ -614,15 +630,15 @@ func (a *app) lfAddFolder() {
 	known := lfKnownFolders()
 	checks := make([]*walk.CheckBox, len(known))
 	var kids []Widget
-	kids = append(kids, TextLabel{Text: "Ποιους φακέλους να κλειδώνει το Zzip μαζί με τη συνεδρία;", MinSize: Size{Width: 420}})
+	kids = append(kids, TextLabel{Text: T("Ποιους φακέλους να κλειδώνει το Zzip μαζί με τη συνεδρία;"), MinSize: Size{Width: 420}})
 	for i, k := range known {
 		taken := a.lfCheckRoot(k.path) != nil
-		kids = append(kids, CheckBox{AssignTo: &checks[i], Text: k.name + " (" + k.path + ")", Checked: !taken && i < 2, Enabled: !taken})
+		kids = append(kids, CheckBox{AssignTo: &checks[i], Text: Tf("%s (%s)", k.name, k.path), Checked: !taken && i < 2, Enabled: !taken})
 	}
 	var other string
 	kids = append(kids,
-		PushButton{Text: "Άλλος φάκελος…", OnClicked: func() {
-			fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Φάκελος για κλείδωμα"}
+		PushButton{Text: T("Άλλος φάκελος…"), OnClicked: func() {
+			fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Φάκελος για κλείδωμα")}
 			if ok, _ := fd.ShowBrowseFolder(dlg); ok {
 				other = fd.FilePath
 				dlg.Accept()
@@ -630,11 +646,11 @@ func (a *app) lfAddFolder() {
 		}},
 		Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 			HSpacer{},
-			PushButton{Text: "Προσθήκη", OnClicked: func() { dlg.Accept() }},
-			PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+			PushButton{Text: T("Προσθήκη"), OnClicked: func() { dlg.Accept() }},
+			PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 		}},
 	)
-	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: "Κλειδωμένοι φάκελοι", Layout: VBox{}, Children: kids, MinSize: Size{Width: 460}}).Run(a.mw); err != nil {
+	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: T("Κλειδωμένοι φάκελοι"), Layout: VBox{}, Children: kids, MinSize: Size{Width: 460}}).Run(a.mw); err != nil {
 		a.fail(err)
 		return
 	}
@@ -652,7 +668,7 @@ func (a *app) lfAddFolder() {
 	}
 	for _, p := range add {
 		if err := a.lfCheckRoot(p); err != nil {
-			a.warn(err.Error())
+			a.warn(errText(err))
 			continue
 		}
 		lfs.folders = append(lfs.folders, &lfFolder{root: filepath.Clean(p)})
@@ -674,20 +690,20 @@ func (a *app) lfLockNow() {
 	}
 	if core.IsLockedFolder(lf.root) {
 		if lf.f == nil {
-			a.warn("Ξεκλείδωσε πρώτα τον φάκελο (ή ξεκίνα συνεδρία).")
+			a.warn(T("Ξεκλείδωσε πρώτα τον φάκελο (ή ξεκίνα συνεδρία)."))
 			return
 		}
-		a.lfRunJob(lf, "Κλείδωμα νέων αρχείων", false)
+		a.lfRunJob(lf, T("Κλείδωμα νέων αρχείων"), false)
 		return
 	}
 	use := a.lfSessionOrTyped()
 	if use == nil {
-		a.warn("Ξεκίνα πρώτα συνεδρία (ο φάκελος κλειδώνει με τον κωδικό της) ή γράψε έναν ισχυρό κωδικό στο πεδίο «Κωδικός».")
+		a.warn(T("Ξεκίνα πρώτα συνεδρία (ο φάκελος κλειδώνει με τον κωδικό της) ή γράψε έναν ισχυρό κωδικό στο πεδίο «Κωδικός»."))
 		lfs.lockedBox.SetVisible(true)
 		return
 	}
 	lf.busy = true
-	lfs.jobLbl.SetText("Μετράω τα αρχεία του φακέλου…")
+	lfs.jobLbl.SetText(T("Μετράω τα αρχεία του φακέλου…"))
 	root := lf.root
 	safeGoRecover("locked folder survey", func() { a.mw.Synchronize(func() { lf.busy = false; lfs.jobLbl.SetText("") }) }, func() {
 		s, err := core.SurveyFolder(context.Background(), root)
@@ -703,7 +719,7 @@ func (a *app) lfLockNow() {
 				return
 			}
 			lf.busy = true
-			lfs.jobLbl.SetText("Δημιουργία του κλειδιού του φακέλου…")
+			lfs.jobLbl.SetText(T("Δημιουργία του κλειδιού του φακέλου…"))
 			params, gen := lockParams(), lfs.gen
 			safeGo("locked folder create", func() { // Argon2 off the UI thread; the password is used, never copied
 				var f *core.LockedFolder
@@ -726,7 +742,7 @@ func (a *app) lfLockNow() {
 					}
 					lf.f = f
 					lf.hydrate = hydrate
-					a.lfRunJob(lf, "Πρώτο κλείδωμα του φακέλου", false)
+					a.lfRunJob(lf, T("Πρώτο κλείδωμα του φακέλου"), false)
 					a.lfStartWatchers()
 				})
 			})
@@ -736,30 +752,30 @@ func (a *app) lfLockNow() {
 
 func (a *app) lfConfirmFirst(root string, s core.LFSurvey) (hydrate, ok bool) {
 	est := time.Duration(float64(s.Bytes)/(60<<20)) * time.Second * 3 // read+verify+7 passes, rough
-	msg := fmt.Sprintf("Κλείδωμα του «%s»\n\n%d αρχεία, %s.", root, s.Files, sizeGR(s.Bytes))
+	msg := Tf("Κλείδωμα του «%s»\n\n%s, %s.", root, Tn(s.Files, "%d αρχείο", "%d αρχεία"), sizeGR(s.Bytes))
 	if est > 2*time.Minute {
-		msg += fmt.Sprintf(" Θα κρατήσει περίπου %s· τρέχει στο παρασκήνιο, μπορείς να δουλεύεις και να το διακόψεις.", lfDur(est))
+		msg += " " + Tf("Θα κρατήσει περίπου %s· τρέχει στο παρασκήνιο, μπορείς να δουλεύεις και να το διακόψεις.", lfDur(est))
 	}
-	msg += "\n\nΚάθε αρχείο κρυπτογραφείται μέσα στον φάκελο (κρυφός υποφάκελος " + core.LFBoxName + "), αποκρυπτογραφείται ξανά και συγκρίνεται byte προς byte, και μόνο τότε το αρχικό γράφεται από πάνω (μέθοδος «" + core.Method.Name() + "») και σβήνεται."
+	msg += "\n\n" + Tf("Κάθε αρχείο κρυπτογραφείται μέσα στον φάκελο (κρυφός υποφάκελος %s), αποκρυπτογραφείται ξανά και συγκρίνεται byte προς byte, και μόνο τότε το αρχικό γράφεται από πάνω (μέθοδος «%s») και σβήνεται.", core.LFBoxName, core.Method.Name())
 	if s.Free < uint64(s.Largest)+(64<<20) {
-		msg += "\n\n⚠ Ο ελεύθερος χώρος (" + sizeGR(int64(s.Free)) + ") δεν φτάνει ούτε για το μεγαλύτερο αρχείο (" + sizeGR(s.Largest) + ")."
+		msg += "\n\n⚠ " + Tf("Ο ελεύθερος χώρος (%s) δεν φτάνει ούτε για το μεγαλύτερο αρχείο (%s).", sizeGR(int64(s.Free)), sizeGR(s.Largest))
 	}
 	if c, ok := insideCloud(root, a.clouds); ok {
-		msg += "\n\nΟ φάκελος είναι μέσα στο " + c.Name + ": το " + c.Name + " θα ανεβάσει τα κρυπτογραφημένα αρχεία (όχι ονόματα ή περιεχόμενο) και κρατά ήδη ακρυπτογράφητα αντίγραφα και παλιές εκδόσεις στο web."
+		msg += "\n\n" + Tf("Ο φάκελος είναι μέσα στο %s: το %s θα ανεβάσει τα κρυπτογραφημένα αρχεία (όχι ονόματα ή περιεχόμενο) και κρατά ήδη ακρυπτογράφητα αντίγραφα και παλιές εκδόσεις στο web.", c.Name, c.Name)
 	}
 	if w := core.LFAccessWarning(root); w != "" {
 		msg += "\n\n⚠ " + w
 	}
 	if len(s.Skipped) > 0 {
-		msg += fmt.Sprintf("\n\nΠαραλείπονται %d (συντομεύσεις, αρχεία συστήματος, μισοκατεβασμένα).", len(s.Skipped))
+		msg += "\n\n" + Tn(len(s.Skipped), "Παραλείπεται %d (συντόμευση, αρχείο συστήματος ή μισοκατεβασμένο).", "Παραλείπονται %d (συντομεύσεις, αρχεία συστήματος, μισοκατεβασμένα).")
 	}
-	msg += "\n\nΑν ξεχάσεις τον κωδικό, τα αρχεία χάνονται για πάντα (εκτός αν έχεις κιτ ανάκτησης).\n\n" + lfHonest + "\n\nΣυνέχεια;"
+	msg += "\n\n" + T("Αν ξεχάσεις τον κωδικό, τα αρχεία χάνονται για πάντα (εκτός αν έχεις κιτ ανάκτησης).") + "\n\n" + T(lfHonest) + "\n\n" + T("Συνέχεια;")
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return false, false
 	}
 	if n := len(s.Placeholders); n > 0 {
-		hydrate = walk.MsgBox(a.mw, appName, fmt.Sprintf("%d αρχεία του φακέλου υπάρχουν μόνο στο cloud (OneDrive «κατ' απαίτηση») και ΔΕΝ είναι σε αυτόν τον υπολογιστή.\n\n"+
-			"Να κατέβουν και να κλειδωθούν κι αυτά; Θα κατέβουν όλα (χρόνος και χώρος), και το OneDrive θα κρατήσει τα αρχικά στον κάδο του στο web.\n\nΌχι: μένουν όπως είναι, στο cloud.", n),
+		hydrate = walk.MsgBox(a.mw, appName, Tn(n, "%d αρχείο του φακέλου υπάρχει μόνο στο cloud (OneDrive «κατ' απαίτηση») και ΔΕΝ είναι σε αυτόν τον υπολογιστή.", "%d αρχεία του φακέλου υπάρχουν μόνο στο cloud (OneDrive «κατ' απαίτηση») και ΔΕΝ είναι σε αυτόν τον υπολογιστή.")+
+			"\n\n"+T("Να κατέβουν και να κλειδωθούν κι αυτά; Θα κατέβουν όλα (χρόνος και χώρος), και το OneDrive θα κρατήσει τα αρχικά στον κάδο του στο web.\n\nΌχι: μένουν όπως είναι, στο cloud."),
 			walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) == walk.DlgCmdYes
 	}
 	return hydrate, true
@@ -767,9 +783,9 @@ func (a *app) lfConfirmFirst(root string, s core.LFSurvey) (hydrate, ok bool) {
 
 func lfDur(d time.Duration) string {
 	if d >= time.Hour {
-		return fmt.Sprintf("%.1f ώρες", d.Hours())
+		return Tf("%.1f ώρες", d.Hours())
 	}
-	return fmt.Sprintf("%d λεπτά", int(d.Minutes())+1)
+	return Tn(int(d.Minutes())+1, "%d λεπτό", "%d λεπτά")
 }
 
 // lfRunJob locks the folder's plaintext files in the background (one job at a time
@@ -782,7 +798,7 @@ func (a *app) lfRunJob(lf *lfFolder, title string, force bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	lfs.jobStop = cancel
 	lfs.cancelBtn.SetVisible(true)
-	lfs.jobLbl.SetText(title + "…")
+	lfs.jobLbl.SetText(Tf("%s…", title))
 	var last time.Time
 	opt := core.LockOptions{InUse: isLocked, Force: force, Hydrate: lf.hydrate, Progress: func(done, total int64) {
 		if time.Since(last) < 300*time.Millisecond || total == 0 {
@@ -790,7 +806,7 @@ func (a *app) lfRunJob(lf *lfFolder, title string, force bool) {
 		}
 		last = time.Now()
 		a.mw.Synchronize(func() {
-			lfs.jobLbl.SetText(fmt.Sprintf("%s… %.1f%% (%s από %s)", title, float64(done)*100/float64(total), sizeGR(done), sizeGR(total)))
+			lfs.jobLbl.SetText(Tf("%s… %.1f%% (%s από %s)", title, float64(done)*100/float64(total), sizeGR(done), sizeGR(total)))
 		})
 	}}
 	f := lf.f
@@ -815,12 +831,12 @@ func (a *app) lfRunJob(lf *lfFolder, title string, force bool) {
 }
 
 func lfReportText(rep core.LockReport, err error) string {
-	msg := fmt.Sprintf("Κλειδώθηκαν %d αρχεία (%s).", len(rep.Locked), sizeGR(rep.Bytes))
+	msg := Tf("%s (%s).", Tn(len(rep.Locked), "Κλειδώθηκε %d αρχείο", "Κλειδώθηκαν %d αρχεία"), sizeGR(rep.Bytes))
 	if rep.Resumed > 0 {
-		msg += fmt.Sprintf(" Ολοκληρώθηκαν %d από διακοπή.", rep.Resumed)
+		msg += " " + Tn(rep.Resumed, "Ολοκληρώθηκε %d από διακοπή.", "Ολοκληρώθηκαν %d από διακοπή.")
 	}
 	if n := len(rep.Postponed); n > 0 {
-		msg += fmt.Sprintf(" %d περιμένουν (ανοιχτά ή κατεβαίνουν ακόμα).", n)
+		msg += " " + Tn(n, "%d περιμένει (ανοιχτό ή κατεβαίνει ακόμα).", "%d περιμένουν (ανοιχτά ή κατεβαίνουν ακόμα).")
 	}
 	cloud := 0
 	for _, s := range rep.Skipped {
@@ -829,21 +845,21 @@ func lfReportText(rep core.LockReport, err error) string {
 		}
 	}
 	if cloud > 0 {
-		msg += fmt.Sprintf(" %d είναι μόνο στο cloud και δεν κατέβηκαν.", cloud)
+		msg += " " + Tn(cloud, "%d είναι μόνο στο cloud και δεν κατέβηκε.", "%d είναι μόνο στο cloud και δεν κατέβηκαν.")
 	}
 	if n := len(rep.Failed); n > 0 {
-		msg += fmt.Sprintf("\n⚠ %d ΔΕΝ κλειδώθηκαν: %s — %s", n, filepath.Base(rep.Failed[0].Path), rep.Failed[0].Reason)
+		msg += "\n⚠ " + Tf("%s: %s — %s", Tn(n, "%d ΔΕΝ κλειδώθηκε", "%d ΔΕΝ κλειδώθηκαν"), filepath.Base(rep.Failed[0].Path), rep.Failed[0].Reason)
 	}
 	if len(rep.Unscrubed) > 0 {
-		msg += fmt.Sprintf("\n%d σβήστηκαν χωρίς αντικατάσταση (cloud, συμπιεσμένα ή με δεύτερο όνομα): προτείνεται «Καθαρισμός ελεύθερου χώρου».", len(rep.Unscrubed))
+		msg += "\n" + Tn(len(rep.Unscrubed), "%d σβήστηκε χωρίς αντικατάσταση (cloud, συμπιεσμένο ή με δεύτερο όνομα): προτείνεται «Καθαρισμός ελεύθερου χώρου».", "%d σβήστηκαν χωρίς αντικατάσταση (cloud, συμπιεσμένα ή με δεύτερο όνομα): προτείνεται «Καθαρισμός ελεύθερου χώρου».")
 	}
 	switch {
 	case errors.Is(err, context.Canceled):
-		msg += "\nΔιακόπηκε: ό,τι κλειδώθηκε είναι ασφαλές, τα υπόλοιπα έμειναν όπως ήταν."
+		msg += "\n" + T("Διακόπηκε: ό,τι κλειδώθηκε είναι ασφαλές, τα υπόλοιπα έμειναν όπως ήταν.")
 	case errors.Is(err, core.ErrCVLocked):
-		msg += "\nΣταμάτησε επειδή ο φάκελος κλείδωσε· θα συνεχίσει στο επόμενο ξεκλείδωμα."
+		msg += "\n" + T("Σταμάτησε επειδή ο φάκελος κλείδωσε· θα συνεχίσει στο επόμενο ξεκλείδωμα.")
 	case err != nil:
-		msg += "\n⚠ " + err.Error()
+		msg += "\n⚠ " + errText(err)
 	}
 	return msg
 }
@@ -857,24 +873,23 @@ func (a *app) lfRestore() {
 	}
 	if lf.f == nil {
 		if !core.IsLockedFolder(lf.root) {
-			if walk.MsgBox(a.mw, appName, "Ο φάκελος δεν είναι κλειδωμένος. Να βγει από τη λίστα;", walk.MsgBoxYesNo) == walk.DlgCmdYes {
+			if walk.MsgBox(a.mw, appName, T("Ο φάκελος δεν είναι κλειδωμένος. Να βγει από τη λίστα;"), walk.MsgBoxYesNo) == walk.DlgCmdYes {
 				lfs.folders = append(lfs.folders[:lfs.cur], lfs.folders[lfs.cur+1:]...)
 				lfSaveRoots()
 				a.lfShow()
 			}
 			return
 		}
-		a.warn("Ξεκλείδωσε πρώτα τον φάκελο.")
+		a.warn(T("Ξεκλείδωσε πρώτα τον φάκελο."))
 		return
 	}
 	need, total, free := lf.f.RestoreSpace()
-	msg := fmt.Sprintf("Επαναφορά του «%s»\n\nΌλα τα αρχεία (%s) αποκρυπτογραφούνται πίσω στη θέση τους, ΑΚΡΥΠΤΟΓΡΑΦΗΤΑ, και ο φάκελος παύει να είναι κλειδωμένος. "+
-		"Κάθε κρυπτογραφημένο αντίγραφο σβήνεται μόλις το αρχείο του γραφτεί ολόκληρο, οπότε χρειάζεται ελεύθερος χώρος περίπου όσο το μεγαλύτερο αρχείο (%s). Ελεύθερα τώρα: %s.",
+	msg := Tf("Επαναφορά του «%s»\n\nΌλα τα αρχεία (%s) αποκρυπτογραφούνται πίσω στη θέση τους, ΑΚΡΥΠΤΟΓΡΑΦΗΤΑ, και ο φάκελος παύει να είναι κλειδωμένος. Κάθε κρυπτογραφημένο αντίγραφο σβήνεται μόλις το αρχείο του γραφτεί ολόκληρο, οπότε χρειάζεται ελεύθερος χώρος περίπου όσο το μεγαλύτερο αρχείο (%s). Ελεύθερα τώρα: %s.",
 		lf.root, sizeGR(total), sizeGR(need), sizeGR(int64(free)))
 	if free < uint64(need) {
-		msg += "\n\n⚠ ΔΕΝ φτάνει ο χώρος: η επαναφορά θα σταματήσει όταν τελειώσει (ό,τι έγινε ως εκεί είναι ασφαλές)."
+		msg += "\n\n⚠ " + T("ΔΕΝ φτάνει ο χώρος: η επαναφορά θα σταματήσει όταν τελειώσει (ό,τι έγινε ως εκεί είναι ασφαλές).")
 	}
-	msg += "\n\nΑρχείο με το ίδιο όνομα που ήδη υπάρχει δεν αντικαθίσταται: το επαναφερόμενο παίρνει « (2)».\n\nΣυνέχεια;"
+	msg += "\n\n" + T("Αρχείο με το ίδιο όνομα που ήδη υπάρχει δεν αντικαθίσταται: το επαναφερόμενο παίρνει « (2)».") + "\n\n" + T("Συνέχεια;")
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -895,7 +910,7 @@ func (a *app) lfRestore() {
 			}
 			last = time.Now()
 			a.mw.Synchronize(func() {
-				lfs.jobLbl.SetText(fmt.Sprintf("Επαναφορά… %.1f%%", float64(done)*100/float64(total)))
+				lfs.jobLbl.SetText(Tf("Επαναφορά… %.1f%%", float64(done)*100/float64(total)))
 			})
 		})
 		a.mw.Synchronize(func() {
@@ -903,18 +918,18 @@ func (a *app) lfRestore() {
 			cancel()
 			lfs.jobStop = nil
 			lfs.cancelBtn.SetVisible(false)
-			msg := fmt.Sprintf("Επαναφέρθηκαν %d αρχεία.", len(rep.Restored))
+			msg := Tn(len(rep.Restored), "Επαναφέρθηκε %d αρχείο.", "Επαναφέρθηκαν %d αρχεία.")
 			if len(rep.Renamed) > 0 {
-				msg += fmt.Sprintf(" %d πήραν « (2)» γιατί το όνομα υπήρχε.", len(rep.Renamed))
+				msg += " " + Tn(len(rep.Renamed), "%d πήρε « (2)» γιατί το όνομα υπήρχε.", "%d πήραν « (2)» γιατί το όνομα υπήρχε.")
 			}
 			if err != nil {
-				msg += "\n⚠ " + err.Error() + " — ξαναπάτα «Επαναφορά φακέλου» για να συνεχίσει."
+				msg += "\n⚠ " + Tf("%s — ξαναπάτα «Επαναφορά φακέλου» για να συνεχίσει.", errText(err))
 			}
 			if rep.Done {
 				lf.f = nil
 				lfs.folders = append(lfs.folders[:lfs.cur], lfs.folders[lfs.cur+1:]...)
 				lfSaveRoots()
-				msg += " Ο φάκελος δεν είναι πια κλειδωμένος."
+				msg += " " + T("Ο φάκελος δεν είναι πια κλειδωμένος.")
 			}
 			lfs.jobLbl.SetText(msg)
 			a.lfShow()
@@ -1064,6 +1079,7 @@ func (a *app) lfPaintGrid(c *walk.Canvas, upd walk.Rectangle) error {
 		}
 		area := walk.Rectangle{X: x + (cell-thumb)/2, Y: y + int(4*s), Width: thumb, Height: thumb}
 		if bmp := lfs.thumbs[e.File]; bmp != nil {
+			lfUse(e.File) // drawn now: the eviction below never takes this one
 			sz := bmp.Size()
 			w, h := core.FitSize(sz.Width, sz.Height, thumb)
 			if sz.Width < thumb && sz.Height < thumb {
@@ -1074,7 +1090,7 @@ func (a *app) lfPaintGrid(c *walk.Canvas, upd walk.Rectangle) error {
 			c.FillRectanglePixels(boxBrush, area)
 			ext := strings.ToUpper(strings.TrimPrefix(path.Ext(e.Path), "."))
 			if ext == "" {
-				ext = "ΑΡΧΕΙΟ"
+				ext = T("ΑΡΧΕΙΟ")
 			}
 			c.DrawTextPixels(ext, font, gdiColor(cMuted), area, walk.TextCenter|walk.TextVCenter|walk.TextSingleLine)
 			if core.IsViewableImage(e.Path) {
@@ -1129,19 +1145,46 @@ func (a *app) lfThumbWorker(ch chan lfThumbReq) {
 			if err != nil {
 				return
 			}
-			lfs.thumbs[r.e.File] = bmp
-			lfs.order = append(lfs.order, r.e.File)
-			for len(lfs.order) > lfThumbMax {
-				old := lfs.order[0]
-				lfs.order = lfs.order[1:]
-				if b := lfs.thumbs[old]; b != nil {
-					b.Dispose()
-				}
-				delete(lfs.thumbs, old)
-				delete(lfs.queued, old)
+			if prev := lfs.thumbs[r.e.File]; prev != nil {
+				prev.Dispose() // made twice (evicted and asked for again): one bitmap per file
 			}
+			lfs.thumbs[r.e.File] = bmp
+			lfUse(r.e.File)
+			lfEvictThumbs()
 			lfs.grid.Invalidate()
 		})
+	}
+}
+
+// lfUse marks a thumbnail as used now (drawn, or just made).
+func lfUse(key string) {
+	lfs.useN++
+	lfs.used[key] = lfs.useN
+}
+
+// lfEvictThumbs keeps at most lfThumbMax thumbnail bitmaps, dropping the ones that
+// have gone longest without being drawn. Until 2.6.2 this was a queue in the order the
+// bitmaps were MADE, and the eviction also forgot that the file had been asked for
+// (lfs.queued): the same file could then be queued a second time and end up twice in
+// that queue, where the older entry disposed the bitmap the newer one had just put on
+// screen — thumbnails blinking out while scrolling a folder of more than 600 images.
+// A thumbnail that lfPaintGrid draws is used by definition, so it is never the one
+// taken away.
+func lfEvictThumbs() {
+	for len(lfs.thumbs) > lfThumbMax {
+		oldest, at := "", uint64(0)
+		for k := range lfs.thumbs {
+			u := lfs.used[k]
+			if oldest == "" || u < at {
+				oldest, at = k, u
+			}
+		}
+		if b := lfs.thumbs[oldest]; b != nil {
+			b.Dispose()
+		}
+		delete(lfs.thumbs, oldest)
+		delete(lfs.used, oldest)
+		delete(lfs.queued, oldest) // gone: it may be asked for again when it is drawn
 	}
 }
 
@@ -1150,7 +1193,8 @@ func lfForgetThumbs() {
 	for _, b := range lfs.thumbs {
 		b.Dispose()
 	}
-	lfs.thumbs, lfs.queued, lfs.order = map[string]*walk.Bitmap{}, map[string]bool{}, nil
+	lfs.thumbs, lfs.queued, lfs.used = map[string]*walk.Bitmap{}, map[string]bool{}, map[string]uint64{}
+	lfs.useN = 0
 }
 
 func (a *app) lfGridClick(x, y int, b walk.MouseButton) {
@@ -1240,7 +1284,7 @@ func (a *app) lfOpenSelected() {
 	if s := lfSelected(); len(s) == 1 {
 		a.lfOpen(s[0], false)
 	} else if len(s) > 1 {
-		a.warn("Διάλεξε ένα αρχείο για άνοιγμα.")
+		a.warn(T("Διάλεξε ένα αρχείο για άνοιγμα."))
 	}
 }
 
@@ -1291,11 +1335,13 @@ func (a *app) lfOpen(i int, withProgram bool) {
 		kind = ""
 	}
 	if withProgram || (kind == "" && !office) {
-		switch walk.MsgBox(a.mw, appName, "Το «"+name+"» δεν ανοίγει μέσα στο Zzip.\n\n"+
-			"Ναι: «Άνοιγμα με πρόγραμμα» — ένα ΑΚΡΥΠΤΟΓΡΑΦΗΤΟ προσωρινό αντίγραφο με τυχαίο όνομα, στον ιδιωτικό φάκελο του Zzip· "+
-			"όταν το κλείσεις ξανακλειδώνεται (με τις αλλαγές) και σβήνεται οριστικά.\n"+
-			"Όχι: «Εξαγωγή…» σε φάκελο που θα διαλέξεις (ξανακλειδώνεται στο τέλος της συνεδρίας).",
-			walk.MsgBoxYesNoCancel|walk.MsgBoxIconQuestion) {
+		pol := policyForTempOpen(name)
+		style := walk.MsgBoxYesNoCancel | walk.MsgBoxIconQuestion
+		if pol.confirm {
+			style = walk.MsgBoxYesNoCancel | walk.MsgBoxIconWarning | walk.MsgBoxDefButton2 // a program: «Όχι» (export) by default
+		}
+		switch walk.MsgBox(a.mw, appName, Tf("Το «%s» δεν ανοίγει μέσα στο Zzip.\n\nΝαι: «Άνοιγμα με πρόγραμμα» — ένα ΑΚΡΥΠΤΟΓΡΑΦΗΤΟ προσωρινό αντίγραφο με τυχαίο όνομα, στον ιδιωτικό φάκελο του Zzip· όταν το κλείσεις ξανακλειδώνεται (με τις αλλαγές) και σβήνεται οριστικά.\nΌχι: «Εξαγωγή…» σε φάκελο που θα διαλέξεις (ξανακλειδώνεται στο τέλος της συνεδρίας).", name),
+			style) {
 		case walk.DlgCmdYes:
 			a.lfOpenTemp(f, e)
 		case walk.DlgCmdNo:
@@ -1313,21 +1359,21 @@ func (a *app) lfOpen(i int, withProgram bool) {
 	gen := lfs.gen
 	var data []byte
 	var got core.CVEntry
-	a.runThen("Αποκρυπτογράφηση στη μνήμη…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Αποκρυπτογράφηση στη μνήμη…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var err error
 		data, got, err = f.ReadAll(ctx, e.File, limit)
 		if errors.Is(err, core.ErrEntryTooBig) {
-			return "", fmt.Errorf("Το «%s» είναι πολύ μεγάλο για να ανοίξει μέσα στο Zzip (όριο %d MB). Χρησιμοποίησε «Άνοιγμα με πρόγραμμα».", name, limit>>20)
+			return "", errors.New(Tf("Το «%s» είναι πολύ μεγάλο για να ανοίξει μέσα στο Zzip (όριο %d MB). Χρησιμοποίησε «Άνοιγμα με πρόγραμμα».", name, limit>>20))
 		}
 		if err != nil {
 			return "", err
 		}
-		return quietPrefix + "Το «" + name + "» άνοιξε από τη μνήμη. Δεν γράφτηκε ακρυπτογράφητο στον δίσκο.", nil
+		return quietPrefix + Tf("Το «%s» άνοιξε από τη μνήμη. Δεν γράφτηκε ακρυπτογράφητο στον δίσκο.", name), nil
 	}, func() {
 		defer func() {
 			if r := recover(); r != nil {
 				core.Zero(data)
-				a.fail(errors.New("Το παράθυρο προβολής δεν άνοιξε λόγω εσωτερικού σφάλματος."))
+				a.fail(errors.New(T("Το παράθυρο προβολής δεν άνοιξε λόγω εσωτερικού σφάλματος.")))
 			}
 		}()
 		if gen != lfs.gen || f.Closed() {
@@ -1353,9 +1399,17 @@ func (a *app) lfOpen(i int, withProgram bool) {
 // lfOpenTemp: protected temporary copy (as openEntryFile does for .zzip), opened with
 // its program and locked back into the folder when it is closed.
 func (a *app) lfOpenTemp(f *core.LockedFolder, e core.CVEntry) {
+	// the same warning as openEntryFile (openfile_windows.go:90): opening a program or
+	// script RUNS it. Asked here, the one way into a temporary copy, «Όχι» by default.
+	if policyForTempOpen(e.Path).confirm {
+		if walk.MsgBox(a.mw, appName, Tf("Το «%s» είναι πρόγραμμα ή σενάριο εντολών.\n\nΑυτό είναι πρόγραμμα. Άνοιγμα μόνο αν εμπιστεύεσαι τον αποστολέα.\n\nΆνοιγμα;", path.Base(e.Path)),
+			walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+			return
+		}
+	}
 	dir := filepath.Join(openRoot(), randomName())
 	gen := lfs.gen
-	a.run("Ξεκλείδωμα για άνοιγμα…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Ξεκλείδωμα για άνοιγμα…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		prepareOpenRoot() // first: the private root and its EFS, so the new folder inherits both
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", err
@@ -1365,15 +1419,21 @@ func (a *app) lfOpenTemp(f *core.LockedFolder, e core.CVEntry) {
 		if err != nil || len(out) != 1 {
 			wipeDir(dir)
 			if err == nil {
-				err = errors.New("δεν γράφτηκε")
+				err = errors.New(T("δεν γράφτηκε"))
 			}
 			return "", err
 		}
 		// a neutral random name: programs and Windows record the names of opened files
-		p := filepath.Join(dir, "Αρχείο-"+randomName()[:6]+strings.ToLower(path.Ext(e.Path)))
+		p := filepath.Join(dir, lfCopyPrefix+randomName()[:6]+strings.ToLower(path.Ext(e.Path)))
 		if err := os.Rename(out[0], p); err != nil {
 			wipeDir(dir)
 			return "", err
+		}
+		if policyForTempOpen(e.Path).markWeb {
+			// a program or script: Mark of the Web (zone 3) on the copy, so SmartScreen and
+			// the script hosts check it as if downloaded. Before the Stat below, so the
+			// re-lock check does not take the mark for a change.
+			markFromInternet(p)
 		}
 		st, err := os.Stat(p)
 		if err != nil {
@@ -1385,14 +1445,14 @@ func (a *app) lfOpenTemp(f *core.LockedFolder, e core.CVEntry) {
 		a.mw.Synchronize(func() { stale <- gen != lfs.gen; lfs.temps = append(lfs.temps, t) })
 		if <-stale || ctx.Err() != nil {
 			wipeDir(dir)
-			return "", errors.New("ακυρώθηκε")
+			return "", errors.New(T("ακυρώθηκε"))
 		}
 		proc, err := shellOpenProc(p)
 		if err != nil {
 			return "", err
 		}
 		a.mw.Synchronize(func() { t.proc = proc })
-		return quietPrefix + "Άνοιξε το «" + t.label + "». Όταν το κλείσεις, ξανακλειδώνεται και το αντίγραφο σβήνεται οριστικά.", nil
+		return quietPrefix + Tf("Άνοιξε το «%s». Όταν το κλείσεις, ξανακλειδώνεται και το αντίγραφο σβήνεται οριστικά.", t.label), nil
 	})
 }
 
@@ -1404,8 +1464,10 @@ func (a *app) lfStartTicker() {
 	}
 	lfs.ticker = true
 	safeGoRecover("locked folder ticker", nil, func() {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop() // time.Tick's ticker was never stopped: it kept firing after the return
 		n := 0
-		for range time.Tick(2 * time.Second) {
+		for range t.C {
 			n++
 			if a.mw.IsDisposed() {
 				return
@@ -1459,17 +1521,17 @@ func lfFinishTemp(t *lfTemp) string {
 		windows.CloseHandle(t.proc)
 		t.proc = 0
 	}
-	msg := "Το «" + t.label + "» έκλεισε· το προσωρινό αντίγραφο σβήστηκε οριστικά."
+	msg := Tf("Το «%s» έκλεισε· το προσωρινό αντίγραφο σβήστηκε οριστικά.", t.label)
 	if st, err := os.Stat(t.path); err == nil && (st.Size() != t.size || !st.ModTime().Equal(t.mod)) {
 		if _, err := t.f.ReplaceFromFile(context.Background(), t.e.File, t.e.Ver, t.path); err != nil {
 			// keep the edits: the copy goes into the folder itself, locked with the next job
-			dst := filepath.Join(t.f.Root, strings.TrimSuffix(t.label, path.Ext(t.label))+" (αλλαγμένο)"+path.Ext(t.label))
+			dst := filepath.Join(t.f.Root, strings.TrimSuffix(t.label, path.Ext(t.label))+lfChangedSuffix+path.Ext(t.label))
 			if cerr := lfCopyFile(t.path, dst); cerr != nil {
-				return "⚠ Οι αλλαγές στο «" + t.label + "» ΔΕΝ αποθηκεύτηκαν (" + err.Error() + "). Το αντίγραφο μένει στο " + t.dir
+				return "⚠ " + Tf("Οι αλλαγές στο «%s» ΔΕΝ αποθηκεύτηκαν (%s). Το αντίγραφο μένει στο %s", t.label, errText(err), t.dir)
 			}
-			msg = "Οι αλλαγές στο «" + t.label + "» μπήκαν στον φάκελο ως νέο αρχείο και κλειδώνουν με το επόμενο κλείδωμα."
+			msg = Tf("Οι αλλαγές στο «%s» μπήκαν στον φάκελο ως νέο αρχείο και κλειδώνουν με το επόμενο κλείδωμα.", t.label)
 		} else {
-			msg = "Οι αλλαγές στο «" + t.label + "» κλειδώθηκαν ξανά στον φάκελο."
+			msg = Tf("Οι αλλαγές στο «%s» κλειδώθηκαν ξανά στον φάκελο.", t.label)
 		}
 	}
 	wipeDir(t.dir)
@@ -1508,7 +1570,7 @@ func (a *app) lfExportSelected() {
 		list = append(list, lfs.items[i])
 	}
 	if len(list) == 0 {
-		a.warn("Διάλεξε πρώτα αρχεία (Ctrl+κλικ για πολλά).")
+		a.warn(T("Διάλεξε πρώτα αρχεία (Ctrl+κλικ για πολλά)."))
 		return
 	}
 	a.lfExport(cur.f, list)
@@ -1517,13 +1579,13 @@ func (a *app) lfExportSelected() {
 // lfExport decrypts files into a folder the user picks. They are tracked: at the end
 // of the session unchanged ones are shredded and edited ones go back into the vault.
 func (a *app) lfExport(f *core.LockedFolder, list []core.CVEntry) {
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Φάκελος για την εξαγωγή (τα αρχεία θα είναι ΑΚΡΥΠΤΟΓΡΑΦΗΤΑ)"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Φάκελος για την εξαγωγή (τα αρχεία θα είναι ΑΚΡΥΠΤΟΓΡΑΦΗΤΑ)")}
 	if ok, _ := dlg.ShowBrowseFolder(a.mw); !ok {
 		return
 	}
 	dest := dlg.FilePath
 	if strings.HasPrefix(strings.ToLower(filepath.Clean(dest))+`\`, strings.ToLower(f.Root)+`\`) {
-		a.warn("Η εξαγωγή μέσα στον ίδιο τον κλειδωμένο φάκελο δεν έχει νόημα: θα ξανακλειδωθούν. Διάλεξε άλλον φάκελο.")
+		a.warn(T("Η εξαγωγή μέσα στον ίδιο τον κλειδωμένο φάκελο δεν έχει νόημα: θα ξανακλειδωθούν. Διάλεξε άλλον φάκελο."))
 		return
 	}
 	var files, entries []string
@@ -1532,19 +1594,19 @@ func (a *app) lfExport(f *core.LockedFolder, list []core.CVEntry) {
 	}
 	track := settingOn("SessionRelockExtracted", true) && lfs.exports != nil
 	root := f.Root
-	a.run("Εξαγωγή…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Εξαγωγή…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		out, err := f.Export(ctx, files, "", dest, prog)
 		if track && len(out) > 0 {
 			if terr := lfs.exports.Add(root, out, entries[:len(out)]); terr != nil && err == nil {
-				err = fmt.Errorf("τα αρχεία γράφτηκαν, αλλά δεν θα ξανακλειδωθούν μόνα τους: %w", terr)
+				err = errors.New(Tf("τα αρχεία γράφτηκαν, αλλά δεν θα ξανακλειδωθούν μόνα τους: %s", errText(terr)))
 			}
 		}
 		if err != nil {
 			return "", err
 		}
-		msg := fmt.Sprintf("Εξήχθησαν %d αρχεία, ΑΚΡΥΠΤΟΓΡΑΦΗΤΑ, στο %s.", len(out), dest)
+		msg := Tf("%s, ΑΚΡΥΠΤΟΓΡΑΦΗΤΑ, στο %s.", Tn(len(out), "Εξήχθη %d αρχείο", "Εξήχθησαν %d αρχεία"), dest)
 		if track {
-			msg += "\n\nΣτο τέλος της συνεδρίας σβήνονται οριστικά· όσα άλλαξες μπαίνουν πρώτα ξανά στον κλειδωμένο φάκελο (δίπλα στο αρχικό)."
+			msg += "\n\n" + T("Στο τέλος της συνεδρίας σβήνονται οριστικά· όσα άλλαξες μπαίνουν πρώτα ξανά στον κλειδωμένο φάκελο (δίπλα στο αρχικό).")
 		}
 		return msg, nil
 	})
@@ -1558,7 +1620,7 @@ func (a *app) lfImportFindings(paths []string) {
 	var target *lfFolder
 	pics := ""
 	for _, k := range lfKnownFolders() {
-		if k.name == "Εικόνες" {
+		if k.name == T(lfPictures) {
 			pics = k.path
 		}
 	}
@@ -1568,17 +1630,17 @@ func (a *app) lfImportFindings(paths []string) {
 		}
 	}
 	if target == nil {
-		a.warn("Δεν υπάρχει ξεκλείδωτος κλειδωμένος φάκελος. Άνοιξε «" + lfPageName + "», πρόσθεσε τις Εικόνες και ξεκλείδωσέ τες.")
+		a.warn(Tf("Δεν υπάρχει ξεκλείδωτος κλειδωμένος φάκελος. Άνοιξε «%s», πρόσθεσε τις Εικόνες και ξεκλείδωσέ τες.", lfPageName))
 		return
 	}
-	if walk.MsgBox(a.mw, appName, fmt.Sprintf("Μετακίνηση %d αρχείων στον κλειδωμένο φάκελο «%s» (υποφάκελος «Από τον έλεγχο»);\n\n"+
-		"Κρυπτογραφούνται, ελέγχονται byte προς byte και μετά τα αρχικά σβήνονται οριστικά.", len(paths), lfName(target.root)),
+	if walk.MsgBox(a.mw, appName, Tf("Μετακίνηση %s στον κλειδωμένο φάκελο «%s» (υποφάκελος «%s»);\n\nΚρυπτογραφούνται, ελέγχονται byte προς byte και μετά τα αρχικά σβήνονται οριστικά.",
+		Tn(len(paths), "%d αρχείου", "%d αρχείων"), lfName(target.root), lfFromScanDir),
 		walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 		return
 	}
 	f := target.f
-	a.run("Μετακίνηση στον κλειδωμένο φάκελο…", func(ctx context.Context, prog core.Progress) (string, error) {
-		rep, err := f.ImportFiles(ctx, paths, "Από τον έλεγχο", prog)
+	a.run(T("Μετακίνηση στον κλειδωμένο φάκελο…"), func(ctx context.Context, prog core.Progress) (string, error) {
+		rep, err := f.ImportFiles(ctx, paths, lfFromScanDir, prog)
 		if err != nil {
 			return "", err
 		}

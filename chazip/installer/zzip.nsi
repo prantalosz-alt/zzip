@@ -5,7 +5,7 @@ Target amd64-unicode
 !include "WordFunc.nsh"
 
 !define APPNAME "Zzip"
-!define VERSION "2.6.2"
+!define VERSION "2.8.0"
 !define PUBLISHER "Zac Prada"
 ; folder of the browser extension to install; override for test builds with
 ; makensis -DEXTDIR=/path/to/extension zzip.nsi
@@ -187,6 +187,61 @@ FunctionEnd
 ; reset to inherit exactly that. Outside $LOCALAPPDATA\Programs a failure stops the
 ; installation (the folder cannot be made safe); inside it the inherited permissions
 ; are already only yours.
+;
+; icacls changes only the DACL, never the owner, and the owner of a folder keeps
+; WRITE_DAC whatever the DACL says: an empty folder made by another account (e.g. a
+; standard user's C:\Tools) would let that account give itself write access again
+; and replace Zzip.exe. So a custom folder is accepted only if its owner is this
+; account (it is, when the installer created it with SetOutPath), Administrators
+; (an elevated run creates folders owned by them) or SYSTEM; never a junction or
+; symbolic link. Checked after SetOutPath, so a folder slipped in between the check
+; in InstDirState and its creation is caught too. Ownership is not taken over
+; (icacls /setowner): without admin rights only "take ownership" of a folder that
+; already grants it would work, and a foreign folder is refused instead.
+;
+; InstDirOwner: $R3 = "ok", or why not: "link", "unreadable", "nosid" or the owner's SID.
+; In: $R1 = this account ("*S-1-5-..." from whoami, or DOMAIN\user if that failed).
+Function InstDirOwner
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR") i .r0'
+  ${If} $0 = -1
+    StrCpy $R3 "unreadable"
+    Return
+  ${EndIf}
+  IntOp $1 $0 & 0x400 ; FILE_ATTRIBUTE_REPARSE_POINT
+  ${If} $1 <> 0
+    StrCpy $R3 "link"
+    Return
+  ${EndIf}
+  ; GetNamedSecurityInfoW(path, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, 0, 0, 0, &sd)
+  System::Call 'advapi32::GetNamedSecurityInfoW(w "$INSTDIR", i 1, i 1, *p .r2, p 0, p 0, p 0, *p .r3) i .r0'
+  ${If} $0 <> 0
+    StrCpy $R3 "unreadable"
+    Return
+  ${EndIf}
+  StrCpy $5 ""
+  System::Call 'advapi32::ConvertSidToStringSidW(p r2, *p .r4) i .r0'
+  ${If} $0 <> 0
+    System::Call '*$4(&w256 .r5)'
+    System::Call 'kernel32::LocalFree(p r4)'
+  ${EndIf}
+  System::Call 'kernel32::LocalFree(p r3)'
+  ${If} $5 == ""
+    StrCpy $R3 "unreadable"
+    Return
+  ${EndIf}
+  StrCpy $R3 "$5"
+  ${If} $5 == "S-1-5-32-544"  ; Administrators
+  ${OrIf} $5 == "S-1-5-18"    ; SYSTEM
+  ${OrIf} "*$5" == $R1        ; this account
+    StrCpy $R3 "ok"
+    Return
+  ${EndIf}
+  StrCpy $6 $R1 1
+  ${If} $6 != "*"
+    StrCpy $R3 "nosid" ; this account's SID is unknown: cannot tell whose the folder is
+  ${EndIf}
+FunctionEnd
+
 Function SecureInstDir
   ; is $INSTDIR inside $LOCALAPPDATA\Programs? (StrCmp ignores case)
   StrCpy $R2 "custom"
@@ -223,6 +278,14 @@ Function SecureInstDir
     ReadEnvStr $5 USERDOMAIN
     ReadEnvStr $6 USERNAME
     StrCpy $R1 "$5\$6"
+  ${EndIf}
+  ; a custom folder must be this account's own (see InstDirOwner)
+  ${If} $R2 == "custom"
+    Call InstDirOwner
+    ${If} $R3 != "ok"
+      MessageBox MB_OK|MB_ICONSTOP "Ο φάκελος εγκατάστασης δεν ανήκει στον λογαριασμό σου:$\r$\n$INSTDIR$\r$\n$\r$\nΤον έφτιαξε άλλος λογαριασμός (ή είναι σύνδεσμος/junction, ή δεν διαβάζεται ο ιδιοκτήτης του: $R3). Ο ιδιοκτήτης ενός φακέλου μπορεί πάντα να αλλάξει τα δικαιώματά του, άρα θα μπορούσε να αντικαταστήσει το Zzip.exe. Η εγκατάσταση σταματά: διάλεξε φάκελο που δεν υπάρχει ακόμη (θα τον φτιάξει ο εγκαταστάτης), άδειο φάκελο που έφτιαξες εσύ, ή τον προτεινόμενο." /SD IDOK
+      Abort
+    ${EndIf}
   ${EndIf}
   nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR" /inheritance:r /grant:r "$R1:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)RX" /Q'
   Pop $0

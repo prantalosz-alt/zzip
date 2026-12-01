@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -22,6 +23,10 @@ var ErrNotVerified = errors.New("το .zzip δεν επαληθεύτηκε, τ�
 var afterPassHook func(pass int, f *os.File) // tests only
 
 var afterTreeWalkHook func() // tests only: between shredTree's walk and its shredding
+
+// shredDenyFirstOpen (tests only): openForShred treats its first open as refused, as
+// for a read-only file when not running as root.
+var shredDenyFirstOpen bool
 
 func randomName() string {
 	b := make([]byte, 8)
@@ -201,6 +206,82 @@ func shredOpenEx(f *os.File, path string) (info ShredInfo, err error) {
 		err = errShredNameKept // something was already written: never "δεν πειράχτηκε"
 	}
 	return info, err
+}
+
+// openForShred opens path exclusively for shredding (openExclusive). A read-only file
+// (mode 0400, or the Windows read-only attribute) cannot be opened for writing, so it is
+// made writable first, but never through a path that may lead elsewhere: Lstat must show
+// a plain file (no link, no junction), a read handle that does not follow links must be
+// that same file and pass check (the caller's identity check; nil: none), and only then
+// is its mode changed, through that handle (f.Chmod). Windows cannot change the
+// attribute through a read-only handle, so there it is changed by path right after these
+// checks, and the file is checked again. The exclusive handle must then be the very same
+// file; otherwise the old mode is put back and the file is not opened.
+// keep puts the old mode back through the exclusive handle, for a file that the caller
+// then decides to keep (a no-op when the mode was not changed).
+func openForShred(path string, check func(*os.File) bool) (f *os.File, keep func(), err error) {
+	noop := func() {}
+	f, err = openExclusive(path)
+	if err == nil && shredDenyFirstOpen {
+		f.Close()
+		f, err = nil, fs.ErrPermission
+	}
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		return f, noop, err
+	}
+	denied := err
+	lst, err := os.Lstat(path)
+	if err != nil {
+		return nil, noop, err
+	}
+	if !lst.Mode().IsRegular() {
+		return nil, noop, &fs.PathError{Op: "open", Path: path, Err: errors.New("δεν είναι κανονικό αρχείο")}
+	}
+	ro, err := openNoFollow(path)
+	if err != nil {
+		return nil, noop, err
+	}
+	defer ro.Close()
+	rst, err := ro.Stat()
+	if err != nil || !rst.Mode().IsRegular() || !os.SameFile(lst, rst) || (check != nil && !check(ro)) {
+		return nil, noop, errShredSwapped
+	}
+	old := rst.Mode().Perm()
+	if old&0o200 != 0 { // already writable: the open failed for another reason
+		return nil, noop, denied
+	}
+	if err := ro.Chmod(old | 0o600); err != nil {
+		if runtime.GOOS != "windows" {
+			return nil, noop, err
+		}
+		// Windows: the read handle has no FILE_WRITE_ATTRIBUTES. By path, right after the
+		// checks above, and only if the name still is that same plain file.
+		if l2, e := os.Lstat(path); e != nil || !l2.Mode().IsRegular() || !os.SameFile(l2, rst) {
+			return nil, noop, errShredSwapped
+		}
+		if err := os.Chmod(path, 0o666); err != nil {
+			return nil, noop, err
+		}
+	}
+	undo := func() {
+		if ro.Chmod(old) != nil && runtime.GOOS == "windows" {
+			if l2, e := os.Lstat(path); e == nil && l2.Mode().IsRegular() && os.SameFile(l2, rst) {
+				os.Chmod(path, old)
+			}
+		}
+	}
+	f, err = openExclusive(path)
+	if err != nil {
+		undo()
+		return nil, noop, err
+	}
+	st, err := f.Stat()
+	if err != nil || !os.SameFile(st, rst) || (check != nil && !check(f)) {
+		f.Close()
+		undo()
+		return nil, noop, errShredSwapped
+	}
+	return f, func() { f.Chmod(old) }, nil
 }
 
 // nameLen: the length of the random name a file is renamed to before it is deleted:
@@ -391,14 +472,23 @@ func ShredVerified(ctx context.Context, archive, password string, inputs []strin
 			return res, ctx.Err()
 		}
 		w := want[src]
-		os.Chmod(src, 0o666)
-		f, err := openExclusive(src)
+		// made writable (if read-only) only through a handle already checked to be the
+		// verified file: never by path, which could lead through a link elsewhere
+		f, keep, err := openForShred(src, func(h *os.File) bool {
+			st, err := h.Stat()
+			return err == nil && os.SameFile(st, w.fi)
+		})
+		if errors.Is(err, errShredSwapped) {
+			res.Changed = append(res.Changed, src)
+			continue
+		}
 		if err != nil {
 			res.Failed = append(res.Failed, src)
 			continue
 		}
 		st, err := f.Stat()
 		if err != nil || !os.SameFile(st, w.fi) || st.Size() != w.fi.Size() {
+			keep()
 			f.Close()
 			res.Changed = append(res.Changed, src)
 			continue
@@ -408,6 +498,7 @@ func ShredVerified(ctx context.Context, archive, password string, inputs []strin
 		fp := newFingerprinter(st.Size(), true)
 		h := sha256.New()
 		if _, err := io.Copy(io.MultiWriter(h, fp.writer()), f); err != nil || [32]byte(h.Sum(nil)) != w.sum {
+			keep()
 			f.Close()
 			res.Changed = append(res.Changed, src)
 			continue

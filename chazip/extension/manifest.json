@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Zzip — Κωδικοί",
   "short_name": "Zzip",
-  "version": "2.6.2",
+  "version": "2.8.0",
   "description": "Συμπλήρωση κωδικών από το Zzip. Η θυρίδα ξεκλειδώνει μόνο μέσα στο Zzip.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArglxjw2FK7O/C53anSx4H/WfCyavhSmHVpN0hrJcAaCAhvU6AL7YnO/sDiDbCiTllSSNUnpqDGsGWmAohQoi6srHok1Ww5ojlc3d7Ddld9slM+gKSt57MNFQckNCX/kCsH8ZOxEWwuqfUWIwkmNDiBNmXB9/oB+0q+CeklAdDD+B+pyeH+8/N2FoI5e6z0ERddqY1BRl6afm8aKY427aC2a7whoyctIM/PF3dltQI9QRKAZB9RIRqvOjwjWF2j9OeazBoFPIFWKg3TZMrm7lx28C3tiga0/6GMZEcNkG1fEEqMI/trDp1+oRzJqZEfvaxWwSUxNbIDevVn02zH5AmQIDAQAB",
   "minimum_chrome_version": "110",

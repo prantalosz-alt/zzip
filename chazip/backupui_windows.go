@@ -226,7 +226,7 @@ func bkWriteKey(id string, mk []byte) error {
 	}
 	p := bkKeyPath(id)
 	if p == "" {
-		return errors.New("δεν βρέθηκε ο φάκελος της εφαρμογής")
+		return errors.New(T("δεν βρέθηκε ο φάκελος της εφαρμογής"))
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
@@ -289,9 +289,18 @@ func (m *bkSnapModel) Value(row, col int) interface{} {
 	return ""
 }
 
-var bkSchedNames = []string{"Όχι", "Κάθε μέρα", "Κάθε εβδομάδα"}
+// bkSchedNames / bkConnNames are functions, not vars: they are translated when the
+// page is built, not when the package loads (setLang runs after that).
+func bkSchedNames() []string {
+	return []string{T("Όχι"), T("Κάθε μέρα"), T("Κάθε εβδομάδα")}
+}
+
 var bkSchedVals = []string{core.PeriodicOff, core.PeriodicDaily, core.PeriodicWeekly}
-var bkConnNames = []string{"με ρωτά πρώτα", "κάνει αντίγραφο χωρίς ερώτηση", "δεν κάνει τίποτα"}
+
+func bkConnNames() []string {
+	return []string{T("με ρωτά πρώτα"), T("κάνει αντίγραφο χωρίς ερώτηση"), T("δεν κάνει τίποτα")}
+}
+
 var bkConnVals = []string{bkConnectAsk, bkConnectAuto, bkConnectOff}
 
 func bkHours() []string {
@@ -331,69 +340,69 @@ func (a *app) backupPage(section Font, muted walk.Color) Composite {
 		uiCardBox(nil,
 			bk.hero.widget(),
 			pillRow(
-				primary(PushButton{AssignTo: &bk.nowBtn, Text: "Αντίγραφο τώρα", OnClicked: func() { safely(func() { a.bkBackupNow("manual") }) }}),
-				tb("Επαναφορά…", func() { a.bkRestoreWizard(false) }),
-				tb("Αποσύνδεσε τον δίσκο με ασφάλεια", a.bkEject),
-				PushButton{AssignTo: &bk.stopBtn, Text: "Διακοπή", Visible: false, OnClicked: func() { safely(a.bkStop) }},
+				primary(PushButton{AssignTo: &bk.nowBtn, Text: T("Αντίγραφο τώρα"), OnClicked: func() { safely(func() { a.bkBackupNow("manual") }) }}),
+				tb(T("Επαναφορά…"), func() { a.bkRestoreWizard(false) }),
+				tb(T("Αποσύνδεσε τον δίσκο με ασφάλεια"), a.bkEject),
+				PushButton{AssignTo: &bk.stopBtn, Text: T("Διακοπή"), Visible: false, OnClicked: func() { safely(a.bkStop) }},
 			),
 			TextLabel{AssignTo: &bk.prog, TextColor: muted, MinSize: Size{Width: 480}},
 		),
 		uiCardBox(nil,
-			secLabel("Τι μπαίνει στο αντίγραφο"),
+			secLabel(T("Τι μπαίνει στο αντίγραφο")),
 			Composite{Layout: Flow{MarginsZero: true, Spacing: 12}, Children: presets},
 			ListBox{AssignTo: &bk.folders, Model: append([]string{}, cfg.Folders...), MinSize: Size{Height: 64}},
-			pillRow(tb("+ Φάκελος…", a.bkAddFolder), tb("Αφαίρεση", a.bkRemoveFolder)),
-			LineEdit{AssignTo: &bk.exclude, Text: strings.Join(cfg.Exclude, "; "), CueBanner: "Εξαιρέσεις, π.χ. *.iso; Παλιά", OnEditingFinished: func() { safely(a.bkSaveFromPage) }},
-			TextLabel{TextColor: muted, MinSize: Size{Width: 480}, Text: "Δεν μπαίνουν ποτέ: προσωρινά (*.tmp, Temp), caches, node_modules, κλειδώματα του Office (~$…), ο φάκελος εργασίας του Zzip. Τα .zzip και οι κλειδωμένοι φάκελοι μπαίνουν όπως είναι (ήδη κρυπτογραφημένα)."},
+			pillRow(tb(T("+ Φάκελος…"), a.bkAddFolder), tb(T("Αφαίρεση"), a.bkRemoveFolder)),
+			LineEdit{AssignTo: &bk.exclude, Text: strings.Join(cfg.Exclude, "; "), CueBanner: T("Εξαιρέσεις, π.χ. *.iso; Παλιά"), OnEditingFinished: func() { safely(a.bkSaveFromPage) }},
+			TextLabel{TextColor: muted, MinSize: Size{Width: 480}, Text: T("Δεν μπαίνουν ποτέ: προσωρινά (*.tmp, Temp), caches, node_modules, κλειδώματα του Office (~$…), ο φάκελος εργασίας του Zzip. Τα .zzip και οι κλειδωμένοι φάκελοι μπαίνουν όπως είναι (ήδη κρυπτογραφημένα).")},
 		),
 		uiCardBox(nil,
-			secLabel("Δίσκος"),
+			secLabel(T("Δίσκος")),
 			TextLabel{AssignTo: &bk.dest, MinSize: Size{Width: 480}},
-			pillRow(tb("Επιλογή δίσκου…", a.bkSetupDisk), tb("Αλλαγή κωδικού…", a.bkChangePassword)),
-			CheckBox{AssignTo: &bk.remem, Text: "Θυμήσου το κλειδί για τα αυτόματα αντίγραφα", Checked: cfg.Remember,
+			pillRow(tb(T("Επιλογή δίσκου…"), a.bkSetupDisk), tb(T("Αλλαγή κωδικού…"), a.bkChangePassword)),
+			CheckBox{AssignTo: &bk.remem, Text: T("Θυμήσου το κλειδί για τα αυτόματα αντίγραφα"), Checked: cfg.Remember,
 				OnCheckedChanged: func() { safely(a.bkRememberChanged) }},
-			TextLabel{AssignTo: &bk.remNote, TextColor: muted, MinSize: Size{Width: 480}, Visible: false, Text: bkNoBitLockerNote},
+			TextLabel{AssignTo: &bk.remNote, TextColor: muted, MinSize: Size{Width: 480}, Visible: false, Text: T(bkNoBitLockerNote)},
 		),
 		uiCardBox(nil,
-			secLabel("Πότε"),
+			secLabel(T("Πότε")),
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				Label{Text: "Πρόγραμμα"},
-				ComboBox{AssignTo: &bk.sched, Model: bkSchedNames, CurrentIndex: indexOf(bkSchedVals, cfg.Periodic), OnCurrentIndexChanged: func() { safely(a.bkSaveFromPage) }},
+				Label{Text: T("Πρόγραμμα")},
+				ComboBox{AssignTo: &bk.sched, Model: bkSchedNames(), CurrentIndex: indexOf(bkSchedVals, cfg.Periodic), OnCurrentIndexChanged: func() { safely(a.bkSaveFromPage) }},
 				ComboBox{AssignTo: &bk.day, Model: schedDayNames, CurrentIndex: dayIdx, OnCurrentIndexChanged: func() { safely(a.bkSaveFromPage) }},
 				ComboBox{AssignTo: &bk.hour, Model: bkHours(), CurrentIndex: cfg.Hour, OnCurrentIndexChanged: func() { safely(a.bkSaveFromPage) }},
 				HSpacer{},
 			}},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				Label{Text: "Όταν συνδέεις τον δίσκο, το Zzip"},
-				ComboBox{AssignTo: &bk.conn, Model: bkConnNames, CurrentIndex: indexOf(bkConnVals, cfg.OnConnect), OnCurrentIndexChanged: func() { safely(a.bkSaveFromPage) }},
+				Label{Text: T("Όταν συνδέεις τον δίσκο, το Zzip")},
+				ComboBox{AssignTo: &bk.conn, Model: bkConnNames(), CurrentIndex: indexOf(bkConnVals, cfg.OnConnect), OnCurrentIndexChanged: func() { safely(a.bkSaveFromPage) }},
 				HSpacer{},
 			}},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				Label{Text: "Κρατά"},
+				Label{Text: T("Κρατά")},
 				NumberEdit{AssignTo: &bk.keepD, Value: float64(cfg.Keep.Daily), MinValue: 1, MaxValue: 365, Decimals: 0, MaxSize: Size{Width: 56}, OnValueChanged: func() { safely(a.bkSaveFromPage) }},
-				Label{Text: "ημερήσια ·"},
+				Label{Text: T("ημερήσια ·")},
 				NumberEdit{AssignTo: &bk.keepW, Value: float64(cfg.Keep.Weekly), MinValue: 0, MaxValue: 520, Decimals: 0, MaxSize: Size{Width: 56}, OnValueChanged: func() { safely(a.bkSaveFromPage) }},
-				Label{Text: "εβδομαδιαία ·"},
+				Label{Text: T("εβδομαδιαία ·")},
 				NumberEdit{AssignTo: &bk.keepM, Value: float64(cfg.Keep.Monthly), MinValue: 0, MaxValue: 240, Decimals: 0, MaxSize: Size{Width: 56}, OnValueChanged: func() { safely(a.bkSaveFromPage) }},
-				Label{Text: "μηνιαία αντίγραφα"},
+				Label{Text: T("μηνιαία αντίγραφα")},
 				HSpacer{},
 			}},
-			pillRow(tb("Δοκιμή αυτόματου αντιγράφου", a.bkTestUnattended)),
+			pillRow(tb(T("Δοκιμή αυτόματου αντιγράφου"), a.bkTestUnattended)),
 		),
 		uiCardBox(nil,
-			secLabel("Αντίγραφα στον δίσκο"),
+			secLabel(T("Αντίγραφα στον δίσκο")),
 			TableView{AssignTo: &bk.snapTV, Model: bk.model, AlternatingRowBG: true, LastColumnStretched: true, MinSize: Size{Height: 150},
-				Columns:         []TableViewColumn{{Title: "Ημερομηνία", Width: 150}, {Title: "Αρχεία", Width: 90, Alignment: AlignFar}, {Title: "Μέγεθος", Width: 100, Alignment: AlignFar}, {Title: "Νέα", Width: 90}},
+				Columns:         []TableViewColumn{{Title: T("Ημερομηνία"), Width: 150}, {Title: T("Αρχεία"), Width: 90, Alignment: AlignFar}, {Title: T("Μέγεθος"), Width: 100, Alignment: AlignFar}, {Title: T("Νέα"), Width: 90}},
 				OnItemActivated: func() { safely(func() { a.bkRestoreWizard(false) }) }},
 			TextLabel{AssignTo: &bk.snapLbl, TextColor: muted, MinSize: Size{Width: 480}},
-			pillRow(tb("Ανανέωση λίστας", a.bkRefreshSnaps), tb("Επαναφορά από το επιλεγμένο…", func() { a.bkRestoreWizard(false) })),
+			pillRow(tb(T("Ανανέωση λίστας"), a.bkRefreshSnaps), tb(T("Επαναφορά από το επιλεγμένο…"), func() { a.bkRestoreWizard(false) })),
 		),
 		uiCardBox(nil,
-			secLabel("Έλεγχος αντιγράφου"),
+			secLabel(T("Έλεγχος αντιγράφου")),
 			TextLabel{AssignTo: &bk.check, MinSize: Size{Width: 480}},
-			pillRow(tb("Γρήγορος έλεγχος", func() { a.bkCheck(false) }), tb("Πλήρης έλεγχος (διαβάζει τα πάντα)", func() { a.bkCheck(true) }), tb("Καθαρισμός παλιών", a.bkPruneNow)),
+			pillRow(tb(T("Γρήγορος έλεγχος"), func() { a.bkCheck(false) }), tb(T("Πλήρης έλεγχος (διαβάζει τα πάντα)"), func() { a.bkCheck(true) }), tb(T("Καθαρισμός παλιών"), a.bkPruneNow)),
 		),
-		uiCardBox(nil, TextLabel{TextColor: muted, MinSize: Size{Width: 480}, Text: backupHonest}),
+		uiCardBox(nil, TextLabel{TextColor: muted, MinSize: Size{Width: 480}, Text: T(backupHonest)}),
 	)
 }
 
@@ -427,17 +436,17 @@ func (a *app) bkRefresh() {
 	if bk.dest != nil {
 		switch {
 		case cfg.Dest.RepoID == "":
-			bk.dest.SetText("Δεν έχεις διαλέξει δίσκο. Σύνδεσε έναν εξωτερικό δίσκο ή στικάκι και πάτα «Επιλογή δίσκου…».")
+			bk.dest.SetText(T("Δεν έχεις διαλέξει δίσκο. Σύνδεσε έναν εξωτερικό δίσκο ή στικάκι και πάτα «Επιλογή δίσκου…»."))
 		case !ok:
 			name := st.DiskName
 			if name == "" {
-				name = "ο δίσκος του αντιγράφου"
+				name = T("ο δίσκος του αντιγράφου")
 			}
-			bk.dest.SetText(name + " · αποσυνδεδεμένος. Το Zzip τον αναγνωρίζει όταν τον συνδέσεις, όποιο γράμμα κι αν πάρει.")
+			bk.dest.SetText(Tf("%s · αποσυνδεδεμένος. Το Zzip τον αναγνωρίζει όταν τον συνδέσεις, όποιο γράμμα κι αν πάρει.", name))
 		default:
-			s := fmt.Sprintf("%s · %s · %s ελεύθερα από %s", core.DriveName(d), d.FS, sizeGR(int64(d.Free)), sizeGR(int64(d.Size)))
+			s := Tf("%s · %s · %s ελεύθερα από %s", core.DriveName(d), d.FS, sizeGR(int64(d.Free)), sizeGR(int64(d.Size)))
 			if strings.EqualFold(d.FS, "exFAT") || strings.HasPrefix(strings.ToUpper(d.FS), "FAT") {
-				s += "\nΣε " + d.FS + " κάθε μικρό αρχείο πιάνει ολόκληρο «cluster»: με πολλά μικρά αρχεία το αντίγραφο πιάνει περισσότερο χώρο. Το NTFS είναι καλύτερο."
+				s += "\n" + Tf("Σε %s κάθε μικρό αρχείο πιάνει ολόκληρο «cluster»: με πολλά μικρά αρχεία το αντίγραφο πιάνει περισσότερο χώρο. Το NTFS είναι καλύτερο.", d.FS)
 			}
 			bk.dest.SetText(s)
 		}
@@ -445,11 +454,15 @@ func (a *app) bkRefresh() {
 	if bk.check != nil {
 		switch {
 		case st.LastCheck.IsZero():
-			bk.check.SetText("Δεν έχει γίνει έλεγχος. Ο γρήγορος διαβάζει δείγμα· ο πλήρης διαβάζει κάθε κομμάτι και βρίσκει ό,τι χάλασε στον δίσκο.")
+			bk.check.SetText(T("Δεν έχει γίνει έλεγχος. Ο γρήγορος διαβάζει δείγμα· ο πλήρης διαβάζει κάθε κομμάτι και βρίσκει ό,τι χάλασε στον δίσκο."))
 		case st.CheckBad > 0:
-			bk.check.SetText(fmt.Sprintf("Τελευταίος έλεγχος %s: %d προβλήματα. Κάνε νέο αντίγραφο και ξαναέλεγξε.", backupAgeGR(st.LastCheck, time.Now()), st.CheckBad))
+			if pluralIsOne(curLang(), st.CheckBad) {
+				bk.check.SetText(Tf("Τελευταίος έλεγχος %s: 1 πρόβλημα. Κάνε νέο αντίγραφο και ξαναέλεγξε.", backupAgeGR(st.LastCheck, time.Now())))
+			} else {
+				bk.check.SetText(Tf("Τελευταίος έλεγχος %s: %d προβλήματα. Κάνε νέο αντίγραφο και ξαναέλεγξε.", backupAgeGR(st.LastCheck, time.Now()), st.CheckBad))
+			}
 		default:
-			bk.check.SetText("Τελευταίος έλεγχος " + backupAgeGR(st.LastCheck, time.Now()) + ": όλα εντάξει.")
+			bk.check.SetText(Tf("Τελευταίος έλεγχος %s: όλα εντάξει.", backupAgeGR(st.LastCheck, time.Now())))
 		}
 	}
 	if bk.remNote != nil && !bk.remNote.Visible() {
@@ -493,7 +506,7 @@ func (a *app) bkSaveFromPage() {
 	if ns.Periodic != oldSched.Periodic || ns.Weekday != oldSched.Weekday || ns.Hour != oldSched.Hour {
 		cfg.Since = time.Now()
 		if err := bkSyncTask(cfg); err != nil {
-			a.setStatus("Πρόγραμμα αντιγράφων: " + err.Error())
+			a.setStatus(Tf("Πρόγραμμα αντιγράφων: %s", errText(err)))
 		}
 	}
 	saveBackupConfig(cfg)
@@ -544,14 +557,14 @@ func removeBackupTask() {
 }
 
 func (a *app) bkAddFolder() {
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Ποιον φάκελο να βάλω στο αντίγραφο;"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Ποιον φάκελο να βάλω στο αντίγραφο;")}
 	if ok, _ := dlg.ShowBrowseFolder(a.mw); !ok {
 		return
 	}
 	cfg, _ := loadBackupConfig()
 	p := filepath.Clean(dlg.FilePath)
 	if d, ok := bkDisk(cfg); ok && strings.HasPrefix(strings.ToLower(p), strings.ToLower(d.Root)) {
-		a.warn("Αυτός ο φάκελος είναι στον δίσκο του αντιγράφου. Διάλεξε φάκελο του υπολογιστή.")
+		a.warn(T("Αυτός ο φάκελος είναι στον δίσκο του αντιγράφου. Διάλεξε φάκελο του υπολογιστή."))
 		return
 	}
 	for _, f := range cfg.Folders {
@@ -582,7 +595,7 @@ func (a *app) bkRememberChanged() {
 		return
 	}
 	if bk.remem.Checked() && !bkSystemEncrypted() &&
-		walk.MsgBox(a.mw, appName, bkRememberWarn, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+		walk.MsgBox(a.mw, appName, T(bkRememberWarn), walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		bk.remSet = true
 		bk.remem.SetChecked(false)
 		bk.remSet = false
@@ -593,7 +606,7 @@ func (a *app) bkRememberChanged() {
 	saveBackupConfig(cfg)
 	if !cfg.Remember && cfg.Dest.RepoID != "" {
 		bkForgetKey(cfg.Dest.RepoID)
-		a.setStatus("Το κλειδί του αντιγράφου σβήστηκε από αυτόν τον υπολογιστή: κάθε αντίγραφο θα ζητά τον κωδικό.")
+		a.setStatus(T("Το κλειδί του αντιγράφου σβήστηκε από αυτόν τον υπολογιστή: κάθε αντίγραφο θα ζητά τον κωδικό."))
 	}
 }
 
@@ -604,16 +617,16 @@ func (a *app) bkAskPassword(owner walk.Form, why string) (string, bool) {
 	var dlg *walk.Dialog
 	var pw *walk.LineEdit
 	ok := false
-	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: "Κωδικός αντιγράφου ασφαλείας", Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 440},
+	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: T("Κωδικός αντιγράφου ασφαλείας"), Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 440},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
 			TextLabel{Text: why, MinSize: Size{Width: 400}, MaxSize: Size{Width: 400}},
-			LineEdit{AssignTo: &pw, PasswordMode: true, CueBanner: "Ο κωδικός του αντιγράφου"},
+			LineEdit{AssignTo: &pw, PasswordMode: true, CueBanner: T("Ο κωδικός του αντιγράφου")},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{Text: "Ξέχασα τον κωδικό…", OnClicked: func() { dlg.Cancel(); a.showRecoverWithKitDialog(a.mw) }},
+				PushButton{Text: T("Ξέχασα τον κωδικό…"), OnClicked: func() { dlg.Cancel(); a.showRecoverWithKitDialog(a.mw) }},
 				HSpacer{},
-				primary(PushButton{Text: "Συνέχεια", OnClicked: func() { ok = true; dlg.Accept() }}),
-				PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				primary(PushButton{Text: T("Συνέχεια"), OnClicked: func() { ok = true; dlg.Accept() }}),
+				PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		}}).Run(owner); err != nil || !ok {
 		return "", false
@@ -634,7 +647,7 @@ func (a *app) bkWithRepo(msg string, job func(ctx context.Context, r *core.Backu
 	}
 	d, ok := bkDisk(cfg)
 	if !ok {
-		a.warn("Σύνδεσε τον δίσκο του αντιγράφου ασφαλείας και ξαναδοκίμασε.")
+		a.warn(T("Σύνδεσε τον δίσκο του αντιγράφου ασφαλείας και ξαναδοκίμασε."))
 		return
 	}
 	if !a.idle() {
@@ -645,7 +658,7 @@ func (a *app) bkWithRepo(msg string, job func(ctx context.Context, r *core.Backu
 	r := bkOpenRemembered(dir, cfg.Dest.RepoID)
 	if r == nil {
 		var got bool
-		if pw, got = a.bkAskPassword(a.mw, "Γράψε τον κωδικό του αντιγράφου ασφαλείας στον δίσκο "+core.DriveName(d)+"."); !got {
+		if pw, got = a.bkAskPassword(a.mw, Tf("Γράψε τον κωδικό του αντιγράφου ασφαλείας στον δίσκο %s.", core.DriveName(d))); !got {
 			return
 		}
 	}
@@ -682,14 +695,14 @@ func (a *app) bkReseal(r *core.BackupRepo) {
 func (a *app) bkSetupDisk() {
 	drives := core.BackupDrives()
 	if len(drives) == 0 {
-		a.warn("Δεν βρέθηκε εξωτερικός δίσκος ή στικάκι. Σύνδεσέ τον και ξαναπάτα «Επιλογή δίσκου…».\n\n(Ο δίσκος των Windows δεν προσφέρεται: ένα αντίγραφο στον ίδιο δίσκο χάνεται μαζί του.)")
+		a.warn(T("Δεν βρέθηκε εξωτερικός δίσκος ή στικάκι. Σύνδεσέ τον και ξαναπάτα «Επιλογή δίσκου…».\n\n(Ο δίσκος των Windows δεν προσφέρεται: ένα αντίγραφο στον ίδιο δίσκο χάνεται μαζί του.)"))
 		return
 	}
 	var names []string
 	for _, d := range drives {
-		n := fmt.Sprintf("%s · %s · %s ελεύθερα", core.DriveName(d), d.FS, sizeGR(int64(d.Free)))
+		n := Tf("%s · %s · %s ελεύθερα", core.DriveName(d), d.FS, sizeGR(int64(d.Free)))
 		if len(core.FindBackupRepos(d.Root)) > 0 {
-			n += " · έχει αντίγραφο Zzip"
+			n += T(" · έχει αντίγραφο Zzip")
 		}
 		names = append(names, n)
 	}
@@ -700,9 +713,9 @@ func (a *app) bkSetupDisk() {
 	var note *walk.TextLabel
 	sessPw, hasSess := a.sessionPassword()
 	encrypted := bkSystemEncrypted()
-	remNote := "Ο κωδικός προστατεύει τον δίσκο αν χαθεί ή κλαπεί. Με τον κωδικό της συνεδρίας: αν τον αλλάξεις αργότερα, το αντίγραφο κρατά τον παλιό μέχρι να τον αλλάξεις κι εδώ."
+	remNote := T("Ο κωδικός προστατεύει τον δίσκο αν χαθεί ή κλαπεί. Με τον κωδικό της συνεδρίας: αν τον αλλάξεις αργότερα, το αντίγραφο κρατά τον παλιό μέχρι να τον αλλάξεις κι εδώ.")
 	if !encrypted {
-		remNote += "\n" + bkNoBitLockerNote
+		remNote += "\n" + T(bkNoBitLockerNote)
 	}
 	remSet := false
 	ok := false
@@ -717,30 +730,30 @@ func (a *app) bkSetupDisk() {
 			return
 		}
 		if len(existing()) > 0 {
-			note.SetText("Σε αυτόν τον δίσκο υπάρχει ήδη αντίγραφο ασφαλείας του Zzip: θα συνεχίσει εκεί. Γράψε τον κωδικό του.")
+			note.SetText(T("Σε αυτόν τον δίσκο υπάρχει ήδη αντίγραφο ασφαλείας του Zzip: θα συνεχίσει εκεί. Γράψε τον κωδικό του."))
 			pw2.SetVisible(false)
 		} else {
-			note.SetText(fmt.Sprintf("Νέο κρυπτογραφημένο αντίγραφο στον φάκελο %s του δίσκου. Κωδικός τουλάχιστον %d χαρακτήρων· γράψ' τον στο κιτ ανάκτησης: χωρίς κωδικό και κιτ, τίποτα δεν ανακτάται.", core.BackupDirName, core.MinPasswordLen))
+			note.SetText(Tf("Νέο κρυπτογραφημένο αντίγραφο στον φάκελο %s του δίσκου. Κωδικός τουλάχιστον %d χαρακτήρων· γράψ' τον στο κιτ ανάκτησης: χωρίς κωδικό και κιτ, τίποτα δεν ανακτάται.", core.BackupDirName, core.MinPasswordLen))
 			pw2.SetVisible(!useSess.Checked())
 		}
 		pw1.SetVisible(!useSess.Checked())
 	}
-	if err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: "Δίσκος για τα αντίγραφα ασφαλείας", Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 540},
+	if err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: T("Δίσκος για τα αντίγραφα ασφαλείας"), Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 540},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			secLabel("Δίσκος"),
+			secLabel(T("Δίσκος")),
 			ComboBox{AssignTo: &box, Model: names, CurrentIndex: 0, OnCurrentIndexChanged: func() { safely(update) }},
 			TextLabel{AssignTo: &note, MinSize: Size{Width: 500}, MaxSize: Size{Width: 500}},
-			secLabel("Κωδικός"),
-			CheckBox{AssignTo: &useSess, Text: "Ίδιος με τον κωδικό της συνεδρίας", Enabled: hasSess, OnCheckedChanged: func() { safely(update) }},
-			LineEdit{AssignTo: &pw1, PasswordMode: true, CueBanner: "Κωδικός του αντιγράφου"},
-			LineEdit{AssignTo: &pw2, PasswordMode: true, CueBanner: "Ξανά ο κωδικός"},
-			CheckBox{AssignTo: &remem, Text: "Ο υπολογιστής θυμάται το κλειδί (για τα αυτόματα αντίγραφα)", Checked: encrypted, OnCheckedChanged: func() {
+			secLabel(T("Κωδικός")),
+			CheckBox{AssignTo: &useSess, Text: T("Ίδιος με τον κωδικό της συνεδρίας"), Enabled: hasSess, OnCheckedChanged: func() { safely(update) }},
+			LineEdit{AssignTo: &pw1, PasswordMode: true, CueBanner: T("Κωδικός του αντιγράφου")},
+			LineEdit{AssignTo: &pw2, PasswordMode: true, CueBanner: T("Ξανά ο κωδικός")},
+			CheckBox{AssignTo: &remem, Text: T("Ο υπολογιστής θυμάται το κλειδί (για τα αυτόματα αντίγραφα)"), Checked: encrypted, OnCheckedChanged: func() {
 				safely(func() {
 					if remSet || !remem.Checked() || encrypted {
 						return
 					}
-					if walk.MsgBox(dlg, appName, bkRememberWarn, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+					if walk.MsgBox(dlg, appName, T(bkRememberWarn), walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 						remSet = true
 						remem.SetChecked(false)
 						remSet = false
@@ -750,8 +763,8 @@ func (a *app) bkSetupDisk() {
 			TextLabel{TextColor: gdiColor(uiMuted), MinSize: Size{Width: 500}, MaxSize: Size{Width: 500}, Text: remNote},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				primary(PushButton{Text: "Συνέχεια", OnClicked: func() { ok = true; dlg.Accept() }}),
-				PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				primary(PushButton{Text: T("Συνέχεια"), OnClicked: func() { ok = true; dlg.Accept() }}),
+				PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		}}).Create(a.mw); err != nil {
 		return
@@ -769,7 +782,7 @@ func (a *app) bkSetupDisk() {
 	}
 	if len(repos) == 0 {
 		if p1 != p2 {
-			a.warn("Οι δύο κωδικοί δεν είναι ίδιοι.")
+			a.warn(T("Οι δύο κωδικοί δεν είναι ίδιοι."))
 			return
 		}
 		if !a.strongEnough(p1) {
@@ -777,7 +790,7 @@ func (a *app) bkSetupDisk() {
 		}
 	}
 	remember := remem.Checked()
-	a.runThen("Ετοιμάζω το αντίγραφο ασφαλείας…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Ετοιμάζω το αντίγραφο ασφαλείας…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var r *core.BackupRepo
 		var err error
 		if len(repos) > 0 {
@@ -800,7 +813,7 @@ func (a *app) bkSetupDisk() {
 		}
 		a.bkReseal(r)
 		updateBackupState(func(s *backupState) { s.DiskName, s.DiskFS = core.DriveName(d), d.FS })
-		return "Ο δίσκος " + core.DriveName(d) + " είναι έτοιμος για τα αντίγραφα ασφαλείας.\n\nΠάτα «Αντίγραφο τώρα». Το πρώτο αργεί· τα επόμενα γράφουν μόνο ό,τι άλλαξε.", nil
+		return Tf("Ο δίσκος %s είναι έτοιμος για τα αντίγραφα ασφαλείας.\n\nΠάτα «Αντίγραφο τώρα». Το πρώτο αργεί· τα επόμενα γράφουν μόνο ό,τι άλλαξε.", core.DriveName(d)), nil
 	}, func() {
 		if bk.remem != nil {
 			bk.remSet = true
@@ -816,43 +829,43 @@ func (a *app) bkChangePassword() {
 	cfg, _ := loadBackupConfig()
 	d, ok := bkDisk(cfg)
 	if !ok {
-		a.warn("Σύνδεσε τον δίσκο του αντιγράφου ασφαλείας και ξαναδοκίμασε.")
+		a.warn(T("Σύνδεσε τον δίσκο του αντιγράφου ασφαλείας και ξαναδοκίμασε."))
 		return
 	}
 	var dlg *walk.Dialog
 	var oldE, n1, n2 *walk.LineEdit
 	go1 := false
-	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: "Αλλαγή κωδικού αντιγράφου", Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 440},
+	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: T("Αλλαγή κωδικού αντιγράφου"), Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 440},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			LineEdit{AssignTo: &oldE, PasswordMode: true, CueBanner: "Ο τωρινός κωδικός"},
-			LineEdit{AssignTo: &n1, PasswordMode: true, CueBanner: "Νέος κωδικός"},
-			LineEdit{AssignTo: &n2, PasswordMode: true, CueBanner: "Ξανά ο νέος κωδικός"},
-			TextLabel{TextColor: gdiColor(uiMuted), MinSize: Size{Width: 400}, MaxSize: Size{Width: 400}, Text: bkChangePwNote},
+			LineEdit{AssignTo: &oldE, PasswordMode: true, CueBanner: T("Ο τωρινός κωδικός")},
+			LineEdit{AssignTo: &n1, PasswordMode: true, CueBanner: T("Νέος κωδικός")},
+			LineEdit{AssignTo: &n2, PasswordMode: true, CueBanner: T("Ξανά ο νέος κωδικός")},
+			TextLabel{TextColor: gdiColor(uiMuted), MinSize: Size{Width: 400}, MaxSize: Size{Width: 400}, Text: T(bkChangePwNote)},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{HSpacer{},
-				primary(PushButton{Text: "Αλλαγή", OnClicked: func() { go1 = true; dlg.Accept() }}), PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }}}},
+				primary(PushButton{Text: T("Αλλαγή"), OnClicked: func() { go1 = true; dlg.Accept() }}), PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }}}},
 		}}).Run(a.mw); err != nil || !go1 {
 		return
 	}
 	op, p1, p2 := oldE.Text(), n1.Text(), n2.Text()
 	if p1 != p2 {
-		a.warn("Οι δύο νέοι κωδικοί δεν είναι ίδιοι.")
+		a.warn(T("Οι δύο νέοι κωδικοί δεν είναι ίδιοι."))
 		return
 	}
 	if !a.strongEnough(p1) {
 		return
 	}
 	dir := core.BackupRepoDir(d.Root, cfg.Dest.RepoID)
-	a.run("Αλλαγή κωδικού…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Αλλαγή κωδικού…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		r, err := core.OpenBackupRepo(dir, op)
 		if err != nil {
-			return "", errors.New("Ο τωρινός κωδικός δεν είναι σωστός. Ο κωδικός ΔΕΝ άλλαξε.")
+			return "", errors.New(T("Ο τωρινός κωδικός δεν είναι σωστός. Ο κωδικός ΔΕΝ άλλαξε."))
 		}
 		defer r.Lock()
 		if err := r.ChangePassword(op, p1, core.MaxParams); err != nil {
 			return "", err
 		}
-		return "Ο κωδικός του αντιγράφου ασφαλείας άλλαξε.\n\nΤο κλειδί των δεδομένων έμεινε το ίδιο: ένα παλιό αντίγραφο του repo.json ανοίγει ακόμα με τον παλιό κωδικό. Αν ο παλιός κωδικός διέρρευσε, ξεκίνα νέο αντίγραφο σε άλλον δίσκο.", nil
+		return T("Ο κωδικός του αντιγράφου ασφαλείας άλλαξε.\n\nΤο κλειδί των δεδομένων έμεινε το ίδιο: ένα παλιό αντίγραφο του repo.json ανοίγει ακόμα με τον παλιό κωδικό. Αν ο παλιός κωδικός διέρρευσε, ξεκίνα νέο αντίγραφο σε άλλον δίσκο."), nil
 	})
 }
 
@@ -880,20 +893,20 @@ func (a *app) bkBackupNow(kind string) {
 		if cfg.Dest.RepoID == "" {
 			a.bkSetupDisk()
 		} else {
-			a.warn("Διάλεξε τι θα μπαίνει στο αντίγραφο (π.χ. Έγγραφα, Φωτογραφίες).")
+			a.warn(T("Διάλεξε τι θα μπαίνει στο αντίγραφο (π.χ. Έγγραφα, Φωτογραφίες)."))
 		}
 		return
 	}
 	srcs := bkSources(cfg)
 	if len(srcs) == 0 {
-		a.warn("Δεν βρέθηκε κανένας από τους φακέλους που διάλεξες.")
+		a.warn(T("Δεν βρέθηκε κανένας από τους φακέλους που διάλεξες."))
 		return
 	}
 	host, _ := os.Hostname()
 	var rep core.BackupReport
 	var diskName, summary string
 	var ejectRoot string
-	a.bkWithRepo("Αντίγραφο ασφαλείας…", func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
+	a.bkWithRepo(T("Αντίγραφο ασφαλείας…"), func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		bkSetRunning(true, cancel)
@@ -961,10 +974,10 @@ func (a *app) bkBackupNow(kind string) {
 		}
 		msg := backupSummary(rep, diskName)
 		if prune.Forgotten > 0 {
-			msg += fmt.Sprintf("\n• Παλιά αντίγραφα που έφυγαν (κανόνας %d/%d/%d): %d · ελευθερώθηκαν %s", cfg.Keep.Daily, cfg.Keep.Weekly, cfg.Keep.Monthly, prune.Forgotten, sizeGR(prune.Freed))
+			msg += "\n" + Tf("• Παλιά αντίγραφα που έφυγαν (κανόνας %d/%d/%d): %d · ελευθερώθηκαν %s", cfg.Keep.Daily, cfg.Keep.Weekly, cfg.Keep.Monthly, prune.Forgotten, sizeGR(prune.Freed))
 		}
 		if perr != nil {
-			msg += "\n• Ο καθαρισμός παλιών δεν έγινε: " + core.SafeErrText(perr)
+			msg += "\n" + Tf("• Ο καθαρισμός παλιών δεν έγινε: %s", core.SafeErrText(perr))
 		}
 		summary = msg
 		if rep.Cancelled {
@@ -978,7 +991,7 @@ func (a *app) bkBackupNow(kind string) {
 		if rep.Cancelled {
 			return
 		}
-		if walk.MsgBox(a.mw, appName, summary+"\n\nΝα αποσυνδεθεί τώρα ο δίσκος με ασφάλεια; (Συνιστάται: ένα ransomware δεν φτάνει δίσκο που δεν είναι συνδεδεμένος.)",
+		if walk.MsgBox(a.mw, appName, summary+"\n\n"+T("Να αποσυνδεθεί τώρα ο δίσκος με ασφάλεια; (Συνιστάται: ένα ransomware δεν φτάνει δίσκο που δεν είναι συνδεδεμένος.)"),
 			walk.MsgBoxYesNo|walk.MsgBoxIconInformation) == walk.DlgCmdYes {
 			a.bkEjectRoot(ejectRoot)
 		}
@@ -989,7 +1002,7 @@ func (a *app) bkEject() {
 	cfg, _ := loadBackupConfig()
 	d, ok := bkDisk(cfg)
 	if !ok {
-		a.warn("Ο δίσκος του αντιγράφου δεν είναι συνδεδεμένος.")
+		a.warn(T("Ο δίσκος του αντιγράφου δεν είναι συνδεδεμένος."))
 		return
 	}
 	a.bkEjectRoot(d.Root)
@@ -1000,7 +1013,7 @@ func (a *app) bkEjectRoot(root string) {
 	running := bk.running
 	bk.mu.Unlock()
 	if running || root == "" {
-		a.warn("Περίμενε να τελειώσει το αντίγραφο.")
+		a.warn(T("Περίμενε να τελειώσει το αντίγραφο."))
 		return
 	}
 	if err := core.EjectBackupDrive(root); err != nil {
@@ -1022,7 +1035,7 @@ func (a *app) bkRefreshSnaps() {
 	if !ok || cfg.Dest.RepoID == "" {
 		bk.model.rows = nil
 		bk.model.PublishRowsReset()
-		bk.snapLbl.SetText("Η λίστα φαίνεται όταν ο δίσκος είναι συνδεδεμένος.")
+		bk.snapLbl.SetText(T("Η λίστα φαίνεται όταν ο δίσκος είναι συνδεδεμένος."))
 		return
 	}
 	dir := core.BackupRepoDir(d.Root, cfg.Dest.RepoID)
@@ -1030,7 +1043,7 @@ func (a *app) bkRefreshSnaps() {
 		r := bkOpenRemembered(dir, cfg.Dest.RepoID)
 		if r == nil {
 			a.mw.Synchronize(func() {
-				bk.snapLbl.SetText("Τα αντίγραφα είναι κρυπτογραφημένα: η λίστα φαίνεται στην «Επαναφορά…», με τον κωδικό.")
+				bk.snapLbl.SetText(T("Τα αντίγραφα είναι κρυπτογραφημένα: η λίστα φαίνεται στην «Επαναφορά…», με τον κωδικό."))
 			})
 			return
 		}
@@ -1042,13 +1055,13 @@ func (a *app) bkRefreshSnaps() {
 			bk.model.PublishRowsReset()
 			switch {
 			case err != nil:
-				bk.snapLbl.SetText("Η λίστα δεν διαβάστηκε: " + core.SafeErrText(err))
+				bk.snapLbl.SetText(Tf("Η λίστα δεν διαβάστηκε: %s", core.SafeErrText(err)))
 			case len(bad) > 0:
-				bk.snapLbl.SetText(fmt.Sprintf("%d αντίγραφα δεν διαβάζονται (αλλοιωμένα): τρέξε «Έλεγχος αντιγράφου».", len(bad)))
+				bk.snapLbl.SetText(Tn(len(bad), "%d αντίγραφο δεν διαβάζεται (αλλοιωμένο): τρέξε «Έλεγχος αντιγράφου».", "%d αντίγραφα δεν διαβάζονται (αλλοιωμένα): τρέξε «Έλεγχος αντιγράφου»."))
 			case core.BackupRolledBack(snaps, st.LastSeq, st.LastSnap):
-				bk.snapLbl.SetText("ΠΡΟΣΟΧΗ: ο δίσκος έχει παλιότερα αντίγραφα από όσα έγραψε αυτός ο υπολογιστής (αντικαταστάθηκε με παλιό αντίγραφο ή σβήστηκαν αντίγραφα).")
+				bk.snapLbl.SetText(T("ΠΡΟΣΟΧΗ: ο δίσκος έχει παλιότερα αντίγραφα από όσα έγραψε αυτός ο υπολογιστής (αντικαταστάθηκε με παλιό αντίγραφο ή σβήστηκαν αντίγραφα)."))
 			default:
-				bk.snapLbl.SetText(fmt.Sprintf("%d αντίγραφα · διπλό κλικ για επαναφορά", len(snaps)))
+				bk.snapLbl.SetText(Tn(len(snaps), "%d αντίγραφο · διπλό κλικ για επαναφορά", "%d αντίγραφα · διπλό κλικ για επαναφορά"))
 			}
 		})
 	})
@@ -1059,7 +1072,7 @@ func (a *app) bkRefreshSnaps() {
 func (a *app) bkCheck(full bool) {
 	var rep core.BackupCheckReport
 	rolled := false
-	a.bkWithRepo("Έλεγχος αντιγράφου…", func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
+	a.bkWithRepo(T("Έλεγχος αντιγράφου…"), func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
 		var err error
 		rep, err = r.Check(ctx, full, prog)
 		if err != nil {
@@ -1099,13 +1112,13 @@ func (a *app) bkOfferRemoveDamaged(bad []core.BackupProblem) {
 	for _, b := range bad {
 		names = append(names, b.Name)
 	}
-	q := countGR(len(names), "αντίγραφο δεν διαβάζεται", "αντίγραφα δεν διαβάζονται") +
-		" (αλλοιωμένα): δεν επανέρχεται τίποτα από αυτά, και όσο είναι στον δίσκο ο καθαρισμός παλιών δεν τρέχει.\n\n" +
-		"Να αφαιρεθούν; Τα άλλα αντίγραφα δεν πειράζονται, και αφαιρείται μόνο ό,τι ξαναελεγχθεί και βρεθεί πάλι χαλασμένο."
+	q := Tn(len(names), "%d αντίγραφο δεν διαβάζεται (αλλοιωμένο): δεν επανέρχεται τίποτα από αυτό, και όσο είναι στον δίσκο ο καθαρισμός παλιών δεν τρέχει.",
+		"%d αντίγραφα δεν διαβάζονται (αλλοιωμένα): δεν επανέρχεται τίποτα από αυτά, και όσο είναι στον δίσκο ο καθαρισμός παλιών δεν τρέχει.") +
+		"\n\n" + T("Να αφαιρεθούν; Τα άλλα αντίγραφα δεν πειράζονται, και αφαιρείται μόνο ό,τι ξαναελεγχθεί και βρεθεί πάλι χαλασμένο.")
 	if walk.MsgBox(a.mw, appName, q, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
-	a.bkWithRepo("Αφαίρεση χαλασμένων αντιγράφων…", func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
+	a.bkWithRepo(T("Αφαίρεση χαλασμένων αντιγράφων…"), func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
 		n, err := r.RemoveDamagedSnapshots(names)
 		if err != nil {
 			return "", err
@@ -1115,7 +1128,7 @@ func (a *app) bkOfferRemoveDamaged(bad []core.BackupProblem) {
 				s.CheckBad = max(0, s.CheckBad-n)
 			}
 		})
-		return fmt.Sprintf("Αφαιρέθηκαν %d χαλασμένα αντίγραφα. Ο καθαρισμός παλιών τρέχει ξανά μετά το επόμενο αντίγραφο (ή πάτα «Καθαρισμός παλιών»).", n), nil
+		return Tn(n, "Αφαιρέθηκε %d χαλασμένο αντίγραφο. Ο καθαρισμός παλιών τρέχει ξανά μετά το επόμενο αντίγραφο (ή πάτα «Καθαρισμός παλιών»).", "Αφαιρέθηκαν %d χαλασμένα αντίγραφα. Ο καθαρισμός παλιών τρέχει ξανά μετά το επόμενο αντίγραφο (ή πάτα «Καθαρισμός παλιών»)."), nil
 	}, func() {
 		a.bkRefresh()
 		a.bkRefreshSnaps()
@@ -1125,12 +1138,16 @@ func (a *app) bkOfferRemoveDamaged(bad []core.BackupProblem) {
 
 func (a *app) bkPruneNow() {
 	cfg, _ := loadBackupConfig()
-	a.bkWithRepo("Καθαρισμός παλιών αντιγράφων…", func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
+	a.bkWithRepo(T("Καθαρισμός παλιών αντιγράφων…"), func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
 		p, err := r.Prune(ctx, cfg.Keep, time.Local)
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Έμειναν %d αντίγραφα (κανόνας %d ημερήσια, %d εβδομαδιαία, %d μηνιαία). Έφυγαν %d· ελευθερώθηκαν %s.",
+		if pluralIsOne(curLang(), p.Kept) {
+			return Tf("Έμεινε %d αντίγραφο (κανόνας %d ημερήσια, %d εβδομαδιαία, %d μηνιαία). Έφυγαν %d· ελευθερώθηκαν %s.",
+				p.Kept, cfg.Keep.Daily, cfg.Keep.Weekly, cfg.Keep.Monthly, p.Forgotten, sizeGR(p.Freed)), nil
+		}
+		return Tf("Έμειναν %d αντίγραφα (κανόνας %d ημερήσια, %d εβδομαδιαία, %d μηνιαία). Έφυγαν %d· ελευθερώθηκαν %s.",
 			p.Kept, cfg.Keep.Daily, cfg.Keep.Weekly, cfg.Keep.Monthly, p.Forgotten, sizeGR(p.Freed)), nil
 	}, a.bkRefreshSnaps)
 }
@@ -1187,13 +1204,13 @@ func (m *bkEntryModel) Value(row, col int) interface{} {
 func (a *app) bkRestoreWizard(test bool) {
 	var snaps []core.BackupSnapInfo
 	var repo *core.BackupRepo
-	a.bkWithRepo("Διαβάζω τα αντίγραφα…", func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
+	a.bkWithRepo(T("Διαβάζω τα αντίγραφα…"), func(ctx context.Context, r *core.BackupRepo, d core.BackupDrive, prog core.Progress) (string, error) {
 		s, _, err := r.Snapshots()
 		if err != nil {
 			return "", err
 		}
 		if len(s) == 0 {
-			return "", errors.New("Δεν υπάρχει ακόμα αντίγραφο στον δίσκο. Πάτα πρώτα «Αντίγραφο τώρα».")
+			return "", errors.New(T("Δεν υπάρχει ακόμα αντίγραφο στον δίσκο. Πάτα πρώτα «Αντίγραφο τώρα»."))
 		}
 		mk, err := r.MasterKey()
 		if err != nil {
@@ -1204,7 +1221,7 @@ func (a *app) bkRestoreWizard(test bool) {
 			return "", err
 		}
 		snaps = s
-		return quietPrefix + fmt.Sprintf("%d αντίγραφα στον δίσκο.", len(s)), nil
+		return quietPrefix + Tn(len(s), "%d αντίγραφο στον δίσκο.", "%d αντίγραφα στον δίσκο."), nil
 	}, func() {
 		if repo != nil {
 			defer repo.Lock()
@@ -1230,7 +1247,11 @@ func (a *app) bkRestoreDialog(repo *core.BackupRepo, snaps []core.BackupSnapInfo
 		selID = bk.model.rows[i.CurrentIndex()].ID
 	}
 	for i, s := range snaps {
-		names = append(names, strings.Join(backupSnapRow(s)[:1], "")+" · "+groupGR(s.Stats.Files)+" αρχεία · "+sizeGR(s.Stats.Bytes))
+		files := Tf("%s αρχεία", groupGR(s.Stats.Files))
+		if pluralIsOne(curLang(), s.Stats.Files) {
+			files = Tf("%s αρχείο", groupGR(s.Stats.Files))
+		}
+		names = append(names, Tf("%s · %s · %s", strings.Join(backupSnapRow(s)[:1], ""), files, sizeGR(s.Stats.Bytes)))
 		if s.ID == selID {
 			sel = i
 		}
@@ -1243,12 +1264,12 @@ func (a *app) bkRestoreDialog(repo *core.BackupRepo, snaps []core.BackupSnapInfo
 		switch {
 		case strings.TrimSpace(search.Text()) != "":
 			model.rows = cur.Search(search.Text(), 500)
-			crumb.SetText(fmt.Sprintf("Αναζήτηση: %d αποτελέσματα", len(model.rows)))
+			crumb.SetText(Tn(len(model.rows), "Αναζήτηση: %d αποτέλεσμα", "Αναζήτηση: %d αποτελέσματα"))
 		case root < 0:
 			for _, r := range cur.Roots {
 				model.root = append(model.root, r.Label)
 			}
-			crumb.SetText("Όλα τα αρχεία του αντιγράφου")
+			crumb.SetText(T("Όλα τα αρχεία του αντιγράφου"))
 		default:
 			model.rows = cur.Children(root, dir)
 			crumb.SetText(cur.Roots[root].Label + " › " + strings.ReplaceAll(dir, "/", " › "))
@@ -1262,12 +1283,16 @@ func (a *app) bkRestoreDialog(repo *core.BackupRepo, snaps []core.BackupSnapInfo
 		}
 		s, err := repo.LoadSnapshot(snaps[i].ID)
 		if err != nil {
-			info.SetText("Αυτό το αντίγραφο δεν διαβάζεται (αλλοιωμένο): διάλεξε άλλη ημερομηνία.")
+			info.SetText(T("Αυτό το αντίγραφο δεν διαβάζεται (αλλοιωμένο): διάλεξε άλλη ημερομηνία."))
 			cur = nil
 			return
 		}
 		cur, root, dir = s, -1, ""
-		info.SetText(fmt.Sprintf("Από %s (%s) · %s αρχεία · %s", s.Host, s.Time.Local().Format("02/01/2006 15:04"), groupGR(s.Stats.Files), sizeGR(s.Stats.Bytes)))
+		if pluralIsOne(curLang(), s.Stats.Files) {
+			info.SetText(Tf("Από %s (%s) · %s αρχείο · %s", s.Host, s.Time.Local().Format("02/01/2006 15:04"), groupGR(s.Stats.Files), sizeGR(s.Stats.Bytes)))
+		} else {
+			info.SetText(Tf("Από %s (%s) · %s αρχεία · %s", s.Host, s.Time.Local().Format("02/01/2006 15:04"), groupGR(s.Stats.Files), sizeGR(s.Stats.Bytes)))
+		}
 		show()
 	}
 	selected := func() []core.BackupSel {
@@ -1330,12 +1355,12 @@ func (a *app) bkRestoreDialog(repo *core.BackupRepo, snaps []core.BackupSnapInfo
 		if all {
 			s = nil
 		} else if len(s) == 0 {
-			walk.MsgBox(dlg, appName, "Διάλεξε αρχεία ή φακέλους (ή πάτα «Επαναφορά όλων…»).", walk.MsgBoxIconInformation)
+			walk.MsgBox(dlg, appName, T("Διάλεξε αρχεία ή φακέλους (ή πάτα «Επαναφορά όλων…»)."), walk.MsgBoxIconInformation)
 			return
 		}
 		to := ""
 		if destCB.CurrentIndex() == 1 {
-			fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Σε ποιον φάκελο να επανέλθουν;"}
+			fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Σε ποιον φάκελο να επανέλθουν;")}
 			if ok, _ := fd.ShowBrowseFolder(dlg); !ok {
 				return
 			}
@@ -1344,42 +1369,42 @@ func (a *app) bkRestoreDialog(repo *core.BackupRepo, snaps []core.BackupSnapInfo
 		choice.sel, choice.to, choice.conf, choice.ok = s, to, []int{core.RestoreSkip, core.RestoreReplace, core.RestoreKeepBoth}[max(0, confCB.CurrentIndex())], true
 		dlg.Accept()
 	}
-	title := "Επαναφορά από αντίγραφο ασφαλείας"
-	intro := "Διάλεξε ημερομηνία, βρες τα αρχεία (διπλό κλικ ανοίγει φάκελο ή δείχνει το αρχείο στη μνήμη) και πάτα «Επαναφορά»."
+	title := T("Επαναφορά από αντίγραφο ασφαλείας")
+	intro := T("Διάλεξε ημερομηνία, βρες τα αρχεία (διπλό κλικ ανοίγει φάκελο ή δείχνει το αρχείο στη μνήμη) και πάτα «Επαναφορά».")
 	if test {
-		intro = "Δοκιμή επαναφοράς: διάλεξε ένα αρχείο και πάτα «Προβολή». Ανοίγει μέσα στο Zzip από τη μνήμη, χωρίς να γραφτεί τίποτα στον δίσκο. Αν το δεις σωστό, το αντίγραφο δουλεύει."
+		intro = T("Δοκιμή επαναφοράς: διάλεξε ένα αρχείο και πάτα «Προβολή». Ανοίγει μέσα στο Zzip από τη μνήμη, χωρίς να γραφτεί τίποτα στον δίσκο. Αν το δεις σωστό, το αντίγραφο δουλεύει.")
 	}
 	if err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: title, Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 720, Height: 560},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
 			TextLabel{Text: intro, MinSize: Size{Width: 680}},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				Label{Text: "Αντίγραφο της"},
+				Label{Text: T("Αντίγραφο της")},
 				ComboBox{AssignTo: &snapCB, Model: names, CurrentIndex: sel, MinSize: Size{Width: 320}, OnCurrentIndexChanged: func() { safely(load) }},
-				LineEdit{AssignTo: &search, CueBanner: "Αναζήτηση ονόματος…", OnTextChanged: func() { safely(show) }},
+				LineEdit{AssignTo: &search, CueBanner: T("Αναζήτηση ονόματος…"), OnTextChanged: func() { safely(show) }},
 			}},
 			TextLabel{AssignTo: &info, TextColor: gdiColor(uiMuted)},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				PushButton{Text: "↑ Πάνω", OnClicked: func() { safely(up) }},
+				PushButton{Text: T("↑ Πάνω"), OnClicked: func() { safely(up) }},
 				Label{AssignTo: &crumb, EllipsisMode: EllipsisEnd},
 				HSpacer{},
 			}},
 			TableView{AssignTo: &tv, Model: model, MultiSelection: true, AlternatingRowBG: true, LastColumnStretched: true, MinSize: Size{Height: 260},
-				Columns:         []TableViewColumn{{Title: "Όνομα", Width: 280}, {Title: "Μέγεθος", Width: 90, Alignment: AlignFar}, {Title: "Τροποποίηση", Width: 130}, {Title: "Διαδρομή", Width: 200}},
+				Columns:         []TableViewColumn{{Title: T("Όνομα"), Width: 280}, {Title: T("Μέγεθος"), Width: 90, Alignment: AlignFar}, {Title: T("Τροποποίηση"), Width: 130}, {Title: T("Διαδρομή"), Width: 200}},
 				OnItemActivated: func() { safely(open) }},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				Label{Text: "Πού"},
-				ComboBox{AssignTo: &destCB, Model: []string{"Στην αρχική θέση", "Σε άλλο φάκελο…"}, CurrentIndex: 0},
-				Label{Text: "Αν υπάρχει ήδη"},
-				ComboBox{AssignTo: &confCB, Model: []string{"Παράλειψη", "Αντικατάσταση", "Κράτα και τα δύο (2)"}, CurrentIndex: 0},
+				Label{Text: T("Πού")},
+				ComboBox{AssignTo: &destCB, Model: []string{T("Στην αρχική θέση"), T("Σε άλλο φάκελο…")}, CurrentIndex: 0},
+				Label{Text: T("Αν υπάρχει ήδη")},
+				ComboBox{AssignTo: &confCB, Model: []string{T("Παράλειψη"), T("Αντικατάσταση"), T("Κράτα και τα δύο (2)")}, CurrentIndex: 0},
 				HSpacer{},
 			}},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				PushButton{Text: "Προβολή", OnClicked: func() { safely(open) }},
+				PushButton{Text: T("Προβολή"), OnClicked: func() { safely(open) }},
 				HSpacer{},
-				primary(PushButton{Text: "Επαναφορά επιλεγμένων…", OnClicked: func() { safely(func() { restore(false) }) }}),
-				PushButton{Text: "Επαναφορά όλων…", OnClicked: func() { safely(func() { restore(true) }) }},
-				PushButton{Text: "Κλείσιμο", OnClicked: func() { dlg.Cancel() }},
+				primary(PushButton{Text: T("Επαναφορά επιλεγμένων…"), OnClicked: func() { safely(func() { restore(false) }) }}),
+				PushButton{Text: T("Επαναφορά όλων…"), OnClicked: func() { safely(func() { restore(true) }) }},
+				PushButton{Text: T("Κλείσιμο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		}}).Create(a.mw); err != nil {
 		return
@@ -1389,16 +1414,16 @@ func (a *app) bkRestoreDialog(repo *core.BackupRepo, snaps []core.BackupSnapInfo
 	if !choice.ok || cur == nil {
 		return
 	}
-	where := "στην αρχική τους θέση"
+	where := T("στην αρχική τους θέση")
 	if choice.to != "" {
-		where = "στον φάκελο " + displayPath(choice.to)
+		where = Tf("στον φάκελο %s", displayPath(choice.to))
 	}
-	what := "ΟΛΑ τα αρχεία του αντιγράφου"
+	what := T("ΟΛΑ τα αρχεία του αντιγράφου")
 	if len(choice.sel) > 0 {
-		what = countGR(len(choice.sel), "επιλογή", "επιλογές")
+		what = Tn(len(choice.sel), "%d επιλογή", "%d επιλογές")
 	}
-	conf := []string{"όσα υπάρχουν ήδη παραλείπονται", "όσα υπάρχουν ήδη ΑΝΤΙΚΑΘΙΣΤΑΝΤΑΙ", "όσα υπάρχουν ήδη μένουν και τα νέα παίρνουν «(2)»"}[choice.conf]
-	if walk.MsgBox(a.mw, appName, fmt.Sprintf("Να επανέλθουν %s της %s %s;\n\n%s. Κάθε αρχείο ελέγχεται ότι είναι ίδιο με το αντίγραφο πριν πάρει τη θέση του.",
+	conf := []string{T("όσα υπάρχουν ήδη παραλείπονται"), T("όσα υπάρχουν ήδη ΑΝΤΙΚΑΘΙΣΤΑΝΤΑΙ"), T("όσα υπάρχουν ήδη μένουν και τα νέα παίρνουν «(2)»")}[choice.conf]
+	if walk.MsgBox(a.mw, appName, Tf("Να επανέλθουν %s της %s %s;\n\n%s. Κάθε αρχείο ελέγχεται ότι είναι ίδιο με το αντίγραφο πριν πάρει τη θέση του.",
 		what, cur.Time.Local().Format("02/01/2006 15:04"), where, capFirst(conf)), walk.MsgBoxOKCancel|walk.MsgBoxIconQuestion) != walk.DlgCmdOK {
 		return
 	}
@@ -1408,7 +1433,7 @@ func (a *app) bkRestoreDialog(repo *core.BackupRepo, snaps []core.BackupSnapInfo
 		return
 	}
 	snap := cur
-	a.run("Επαναφορά…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Επαναφορά…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		r, err := core.OpenBackupRepoKey(repo.Dir, mk)
 		clear(mk)
 		if err != nil {
@@ -1476,11 +1501,11 @@ func (a *app) bkView(owner walk.Form, repo *core.BackupRepo, s *core.BackupSnaps
 	}
 	kind := memKind(name)
 	if kind == "" {
-		walk.MsgBox(owner, appName, "Αυτός ο τύπος αρχείου δεν ανοίγει μέσα στο Zzip (κείμενο, PDF και εικόνες ανοίγουν). Για να το δεις, επανάφερέ το σε έναν φάκελο.", walk.MsgBoxIconInformation)
+		walk.MsgBox(owner, appName, T("Αυτός ο τύπος αρχείου δεν ανοίγει μέσα στο Zzip (κείμενο, PDF και εικόνες ανοίγουν). Για να το δεις, επανάφερέ το σε έναν φάκελο."), walk.MsgBoxIconInformation)
 		return
 	}
 	if kind == "pdf" && !webView2Available() {
-		a.warn("Για να ανοίγουν τα PDF μέσα στο Zzip χρειάζεται το Microsoft Edge WebView2, που δεν βρέθηκε. Επανάφερέ το σε φάκελο για να το δεις.")
+		a.warn(T("Για να ανοίγουν τα PDF μέσα στο Zzip χρειάζεται το Microsoft Edge WebView2, που δεν βρέθηκε. Επανάφερέ το σε φάκελο για να το δεις."))
 		return
 	}
 	limit := int64(core.MaxMemText)
@@ -1588,9 +1613,9 @@ func (a *app) bkConnected(cfg backupConfig, st backupState, d core.BackupDrive, 
 			return
 		}
 	}
-	msg := "Συνδέθηκε ο δίσκος " + core.DriveName(d) + ". Τελευταίο αντίγραφο: " + backupAgeGR(st.LastOK, time.Now()) + ".\n\nΝα γίνει αντίγραφο τώρα; Γράφεται μόνο ό,τι άλλαξε."
+	msg := Tf("Συνδέθηκε ο δίσκος %s. Τελευταίο αντίγραφο: %s.\n\nΝα γίνει αντίγραφο τώρα; Γράφεται μόνο ό,τι άλλαξε.", core.DriveName(d), backupAgeGR(st.LastOK, time.Now()))
 	if how != core.DriveByGUID {
-		msg += "\n\n" + bkConnectNotSureNote
+		msg += "\n\n" + T(bkConnectNotSureNote)
 	}
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
 		a.bkBackupNow("connect")
@@ -1602,25 +1627,25 @@ func (a *app) bkConnected(cfg backupConfig, st backupState, d core.BackupDrive, 
 func (a *app) bkTestUnattended() {
 	cfg, saved := loadBackupConfig()
 	if !saved || !cfg.configured() {
-		a.warn("Διάλεξε πρώτα δίσκο και φακέλους.")
+		a.warn(T("Διάλεξε πρώτα δίσκο και φακέλους."))
 		return
 	}
 	if !cfg.Remember {
-		a.warn("Τα αυτόματα αντίγραφα θέλουν ο υπολογιστής να θυμάται το κλειδί (το κουτάκι στην κάρτα «Δίσκος»).")
+		a.warn(T("Τα αυτόματα αντίγραφα θέλουν ο υπολογιστής να θυμάται το κλειδί (το κουτάκι στην κάρτα «Δίσκος»)."))
 		return
 	}
 	exe := exePath()
 	stored, arg, err := core.MakeRunToken(time.Now())
 	if err != nil || exe == "" {
-		a.warn("Δεν ξεκίνησε το αντίγραφο.")
+		a.warn(T("Δεν ξεκίνησε το αντίγραφο."))
 		return
 	}
 	setSetting(bkTokenSetting, stored)
 	if exec.Command(exe, core.BackupArg, "--now", arg).Start() != nil {
-		a.warn("Δεν ξεκίνησε το αντίγραφο.")
+		a.warn(T("Δεν ξεκίνησε το αντίγραφο."))
 		return
 	}
-	a.setStatus("Το αυτόματο αντίγραφο τρέχει στο παρασκήνιο· στο τέλος βγαίνει ειδοποίηση.")
+	a.setStatus(T("Το αυτόματο αντίγραφο τρέχει στο παρασκήνιο· στο τέλος βγαίνει ειδοποίηση."))
 }
 
 // ---- `--backup-run` (Task Scheduler, or the page's test through the same path) ----
@@ -1656,19 +1681,19 @@ func runBackupHeadless(args []string) int {
 	d, how := core.MatchBackupDrive(cfg.Dest, core.BackupDrives(), bkHasRepo)
 	if how == core.DriveNotFound {
 		updateBackupState(func(s *backupState) { s.Due = true })
-		schedNotify("Ώρα για αντίγραφο ασφαλείας: σύνδεσε τον δίσκο "+st.DiskName+" και το Zzip θα το κάνει.", true, nil)
+		schedNotify(Tf("Ώρα για αντίγραφο ασφαλείας: σύνδεσε τον δίσκο %s και το Zzip θα το κάνει.", st.DiskName), true, nil)
 		return 0
 	}
 	if how != core.DriveByGUID { // never written silently to a disk that is not surely the chosen one
 		updateBackupState(func(s *backupState) { s.Due = true })
-		schedNotify("Ώρα για αντίγραφο ασφαλείας: ο δίσκος "+core.DriveName(d)+" δεν αναγνωρίστηκε με βεβαιότητα ως ο δικός σου. Άνοιξε το Zzip → «Αντίγραφα ασφαλείας» → «Αντίγραφο τώρα».", true, nil)
+		schedNotify(Tf("Ώρα για αντίγραφο ασφαλείας: ο δίσκος %s δεν αναγνωρίστηκε με βεβαιότητα ως ο δικός σου. Άνοιξε το Zzip → «Αντίγραφα ασφαλείας» → «Αντίγραφο τώρα».", core.DriveName(d)), true, nil)
 		return 0
 	}
 	dir := core.BackupRepoDir(d.Root, cfg.Dest.RepoID)
 	r := bkOpenRemembered(dir, cfg.Dest.RepoID)
 	if r == nil {
 		updateBackupState(func(s *backupState) { s.Due = true })
-		schedNotify("Ώρα για αντίγραφο ασφαλείας: άνοιξε το Zzip → «Αντίγραφα ασφαλείας» → «Αντίγραφο τώρα» (θέλει τον κωδικό).", true, nil)
+		schedNotify(T("Ώρα για αντίγραφο ασφαλείας: άνοιξε το Zzip → «Αντίγραφα ασφαλείας» → «Αντίγραφο τώρα» (θέλει τον κωδικό)."), true, nil)
 		return 0
 	}
 	defer r.Lock()
@@ -1677,7 +1702,7 @@ func runBackupHeadless(args []string) int {
 	if manual {
 		kind = "manual"
 	}
-	trayNotify("Zzip — αντίγραφο ασφαλείας", "Το αντίγραφο ασφαλείας σταμάτησε από σφάλμα του Zzip.", "", false, func() (string, bool) {
+	trayNotify(T("Zzip — αντίγραφο ασφαλείας"), T("Το αντίγραφο ασφαλείας σταμάτησε από σφάλμα του Zzip."), "", false, func() (string, bool) {
 		start := time.Now()
 		rep, err := r.Backup(context.Background(), core.BackupOptions{Sources: bkSources(cfg), Exclude: cfg.Exclude, ExcludePaths: bkExcludePaths(), Host: host,
 			KnownSeq: st.LastSeq, KnownSnap: st.LastSnap}, nil)
@@ -1699,14 +1724,17 @@ func runBackupHeadless(args []string) int {
 			}
 		})
 		if err != nil {
-			return "Το αντίγραφο ασφαλείας δεν έγινε: " + l.Err, true
+			return Tf("Το αντίγραφο ασφαλείας δεν έγινε: %s", l.Err), true
 		}
-		text := fmt.Sprintf("Αντίγραφο ασφαλείας: %s αρχεία, %s νέα. Αποσύνδεσε τον δίσκο όταν θέλεις (Ασφαλής κατάργηση).", groupGR(bst.Files), sizeGR(bst.NewBytes))
+		text := Tf("Αντίγραφο ασφαλείας: %s αρχεία, %s νέα. Αποσύνδεσε τον δίσκο όταν θέλεις (Ασφαλής κατάργηση).", groupGR(bst.Files), sizeGR(bst.NewBytes))
+		if pluralIsOne(curLang(), bst.Files) {
+			text = Tf("Αντίγραφο ασφαλείας: %s αρχείο, %s νέα. Αποσύνδεσε τον δίσκο όταν θέλεις (Ασφαλής κατάργηση).", groupGR(bst.Files), sizeGR(bst.NewBytes))
+		}
 		if rep.RolledBack {
-			return bkRolledBackWarn, true
+			return T(bkRolledBackWarn), true
 		}
 		if perr != nil && !errors.Is(perr, core.ErrBKReading) {
-			return text + " Ο καθαρισμός παλιών δεν έγινε: " + core.SafeErrText(perr), true
+			return text + " " + Tf("Ο καθαρισμός παλιών δεν έγινε: %s", core.SafeErrText(perr)), true
 		}
 		return text, bst.Locked+bst.Unreadable > 0
 	})
@@ -1731,13 +1759,13 @@ func init() {
 		}
 		dir := core.BackupRepoDir(d.Root, cfg.Dest.RepoID)
 		slot := filepath.Join(dir, core.BackupRecoveryName)
-		s := &recoveryStore{Name: "Αντίγραφα ασφαλείας (" + core.DriveName(d) + ")", Slot: slot, Bind: core.StoreBind(core.PurposeBackup, id)}
+		s := &recoveryStore{Name: Tf("Αντίγραφα ασφαλείας (%s)", core.DriveName(d)), Slot: slot, Bind: core.StoreBind(core.PurposeBackup, id)}
 		if r := bkOpenRemembered(dir, cfg.Dest.RepoID); r != nil {
 			r.Lock()
 			s.Seal = func(pub core.RecoveryPublic) error {
 				r := bkOpenRemembered(dir, cfg.Dest.RepoID)
 				if r == nil {
-					return errors.New("το κλειδί δεν είναι διαθέσιμο")
+					return errors.New(T("το κλειδί δεν είναι διαθέσιμο"))
 				}
 				defer r.Lock()
 				return r.SealBackupRecovery(pub)
@@ -1753,7 +1781,7 @@ func init() {
 				bkRememberKey(r)
 			}
 			r.SealBackupRecovery(pub)
-			return "νέος κωδικός για τα αντίγραφα ασφαλείας ορίστηκε", nil
+			return T("νέος κωδικός για τα αντίγραφα ασφαλείας ορίστηκε"), nil
 		}
 		return s
 	})

@@ -4,4 +4,4 @@ package main
 
 import "fmt"
 
-func main() { fmt.Println("Το Zzip είναι πρόγραμμα για Windows.") }
+func main() { fmt.Println(T("Το Zzip είναι πρόγραμμα για Windows.")) }

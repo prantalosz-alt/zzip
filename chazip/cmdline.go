@@ -19,6 +19,11 @@ const controlPrefix = "::"
 func dropControlArgs(args []string) []string {
 	out := args[:0:0]
 	for _, a := range args {
+		// a line break inside ONE argument would become a line of its own in the inbox
+		// (sendToRunning joins with "\n", readInbox splits on it): no path has one
+		if strings.ContainsAny(a, "\r\n\x00") {
+			continue
+		}
 		if !strings.HasPrefix(strings.TrimSpace(a), controlPrefix) {
 			out = append(out, a)
 		}

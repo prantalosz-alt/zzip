@@ -72,18 +72,18 @@ func (a *app) shredQueued() {
 		}
 		seen[k] = true
 		if why := localPathRefusal(p); why != "" { // by its text, before any file-system call
-			refused = append(refused, p+": "+why)
+			refused = append(refused, Tf("%s: %s", p, why))
 			continue
 		}
 		st, err := os.Lstat(p)
 		switch {
 		case err != nil:
-			refused = append(refused, p+": δεν βρέθηκε")
+			refused = append(refused, Tf("%s: δεν βρέθηκε", p))
 		case isReparseDir(st):
-			refused = append(refused, p+": σύνδεσμος προς άλλον φάκελο (junction), δεν ακολουθείται")
+			refused = append(refused, Tf("%s: σύνδεσμος προς άλλον φάκελο (junction), δεν ακολουθείται", p))
 		default:
 			if why := guard.check(p); why != "" {
-				refused = append(refused, p+": "+why)
+				refused = append(refused, Tf("%s: %s", p, why))
 				continue
 			}
 			isDir[p] = st.IsDir()
@@ -94,7 +94,7 @@ func (a *app) shredQueued() {
 		for i, r := range refused {
 			refused[i] = displayPath(r)
 		}
-		a.warn("Τίποτα δεν θα σβηστεί:\n\n" + strings.Join(refused, "\n"))
+		a.warn(Tf("Τίποτα δεν θα σβηστεί:\n\n%s", strings.Join(refused, "\n")))
 		return
 	}
 	a.confirmAndShred(picked, isDir, guard, refused)

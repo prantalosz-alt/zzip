@@ -109,7 +109,7 @@ func (c *ScheduleConfig) Validate() error {
 	switch c.Periodic {
 	case PeriodicOff, PeriodicDaily, PeriodicWeekly:
 	default:
-		return errors.New("άγνωστο πρόγραμμα: " + c.Periodic)
+		return errors.New(msgf("άγνωστο πρόγραμμα: %s", c.Periodic))
 	}
 	if c.Weekday < time.Sunday || c.Weekday > time.Saturday {
 		return errors.New("μη έγκυρη ημέρα")
@@ -129,7 +129,7 @@ func (c *ScheduleConfig) Validate() error {
 		}
 	}
 	for id := range want {
-		return errors.New("άγνωστη κατηγορία ιχνών: " + id)
+		return errors.New(msgf("άγνωστη κατηγορία ιχνών: %s", id))
 	}
 	c.Traces = traces
 	seen := map[string]bool{}
@@ -137,7 +137,7 @@ func (c *ScheduleConfig) Validate() error {
 	for _, d := range c.FreeSpace {
 		d = strings.ToUpper(strings.TrimSuffix(strings.TrimSpace(d), `\`))
 		if !driveRe.MatchString(d) {
-			return errors.New("μη έγκυρος δίσκος: " + d)
+			return errors.New(msgf("μη έγκυρος δίσκος: %s", d))
 		}
 		if !seen[d] {
 			seen[d] = true
@@ -502,7 +502,7 @@ func TaskXML(c ScheduleConfig, o TaskOptions) (string, error) {
 	if !c.Enabled() {
 		return "", errors.New("δεν υπάρχει πρόγραμμα")
 	}
-	return taskXML(c, o, ScheduleTaskName, "Προγραμματισμένος καθαρισμός ιχνών του Zzip. Αλλάζει από το Zzip: Έλεγχος & διαγραφή → Προγραμματισμένος καθαρισμός.", ScheduleArg)
+	return taskXML(c, o, ScheduleTaskName, msg("Προγραμματισμένος καθαρισμός ιχνών του Zzip. Αλλάζει από το Zzip: Έλεγχος & διαγραφή → Προγραμματισμένος καθαρισμός."), ScheduleArg)
 }
 
 // BackupTaskName is the Task Scheduler task of «Αντίγραφα ασφαλείας».
@@ -522,7 +522,7 @@ func BackupTaskXML(c ScheduleConfig, o TaskOptions) (string, error) {
 	if t.Periodic == PeriodicOff {
 		return "", errors.New("δεν υπάρχει πρόγραμμα")
 	}
-	return taskXML(t, o, BackupTaskName, "Αντίγραφα ασφαλείας του Zzip στον εξωτερικό δίσκο. Αλλάζει από το Zzip: Αντίγραφα ασφαλείας.", BackupArg)
+	return taskXML(t, o, BackupTaskName, msg("Αντίγραφα ασφαλείας του Zzip στον εξωτερικό δίσκο. Αλλάζει από το Zzip: Αντίγραφα ασφαλείας."), BackupArg)
 }
 
 func taskXML(c ScheduleConfig, o TaskOptions, name, desc, arg string) (string, error) {

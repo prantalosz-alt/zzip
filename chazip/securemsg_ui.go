@@ -37,14 +37,17 @@ const (
 	msgMaxThreads   = 50
 	msgTicketTTL    = 15 * time.Minute
 	msgReplyTryNote = "Δοκιμάζω τους κωδικούς των μηνυμάτων αυτής της συνεδρίας…"
+	// the only Greek label of msgHotkeys; the «Συντόμευση» combo translates it where
+	// it fills the list, as it does the Ctrl+Alt ones (which need no translation)
+	msgHotkeyOffLabel = "Χωρίς συντόμευση"
 )
 
 // msgExpiryNote explains when «Λήξη» and «Μία ανάγνωση» apply.
 func msgExpiryNote(server bool, why string) string {
 	if !server {
-		return "Μικρό μήνυμα: ταξιδεύει ολόκληρο μέσα στο link, χωρίς διακομιστή. Δεν λήγει και δεν ακυρώνεται· «Λήξη» και «Μία ανάγνωση» ισχύουν μόνο όταν περνά από τον διακομιστή."
+		return T("Μικρό μήνυμα: ταξιδεύει ολόκληρο μέσα στο link, χωρίς διακομιστή. Δεν λήγει και δεν ακυρώνεται· «Λήξη» και «Μία ανάγνωση» ισχύουν μόνο όταν περνά από τον διακομιστή.")
 	}
-	return "Περνά από τον διακομιστή του Zzip (μόνο κρυπτογραφημένο) γιατί " + why + ". Ισχύουν «Λήξη» και «Μία ανάγνωση»."
+	return Tf("Περνά από τον διακομιστή του Zzip (μόνο κρυπτογραφημένο) γιατί %s. Ισχύουν «Λήξη» και «Μία ανάγνωση».", why)
 }
 
 // msgPlan estimates where a message goes (the exact choice is made when it is locked):
@@ -54,14 +57,14 @@ func msgPlan(modeA bool, nFiles int, sum int64, subjectLen, bodyLen int) (server
 	est := 160 + subjectLen + bodyLen*11/10 + int(sum)
 	if modeA {
 		linkFiles = nFiles > 0 && 4+est > core.MsgMaxTextInner
-		return linkFiles, linkFiles, "τα συνημμένα δεν χωρούν στο κείμενο του email"
+		return linkFiles, linkFiles, T("τα συνημμένα δεν χωρούν στο κείμενο του email")
 	}
 	linkFiles = sum > core.MsgMaxPacked
 	switch {
 	case nFiles > 0:
-		return true, linkFiles, "έχει συνημμένα"
+		return true, linkFiles, T("έχει συνημμένα")
 	case est > core.MsgInlineMax:
-		return true, false, "είναι μεγάλο για να χωρέσει στο link"
+		return true, false, T("είναι μεγάλο για να χωρέσει στο link")
 	}
 	return false, false, ""
 }
@@ -70,28 +73,25 @@ func msgPlan(modeA bool, nFiles int, sum int64, subjectLen, bodyLen int) (server
 func msgRouteNote(modeA, server, linkFiles bool, why string) string {
 	switch {
 	case modeA && linkFiles:
-		return "Το μήνυμα επικολλάται ως κλειδωμένο κείμενο· τα συνημμένα ανεβαίνουν με «Στείλε με link» και το link τους μπαίνει κλειδωμένο μέσα στο μήνυμα («Λήξη» για τα συνημμένα)."
+		return T("Το μήνυμα επικολλάται ως κλειδωμένο κείμενο· τα συνημμένα ανεβαίνουν με «Στείλε με link» και το link τους μπαίνει κλειδωμένο μέσα στο μήνυμα («Λήξη» για τα συνημμένα).")
 	case modeA:
-		return "Το μήνυμα επικολλάται ως κλειδωμένο κείμενο (κβαντικά ανθεκτικό για επαφές με νέα πρόσκληση). Ο παραλήπτης το ανοίγει στο Zzip."
+		return T("Το μήνυμα επικολλάται ως κλειδωμένο κείμενο (κβαντικά ανθεκτικό για επαφές με νέα πρόσκληση). Ο παραλήπτης το ανοίγει στο Zzip.")
 	case linkFiles:
-		return msgExpiryNote(true, "τα συνημμένα ξεπερνούν τα 25 MB") + " Τα συνημμένα πάνε με «Στείλε με link», κλειδωμένο μέσα στο μήνυμα."
+		return Tf("%s Τα συνημμένα πάνε με «Στείλε με link», κλειδωμένο μέσα στο μήνυμα.", msgExpiryNote(true, T("τα συνημμένα ξεπερνούν τα 25 MB")))
 	}
 	return msgExpiryNote(server, why)
 }
 
 // msgFilesInfo is the line under «Συνημμένα».
 func msgFilesInfo(n int, size int64) string {
-	files := fmt.Sprintf("%d αρχεία", n)
-	if n == 1 {
-		files = "1 αρχείο"
-	}
-	return fmt.Sprintf("%s · %s. Μέχρι %d MB μπαίνουν μέσα στο μήνυμα· μεγαλύτερα (έως %d MB) στέλνονται αυτόματα με «Στείλε με link», με το link κλειδωμένο μέσα στο μήνυμα.",
+	files := Tn(n, "%d αρχείο", "%d αρχεία")
+	return Tf("%s · %s. Μέχρι %d MB μπαίνουν μέσα στο μήνυμα· μεγαλύτερα (έως %d MB) στέλνονται αυτόματα με «Στείλε με link», με το link κλειδωμένο μέσα στο μήνυμα.",
 		files, sizeGR(size), core.MsgMaxPacked>>20, core.SendMaxPlain>>20)
 }
 
 // msgPassInfo is the line under a generated passphrase.
 func msgPassInfo() string {
-	return fmt.Sprintf("6 τυχαίες λέξεις · %.1f bit. Κεφαλαία και κενά δεν μετράνε όταν τον γράφει ο παραλήπτης. %s", core.MsgPassphraseBits(), msgWordsCredit)
+	return Tf("6 τυχαίες λέξεις · %.1f bit. Κεφαλαία και κενά δεν μετράνε όταν τον γράφει ο παραλήπτης. %s", core.MsgPassphraseBits(), T(msgWordsCredit))
 }
 
 // ---------- the e-mail text ----------
@@ -104,25 +104,26 @@ type msgEmail struct {
 func msgEmailForLink(link string, expires time.Time, oneRead bool) msgEmail {
 	var extra []string
 	if !expires.IsZero() {
-		extra = append(extra, "λήγει "+expires.Format("02/01/2006 15:04"))
+		extra = append(extra, Tf("λήγει %s", expires.Format("02/01/2006 15:04")))
 	}
 	if oneRead {
-		extra = append(extra, "ανοίγει μία φορά")
+		extra = append(extra, T("ανοίγει μία φορά"))
 	}
-	note := "θα χρειαστείς τον κωδικό που σου έδωσα"
+	note := T("θα χρειαστείς τον κωδικό που σου έδωσα")
 	if len(extra) > 0 {
 		note += "· " + strings.Join(extra, ", ")
 	}
-	plain := "🔒 Σου έστειλα κλειδωμένο μήνυμα με το Zzip. Άνοιξέ το εδώ:\r\n" + link + "\r\n(" + note + ")\r\n"
-	h := `<p>🔒 Σου έστειλα κλειδωμένο μήνυμα με το Zzip.</p>` +
-		`<p><a href="` + html.EscapeString(link) + `" style="display:inline-block;padding:10px 18px;background:#1f6feb;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600;font-family:Segoe UI,Arial,sans-serif">Άνοιγμα του κλειδωμένου μηνύματος</a></p>` +
+	plain := Tf("🔒 Σου έστειλα κλειδωμένο μήνυμα με το Zzip. Άνοιξέ το εδώ:\r\n%s\r\n(%s)\r\n", link, note)
+	h := `<p>` + T("🔒 Σου έστειλα κλειδωμένο μήνυμα με το Zzip.") + `</p>` +
+		`<p><a href="` + html.EscapeString(link) + `" style="display:inline-block;padding:10px 18px;background:#1f6feb;color:#ffffff;border-radius:8px;text-decoration:none;font-weight:600;font-family:Segoe UI,Arial,sans-serif">` + T("Άνοιγμα του κλειδωμένου μηνύματος") + `</a></p>` +
 		`<p style="color:#5d6470;font-size:13px">(` + html.EscapeString(note) + `)</p>`
 	return msgEmail{plain, h}
 }
 
 func msgEmailForBlock(block string) msgEmail {
-	plain := "🔒 Σου έστειλα κλειδωμένο μήνυμα με το Zzip. Άνοιξέ το στο Zzip («Κείμενο / email» → «Ξεκλείδωμα μηνύματος»):\r\n\r\n" + block
-	h := `<p>🔒 Σου έστειλα κλειδωμένο μήνυμα με το Zzip. Άνοιξέ το στο Zzip («Κείμενο / email» → «Ξεκλείδωμα μηνύματος»):</p>` +
+	intro := T("🔒 Σου έστειλα κλειδωμένο μήνυμα με το Zzip. Άνοιξέ το στο Zzip («Κείμενο / email» → «Ξεκλείδωμα μηνύματος»):")
+	plain := intro + "\r\n\r\n" + block
+	h := `<p>` + intro + `</p>` +
 		`<pre style="font-family:Consolas,monospace;font-size:12px">` + html.EscapeString(block) + `</pre>`
 	return msgEmail{plain, h}
 }
@@ -153,7 +154,7 @@ const (
 var msgHotkeys = []struct{ key, label string }{
 	{"ctrl+alt+m", "Ctrl + Alt + M"},
 	{"ctrl+alt+shift+m", "Ctrl + Alt + Shift + M"},
-	{"off", "Χωρίς συντόμευση"},
+	{"off", msgHotkeyOffLabel},
 }
 
 // parseMsgHotkey turns a setting into RegisterHotKey's modifiers and key; "" is the
@@ -190,13 +191,13 @@ func msgHotkeyIndex(s string) int {
 func msgHotkeyConflict(mods, vk uint32) string {
 	switch {
 	case mods == modCtrl|modAlt && vk == 'Z':
-		return "το κουμπί πανικού του Zzip"
+		return T("το κουμπί πανικού του Zzip")
 	case mods == modCtrl|modAlt && vk == 0x2E: // Delete
-		return "τα Windows (Ctrl+Alt+Del)"
+		return T("τα Windows (Ctrl+Alt+Del)")
 	case mods == modCtrl|modShift && vk == 0x1B: // Esc
-		return "τη Διαχείριση εργασιών"
+		return T("τη Διαχείριση εργασιών")
 	case mods&modCtrl != 0 && mods&modAlt == 0 && mods&modShift == 0:
-		return "τα προγράμματα (Ctrl + γράμμα)"
+		return T("τα προγράμματα (Ctrl + γράμμα)")
 	}
 	return ""
 }
@@ -359,9 +360,9 @@ func rememberOpened(c core.MsgContent, h core.MsgHeader, typed string) {
 // generated phrase), it adds the Greek-keyboard hint.
 func msgOpenErrText(err error, typed string, h *core.MsgHeader) string {
 	if errors.Is(err, core.ErrMsgOpen) && h != nil && !h.OwnPw() && core.MsgLooksGreek(typed) {
-		return err.Error() + " " + core.MsgGreekKeysHint
+		return errText(err) + " " + T(core.MsgGreekKeysHint)
 	}
-	return err.Error()
+	return errText(err)
 }
 
 // ---------- the browser button's tickets ----------

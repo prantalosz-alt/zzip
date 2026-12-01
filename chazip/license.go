@@ -17,7 +17,7 @@ import (
 
 // versionTag is kept in the exe as plain text; the release tool checks it (it must equal
 // core.VersionMarker(version)). Change ONLY this line for a new version.
-const versionTag = "ZZIP-VERSION:2.6.2;"
+const versionTag = "ZZIP-VERSION:2.8.0;"
 
 // appVersion is a var only so test builds can set it with -ldflags -X.
 var appVersion = strings.TrimSuffix(strings.TrimPrefix(versionTag, "ZZIP-VERSION:"), ";")
@@ -45,7 +45,11 @@ type License struct {
 	ID      string `json:"id"`
 }
 
-var errBadLicense = errors.New("Το κλειδί άδειας δεν είναι έγκυρο (έλεγξε ότι το αντέγραψες ολόκληρο)")
+// errBadLicenseMsg is a catalogue key: the error is built at init, before the language
+// is known, so it is translated where it is shown (errText).
+const errBadLicenseMsg = "Το κλειδί άδειας δεν είναι έγκυρο (έλεγξε ότι το αντέγραψες ολόκληρο)"
+
+var errBadLicense = errors.New(errBadLicenseMsg)
 
 // parseLicense checks the signature and returns the licence (expired ones included).
 func parseLicense(key string) (License, error) {
@@ -78,11 +82,31 @@ type licStatus struct {
 	Expired  bool // trial over and no valid licence: creating new locks needs Pro
 }
 
+// effectiveNow is the later of the clock and the latest time this app has already seen
+// (lastSeen, kept in the settings). Turning the clock back therefore never moves the
+// app back in time: an expired licence or trial stays expired.
+func effectiveNow(now, lastSeen time.Time) time.Time {
+	if lastSeen.After(now) {
+		return lastSeen
+	}
+	return now
+}
+
+// licenseValidAt: l is in force at max(now, lastSeen). Pure (no Windows), tested on Linux.
+func licenseValidAt(l License, now, lastSeen time.Time) bool {
+	return l.Expires != 0 && effectiveNow(now, lastSeen).Unix() <= l.Expires
+}
+
+// licenseStatusAt is licenseStatus at effectiveNow(now, lastSeen).
+func licenseStatusAt(now, lastSeen, trialStart time.Time, key string) licStatus {
+	return licenseStatus(effectiveNow(now, lastSeen), trialStart, key)
+}
+
 func licenseStatus(now time.Time, trialStart time.Time, key string) licStatus {
 	st := licStatus{TrialEnd: trialStart.AddDate(0, 0, trialDays)}
 	if l, err := parseLicense(key); err == nil {
 		st.License = l
-		if now.Unix() <= l.Expires {
+		if licenseValidAt(l, now, time.Time{}) {
 			st.Licensed = true
 			return st
 		}
@@ -94,27 +118,13 @@ func licenseStatus(now time.Time, trialStart time.Time, key string) licStatus {
 func (s licStatus) text(now time.Time) string {
 	switch {
 	case s.Licensed:
-		return "Zzip Pro · ενεργό έως " + time.Unix(s.License.Expires, 0).Format("02/01/2006") + " · " + s.License.Email
+		return Tf("Zzip Pro · ενεργό έως %s · %s", time.Unix(s.License.Expires, 0).Format("02/01/2006"), s.License.Email)
 	case s.Expired && s.License.Email != "":
-		return "Η συνδρομή έληξε στις " + time.Unix(s.License.Expires, 0).Format("02/01/2006") + ". Ανανέωσε για να κλειδώνεις νέα αρχεία."
+		return Tf("Η συνδρομή έληξε στις %s. Ανανέωσε για να κλειδώνεις νέα αρχεία.", time.Unix(s.License.Expires, 0).Format("02/01/2006"))
 	case s.Expired:
-		return "Η δωρεάν δοκιμή έληξε. Το ξεκλείδωμα των αρχείων σου δουλεύει πάντα· για νέο κλείδωμα χρειάζεται Zzip Pro."
+		return T("Η δωρεάν δοκιμή έληξε. Το ξεκλείδωμα των αρχείων σου δουλεύει πάντα· για νέο κλείδωμα χρειάζεται Zzip Pro.")
 	default:
-		days := int(s.TrialEnd.Sub(now).Hours()/24) + 1
-		return "Δωρεάν δοκιμή · απομένουν " + itoa(days) + " ημέρες"
-	}
-}
-
-func itoa(n int) string {
-	if n < 0 {
-		n = 0
-	}
-	b := []byte{}
-	for {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-		if n == 0 {
-			return string(b)
-		}
+		days := max(0, int(s.TrialEnd.Sub(now).Hours()/24)+1)
+		return Tn(days, "Δωρεάν δοκιμή · απομένει %d ημέρα", "Δωρεάν δοκιμή · απομένουν %d ημέρες")
 	}
 }

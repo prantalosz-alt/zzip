@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const pw2 = "Δεύτερος-κωδικός-συνεδρίας-42"
+const pw2 = "Δεύτερος-κωδικός-συνεδρίας-42!Xr8@Tn4&"
 
 // The tests write archives with cheap settings (fast): let the session use them, while
 // anything cheaper than that still counts as hostile.

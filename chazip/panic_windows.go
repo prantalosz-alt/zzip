@@ -32,7 +32,7 @@ var (
 func (a *app) startPanicKey() {
 	safeGoRecover("panic-key", func() {
 		a.mw.Synchronize(func() {
-			a.setStatus("Το κουμπί πανικού (" + panicHotkeyText + ") σταμάτησε να λειτουργεί· ξεκίνα ξανά το Zzip.")
+			a.setStatus(Tf("Το κουμπί πανικού (%s) σταμάτησε να λειτουργεί· ξεκίνα ξανά το Zzip.", panicHotkeyText))
 		})
 	}, func() {
 		runtime.LockOSThread()
@@ -40,7 +40,7 @@ func (a *app) startPanicKey() {
 		r, _, _ := procRegisterHotKey.Call(0, 1, modCtrl|modAlt|modNoRepeat, 'Z')
 		if r == 0 {
 			a.mw.Synchronize(func() {
-				a.setStatus("Το κουμπί πανικού (" + panicHotkeyText + ") χρησιμοποιείται ήδη από άλλο πρόγραμμα.")
+				a.setStatus(Tf("Το κουμπί πανικού (%s) χρησιμοποιείται ήδη από άλλο πρόγραμμα.", panicHotkeyText))
 			})
 			return
 		}
@@ -102,7 +102,7 @@ func (a *app) lockSecrets(why string, suspend bool) {
 	}
 	a.clearPasswordFields()
 	clearOurClipboard(a.mw)
-	a.setStatus("Οι κωδικοί κλείδωσαν: " + why + ".")
+	a.setStatus(Tf("Οι κωδικοί κλείδωσαν: %s.", why))
 }
 
 func shutdownWndProc(hwnd win.HWND, msg uint32, wp, lp uintptr) uintptr {
@@ -126,10 +126,10 @@ func shutdownWndProc(hwnd win.HWND, msg uint32, wp, lp uintptr) uintptr {
 		case msg == wmWtsSessionChange && wp == wtsSessionUnlock:
 			a.screenLocked = false // the «κι άλλη ώρα;» question may come up again
 		case msg == wmPowerBroadcast && wp == pbtApmSuspend:
-			a.lockSecrets("ο υπολογιστής μπήκε σε αναστολή", true)
+			a.lockSecrets(T("ο υπολογιστής μπήκε σε αναστολή"), true)
 		case msg == wmWtsSessionChange && wp == wtsSessionLock:
 			a.screenLocked = true
-			a.lockSecrets("κλείδωσε η οθόνη των Windows", false)
+			a.lockSecrets(T("κλείδωσε η οθόνη των Windows"), false)
 		case msg == wmQueryEndSession:
 			a.pwLock() // saves unsaved edits and forgets the key before Windows ends
 			a.cvLock("")
@@ -144,7 +144,7 @@ func shutdownWndProc(hwnd win.HWND, msg uint32, wp, lp uintptr) uintptr {
 		a := shutdownApp
 		if !a.shuttingDown {
 			a.shuttingDown = true
-			reason, _ := windows.UTF16PtrFromString("Το Zzip κλειδώνει ξανά τα ανοιχτά αρχεία…")
+			reason, _ := windows.UTF16PtrFromString(T("Το Zzip κλειδώνει ξανά τα ανοιχτά αρχεία…"))
 			procShutdownBlockReasonCreate.Call(uintptr(hwnd), uintptr(unsafe.Pointer(reason)))
 			if !a.panicking {
 				a.exitAndLock() // as closing Zzip: unsaved viewer text saved, no question; a running end exits when done

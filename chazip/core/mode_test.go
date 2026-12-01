@@ -36,7 +36,7 @@ func TestCallerChoosesMode(t *testing.T) {
 	}
 	// and a password file is not opened in shared mode
 	p := filepath.Join(dir, "p.zzip")
-	Create(context.Background(), p, []string{src}, "correct horse battery staple 2026!", fast, nil)
+	Create(context.Background(), p, []string{src}, "correct horse battery staple 2026!Qz7#vLm2", fast, nil)
 	if _, err := List(p, ""); !errors.Is(err, ErrNeedsPassword) {
 		t.Fatalf("password file opened as shared: %v", err)
 	}

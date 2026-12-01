@@ -18,9 +18,24 @@ const bkPageSub = "Κρυπτογραφημένα αντίγραφα σε εξω
 
 // backupPresets are the folders offered with one tick.
 var backupPresets = []struct{ ID, Label string }{
-	{"docs", "Έγγραφα"}, {"desktop", "Επιφάνεια εργασίας"}, {"pictures", "Φωτογραφίες"}, {"downloads", "Λήψεις"}, {"videos", "Βίντεο"},
-	{"zzip", "Κωδικοί και ταυτότητα του Zzip"},
+	{"docs", bkPresetDocs}, {"desktop", bkPresetDesktop}, {"pictures", bkPresetPictures}, {"downloads", bkPresetDownloads}, {"videos", bkPresetVideos},
+	{"zzip", bkPresetZzip},
 }
+
+// The preset labels. They are catalogue keys, not text: the list is built at init,
+// before the language is known, so the page translates Label with T where it draws it.
+const (
+	bkPresetDocs      = "Έγγραφα"
+	bkPresetDesktop   = "Επιφάνεια εργασίας"
+	bkPresetPictures  = "Φωτογραφίες"
+	bkPresetDownloads = "Λήψεις"
+	bkPresetVideos    = "Βίντεο"
+	bkPresetZzip      = "Κωδικοί και ταυτότητα του Zzip"
+)
+
+// coreDrivePrefixEL: core.DriveName names a disk with no label «Δίσκος E:». That Greek
+// is data here, matched to trim it, so the line does not say «Δίσκος» twice.
+const coreDrivePrefixEL = "Δίσκος "
 
 // When the chosen disk is plugged in.
 const (
@@ -204,15 +219,15 @@ func backupAgeGR(last, now time.Time) string {
 	d := backupDays(last, now)
 	switch {
 	case d < 0:
-		return "ποτέ"
+		return T("ποτέ")
 	case d == 0:
-		return fmt.Sprintf("σήμερα %02d:%02d", last.Hour(), last.Minute())
+		return Tf("σήμερα %02d:%02d", last.Hour(), last.Minute())
 	case d == 1:
-		return "χθες"
+		return T("χθες")
 	case d < 60:
-		return fmt.Sprintf("πριν %d ημέρες", d)
+		return Tf("πριν %d ημέρες", d) // d ≥ 2 here: 0 and 1 are the two cases above
 	}
-	return fmt.Sprintf("πριν %d μήνες", d/30)
+	return Tf("πριν %d μήνες", d/30) // d ≥ 60, so the count is ≥ 2
 }
 
 // backupView is what the hero is made from.
@@ -233,11 +248,11 @@ func backupHero(v backupView) heroSpec {
 	if disk == "" {
 		disk = st.DiskName
 	}
-	line := "Τελευταίο αντίγραφο: " + backupAgeGR(st.LastOK, v.Now)
+	line := Tf("Τελευταίο αντίγραφο: %s", backupAgeGR(st.LastOK, v.Now))
 	age := capFirst(backupAgeGR(st.LastOK, v.Now)) // the title: «Πριν 2 ημέρες» under «ΤΕΛΕΥΤΑΙΟ ΑΝΤΙΓΡΑΦΟ»
 	where := ""                                    // «Δίσκος WD 1TB (E:) · 128,0 GB»
 	if disk != "" {
-		where = "Δίσκος " + strings.TrimPrefix(disk, "Δίσκος ")
+		where = Tf("Δίσκος %s", strings.TrimPrefix(disk, coreDrivePrefixEL))
 	}
 	if st.Protected > 0 {
 		if where != "" {
@@ -252,41 +267,41 @@ func backupHero(v backupView) heroSpec {
 	days := backupDays(st.LastOK, v.Now)
 	switch {
 	case !v.Configured:
-		h.Tone, h.Chip, h.Title = toneGrey, "Δεν έχει ρυθμιστεί", "Δεν κρατάς αντίγραφο ασφαλείας"
-		h.Text = "Διάλεξε έναν εξωτερικό δίσκο και τι θα μπαίνει στο αντίγραφο. Κρυπτογραφείται με δικό του κωδικό· ό,τι δεν άλλαξε δεν ξαναγράφεται."
+		h.Tone, h.Chip, h.Title = toneGrey, T("Δεν έχει ρυθμιστεί"), T("Δεν κρατάς αντίγραφο ασφαλείας")
+		h.Text = T("Διάλεξε έναν εξωτερικό δίσκο και τι θα μπαίνει στο αντίγραφο. Κρυπτογραφείται με δικό του κωδικό· ό,τι δεν άλλαξε δεν ξαναγράφεται.")
 	case v.Running:
-		h.Tone, h.Chip, h.Title = toneLime, "Σε εξέλιξη", "Γίνεται αντίγραφο…"
+		h.Tone, h.Chip, h.Title = toneLime, T("Σε εξέλιξη"), T("Γίνεται αντίγραφο…")
 		h.Text = lead + line + "."
 	case st.CheckBad > 0:
-		h.Icon, h.Tone, h.Chip, h.Title = iconAlert, toneDanger, "Πρόβλημα", "Ο έλεγχος βρήκε προβλήματα"
-		h.Text = lead + line + ". Κάποια αρχεία δεν επανέρχονται από παλιά αντίγραφα: κάνε νέο αντίγραφο τώρα και, αν ξαναγίνει, άλλαξε δίσκο."
+		h.Icon, h.Tone, h.Chip, h.Title = iconAlert, toneDanger, T("Πρόβλημα"), T("Ο έλεγχος βρήκε προβλήματα")
+		h.Text = lead + line + ". " + T("Κάποια αρχεία δεν επανέρχονται από παλιά αντίγραφα: κάνε νέο αντίγραφο τώρα και, αν ξαναγίνει, άλλαξε δίσκο.")
 	case days < 0:
-		h.Tone, h.Chip, h.Title = toneWarn, "Χωρίς αντίγραφο", "Δεν έχει γίνει ακόμα αντίγραφο"
-		h.Text = lead + "Ο δίσκος είναι έτοιμος. Πάτα «Αντίγραφο τώρα»· το πρώτο αργεί, τα επόμενα γράφουν μόνο ό,τι άλλαξε."
+		h.Tone, h.Chip, h.Title = toneWarn, T("Χωρίς αντίγραφο"), T("Δεν έχει γίνει ακόμα αντίγραφο")
+		h.Text = lead + T("Ο δίσκος είναι έτοιμος. Πάτα «Αντίγραφο τώρα»· το πρώτο αργεί, τα επόμενα γράφουν μόνο ό,τι άλλαξε.")
 	case days >= bkRedDays:
-		h.Tone, h.Chip, h.Title = toneDanger, "Παλιό", age
-		h.Text = lead + "Πάνω από έναν μήνα χωρίς αντίγραφο. Σύνδεσε τον δίσκο και πάτα «Αντίγραφο τώρα»."
+		h.Tone, h.Chip, h.Title = toneDanger, T("Παλιό"), age
+		h.Text = lead + T("Πάνω από έναν μήνα χωρίς αντίγραφο. Σύνδεσε τον δίσκο και πάτα «Αντίγραφο τώρα».")
 	case days >= bkAmberDays:
-		h.Tone, h.Chip, h.Title = toneWarn, "Θέλει ανανέωση", age
-		h.Text = lead + "Δύο εβδομάδες χωρίς αντίγραφο. Σύνδεσε τον δίσκο: το Zzip σε ρωτά και κάνει μόνο ό,τι άλλαξε."
+		h.Tone, h.Chip, h.Title = toneWarn, T("Θέλει ανανέωση"), age
+		h.Text = lead + T("Δύο εβδομάδες χωρίς αντίγραφο. Σύνδεσε τον δίσκο: το Zzip σε ρωτά και κάνει μόνο ό,τι άλλαξε.")
 	default:
-		h.Tone, h.Chip, h.Title = toneOK, "Ενημερωμένο", age
-		h.Text = lead + "Κράτα τον δίσκο αποσυνδεδεμένο ανάμεσα στα αντίγραφα: έτσι δεν τον φτάνει ένα ransomware."
+		h.Tone, h.Chip, h.Title = toneOK, T("Ενημερωμένο"), age
+		h.Text = lead + T("Κράτα τον δίσκο αποσυνδεδεμένο ανάμεσα στα αντίγραφα: έτσι δεν τον φτάνει ένα ransomware.")
 	}
 	if v.Configured && !v.Running && days >= 0 && st.CheckBad == 0 {
-		h.Label = "Τελευταίο αντίγραφο"
+		h.Label = T("Τελευταίο αντίγραφο")
 	}
 	if v.Configured && !v.Running {
 		if v.Connected {
-			h.KV = append(h.KV, uiKV{"Δίσκος", "συνδεδεμένος"})
+			h.KV = append(h.KV, uiKV{T("Δίσκος"), T("συνδεδεμένος")})
 		} else {
-			h.KV = append(h.KV, uiKV{"Δίσκος", "αποσυνδεδεμένος"})
+			h.KV = append(h.KV, uiKV{T("Δίσκος"), T("αποσυνδεδεμένος")})
 		}
 		if st.Files > 0 {
-			h.KV = append(h.KV, uiKV{"Αρχεία", groupGR(st.Files)})
+			h.KV = append(h.KV, uiKV{T("Αρχεία"), groupGR(st.Files)})
 		}
 		if !st.LastCheck.IsZero() {
-			h.KV = append(h.KV, uiKV{"Τελευταίος έλεγχος", backupAgeGR(st.LastCheck, v.Now)})
+			h.KV = append(h.KV, uiKV{T("Τελευταίος έλεγχος"), backupAgeGR(st.LastCheck, v.Now)})
 		}
 	}
 	return h
@@ -313,23 +328,23 @@ func durGR(d time.Duration) string {
 	case d < time.Hour:
 		return fmt.Sprintf("%d′", int(d.Minutes()+0.5))
 	}
-	return fmt.Sprintf("%d ώρ. %d′", int(d.Hours()), int(d.Minutes())%60)
+	return Tf("%d ώρ. %d′", int(d.Hours()), int(d.Minutes())%60)
 }
 
 // backupProgressText: «1.234 από 5.678 αρχεία · 2,1 GB νέα · 48,0 MB/s · απομένουν ~12′».
 func backupProgressText(p core.BackupProgress) string {
 	switch p.Phase {
 	case core.BackupScanning:
-		return "Βρίσκω τι άλλαξε…"
+		return T("Βρίσκω τι άλλαξε…")
 	case core.BackupFinishing:
-		return "Ολοκληρώνω το αντίγραφο…"
+		return T("Ολοκληρώνω το αντίγραφο…")
 	}
-	s := fmt.Sprintf("%s από %s αρχεία · %s νέα", groupGR(p.Files), groupGR(p.FilesTotal), sizeGR(p.NewBytes))
+	s := Tf("%s από %s αρχεία · %s νέα", groupGR(p.Files), groupGR(p.FilesTotal), sizeGR(p.NewBytes))
 	if p.Speed > 0 {
 		s += " · " + sizeGR(int64(p.Speed)) + "/s"
 	}
 	if p.ETA >= 0 {
-		s += " · απομένουν ~" + durGR(p.ETA)
+		s += " · " + Tf("απομένουν ~%s", durGR(p.ETA))
 	}
 	return s
 }
@@ -339,23 +354,23 @@ func backupSummary(rep core.BackupReport, disk string) string {
 	st := rep.Snapshot.Stats
 	var b strings.Builder
 	if rep.Cancelled {
-		b.WriteString("Το αντίγραφο διακόπηκε. Ό,τι γράφτηκε κρατήθηκε: την επόμενη φορά συνεχίζει από εκεί.\n\n")
+		b.WriteString(T("Το αντίγραφο διακόπηκε. Ό,τι γράφτηκε κρατήθηκε: την επόμενη φορά συνεχίζει από εκεί.") + "\n\n")
 	} else {
-		fmt.Fprintf(&b, "Το αντίγραφο ολοκληρώθηκε στον δίσκο %s.\n\n", disk)
+		b.WriteString(Tf("Το αντίγραφο ολοκληρώθηκε στον δίσκο %s.", disk) + "\n\n")
 	}
 	if rep.RolledBack {
-		b.WriteString(bkRolledBackWarn + "\n\n")
+		b.WriteString(T(bkRolledBackWarn) + "\n\n")
 	}
-	fmt.Fprintf(&b, "• %s αρχεία (%s) · %s δεν είχαν αλλάξει\n", groupGR(st.Files), sizeGR(st.Bytes), groupGR(st.Unchanged))
-	fmt.Fprintf(&b, "• Νέα δεδομένα στον δίσκο: %s", sizeGR(st.NewBytes))
+	b.WriteString(Tf("• %s αρχεία (%s) · %s δεν είχαν αλλάξει", groupGR(st.Files), sizeGR(st.Bytes), groupGR(st.Unchanged)) + "\n")
+	b.WriteString(Tf("• Νέα δεδομένα στον δίσκο: %s", sizeGR(st.NewBytes)))
 	if st.DurationSec > 0 {
-		fmt.Fprintf(&b, " · σε %s", durGR(time.Duration(st.DurationSec)*time.Second))
+		b.WriteString(" · " + Tf("σε %s", durGR(time.Duration(st.DurationSec)*time.Second)))
 	}
 	b.WriteString("\n")
 	if st.Locked == 1 {
-		b.WriteString("• 1 αρχείο ανοιχτό αποκλειστικά από άλλο πρόγραμμα: κρατήθηκε η προηγούμενη εκδοχή του (κλείσ' το και ξανακάνε αντίγραφο)\n")
+		b.WriteString(T("• 1 αρχείο ανοιχτό αποκλειστικά από άλλο πρόγραμμα: κρατήθηκε η προηγούμενη εκδοχή του (κλείσ' το και ξανακάνε αντίγραφο)") + "\n")
 	} else if st.Locked > 1 {
-		fmt.Fprintf(&b, "• %s αρχεία ανοιχτά αποκλειστικά από άλλο πρόγραμμα: κρατήθηκε η προηγούμενη εκδοχή τους (κλείσ' τα και ξανακάνε αντίγραφο)\n", groupGR(st.Locked))
+		b.WriteString(Tf("• %s αρχεία ανοιχτά αποκλειστικά από άλλο πρόγραμμα: κρατήθηκε η προηγούμενη εκδοχή τους (κλείσ' τα και ξανακάνε αντίγραφο)", groupGR(st.Locked)) + "\n")
 	}
 	if st.Locked > 0 {
 		for _, n := range rep.LockedNames {
@@ -363,19 +378,19 @@ func backupSummary(rep core.BackupReport, disk string) string {
 		}
 	}
 	if st.Placeholders > 0 {
-		fmt.Fprintf(&b, "• %s αρχεία cloud δεν είναι σε αυτόν τον υπολογιστή (OneDrive: «Μόνο online») και παραλείφθηκαν· κάνε τα «Διατήρηση πάντα σε αυτήν τη συσκευή» αν τα θέλεις στο αντίγραφο\n", groupGR(st.Placeholders))
+		b.WriteString(Tf("• %s αρχεία cloud δεν είναι σε αυτόν τον υπολογιστή (OneDrive: «Μόνο online») και παραλείφθηκαν· κάνε τα «Διατήρηση πάντα σε αυτήν τη συσκευή» αν τα θέλεις στο αντίγραφο", groupGR(st.Placeholders)) + "\n")
 	}
 	if st.Links > 0 {
-		fmt.Fprintf(&b, "• %s συντομεύσεις φακέλων (junctions/links) δεν ακολουθήθηκαν\n", groupGR(st.Links))
+		b.WriteString(Tf("• %s συντομεύσεις φακέλων (junctions/links) δεν ακολουθήθηκαν", groupGR(st.Links)) + "\n")
 	}
 	if st.ChangedWhileRead > 0 {
-		fmt.Fprintf(&b, "• %s άλλαζαν την ώρα του αντιγράφου: γράφτηκαν όπως διαβάστηκαν και ξαναδιαβάζονται στο επόμενο αντίγραφο\n", groupGR(st.ChangedWhileRead))
+		b.WriteString(Tf("• %s άλλαζαν την ώρα του αντιγράφου: γράφτηκαν όπως διαβάστηκαν και ξαναδιαβάζονται στο επόμενο αντίγραφο", groupGR(st.ChangedWhileRead)) + "\n")
 	}
 	if rep.Vanished > 0 {
-		fmt.Fprintf(&b, "• %s διαγράφηκαν στο μεταξύ (πριν διαβαστούν)\n", groupGR(rep.Vanished))
+		b.WriteString(Tf("• %s διαγράφηκαν στο μεταξύ (πριν διαβαστούν)", groupGR(rep.Vanished)) + "\n")
 	}
 	if st.Unreadable > 0 {
-		fmt.Fprintf(&b, "• %s δεν διαβάστηκαν\n", groupGR(st.Unreadable))
+		b.WriteString(Tf("• %s δεν διαβάστηκαν", groupGR(st.Unreadable)) + "\n")
 	}
 	for _, e := range rep.Errors {
 		b.WriteString("   " + e + "\n")
@@ -389,45 +404,45 @@ const bkRolledBackWarn = "ΠΡΟΣΟΧΗ: ο δίσκος έχει ΠΑΛΙΟΤ�
 // backupCheckSummary is the result of «Έλεγχος αντιγράφου».
 func backupCheckSummary(c core.BackupCheckReport, rolledBack bool) string {
 	var b strings.Builder
-	kind := "Γρήγορος έλεγχος"
+	kind := T("Γρήγορος έλεγχος")
 	if c.Full {
-		kind = "Πλήρης έλεγχος"
+		kind = T("Πλήρης έλεγχος")
 	}
 	if c.OK() && !rolledBack {
-		fmt.Fprintf(&b, "%s: όλα εντάξει.\n\n• %d αντίγραφα διαβάζονται\n• %s κομμάτια δεδομένων υπάρχουν, %s ελέγχθηκαν ένα ένα (%s)",
-			kind, c.Snapshots, groupGR(c.Chunks), groupGR(c.Checked), sizeGR(c.CheckedBytes))
+		b.WriteString(Tf("%s: όλα εντάξει.\n\n• %d αντίγραφα διαβάζονται\n• %s κομμάτια δεδομένων υπάρχουν, %s ελέγχθηκαν ένα ένα (%s)",
+			kind, c.Snapshots, groupGR(c.Chunks), groupGR(c.Checked), sizeGR(c.CheckedBytes)))
 	} else {
-		fmt.Fprintf(&b, "%s: ΒΡΕΘΗΚΑΝ ΠΡΟΒΛΗΜΑΤΑ.\n", kind)
+		b.WriteString(Tf("%s: ΒΡΕΘΗΚΑΝ ΠΡΟΒΛΗΜΑΤΑ.", kind) + "\n")
 		if rolledBack {
-			b.WriteString("\n• Ο δίσκος έχει ΠΑΛΙΟΤΕΡΑ αντίγραφα από όσα έγραψε αυτός ο υπολογιστής: ίσως αντικαταστάθηκε με παλιό αντίγραφο του ή σβήστηκαν αντίγραφα.")
+			b.WriteString("\n• " + T("Ο δίσκος έχει ΠΑΛΙΟΤΕΡΑ αντίγραφα από όσα έγραψε αυτός ο υπολογιστής: ίσως αντικαταστάθηκε με παλιό αντίγραφο του ή σβήστηκαν αντίγραφα."))
 		}
 		if n := len(c.BadSnapshots); n > 0 {
-			fmt.Fprintf(&b, "\n• %s (αλλοιωμένα): από αυτά δεν επανέρχεται τίποτα, και όσο είναι στον δίσκο ο καθαρισμός παλιών δεν τρέχει. Μετά από αυτό το μήνυμα μπορείς να τα αφαιρέσεις.",
-				countGR(n, "αντίγραφο δεν διαβάζεται", "αντίγραφα δεν διαβάζονται"))
+			b.WriteString("\n• " + Tf("%s (αλλοιωμένα): από αυτά δεν επανέρχεται τίποτα, και όσο είναι στον δίσκο ο καθαρισμός παλιών δεν τρέχει. Μετά από αυτό το μήνυμα μπορείς να τα αφαιρέσεις.",
+				Tn(n, "%d αντίγραφο δεν διαβάζεται", "%d αντίγραφα δεν διαβάζονται")))
 		}
 		if c.Missing > 0 {
-			b.WriteString("\n• " + countGR(c.Missing, "κομμάτι δεδομένων λείπει", "κομμάτια δεδομένων λείπουν"))
+			b.WriteString("\n• " + Tn(c.Missing, "%d κομμάτι δεδομένων λείπει", "%d κομμάτια δεδομένων λείπουν"))
 		}
 		if c.Corrupt > 0 {
-			b.WriteString("\n• " + countGR(c.Corrupt, "κομμάτι δεδομένων είναι αλλοιωμένο", "κομμάτια δεδομένων είναι αλλοιωμένα"))
+			b.WriteString("\n• " + Tn(c.Corrupt, "%d κομμάτι δεδομένων είναι αλλοιωμένο", "%d κομμάτια δεδομένων είναι αλλοιωμένα"))
 		}
 		if c.AffectedTotal > 0 {
-			fmt.Fprintf(&b, "\n\nΑρχεία που δεν επανέρχονται (%s):", groupGR(c.AffectedTotal))
+			b.WriteString("\n\n" + Tf("Αρχεία που δεν επανέρχονται (%s):", groupGR(c.AffectedTotal)))
 			for i, a := range c.Affected {
 				if i == 12 {
-					fmt.Fprintf(&b, "\n   … και %s ακόμα", groupGR(c.AffectedTotal-12))
+					b.WriteString("\n   " + Tf("… και %s ακόμα", groupGR(c.AffectedTotal-12)))
 					break
 				}
 				fmt.Fprintf(&b, "\n   %s · %s/%s (%s)", a.Snapshot.Local().Format("02/01/2006 15:04"), a.Root, a.Path, a.Problem)
 			}
 		}
 		if c.Missing+c.Corrupt > 0 {
-			b.WriteString("\n\nΚάνε τώρα νέο αντίγραφο: τα χαλασμένα κομμάτια βγήκαν από τη μέση, και ό,τι λείπει ξαναγράφεται από τα αρχεία σου, όσα τα έχουν ακόμα ίδια. Παλιές εκδοχές που δεν υπάρχουν πια στον υπολογιστή δεν επανέρχονται.")
+			b.WriteString("\n\n" + T("Κάνε τώρα νέο αντίγραφο: τα χαλασμένα κομμάτια βγήκαν από τη μέση, και ό,τι λείπει ξαναγράφεται από τα αρχεία σου, όσα τα έχουν ακόμα ίδια. Παλιές εκδοχές που δεν υπάρχουν πια στον υπολογιστή δεν επανέρχονται."))
 		}
-		b.WriteString("\n\nΑν ο έλεγχος ξαναβρεί λάθη, άλλαξε δίσκο.")
+		b.WriteString("\n\n" + T("Αν ο έλεγχος ξαναβρεί λάθη, άλλαξε δίσκο."))
 	}
 	if c.Unused > 0 {
-		fmt.Fprintf(&b, "\n\n%s κομμάτια δεν τα χρειάζεται κανένα αντίγραφο· σβήνονται στον επόμενο καθαρισμό.", groupGR(c.Unused))
+		b.WriteString("\n\n" + Tf("%s κομμάτια δεν τα χρειάζεται κανένα αντίγραφο· σβήνονται στον επόμενο καθαρισμό.", groupGR(c.Unused)))
 	}
 	return b.String()
 }
@@ -435,21 +450,21 @@ func backupCheckSummary(c core.BackupCheckReport, rolledBack bool) string {
 // backupRestoreSummary is the result of a restore.
 func backupRestoreSummary(r core.BackupRestoreReport) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Επανήλθαν %s αρχεία (%s), το καθένα ελεγμένο ότι είναι ίδιο με το αντίγραφο.", groupGR(r.Files), sizeGR(r.Bytes))
+	b.WriteString(Tf("Επανήλθαν %s αρχεία (%s), το καθένα ελεγμένο ότι είναι ίδιο με το αντίγραφο.", groupGR(r.Files), sizeGR(r.Bytes)))
 	if r.Skipped > 0 {
-		fmt.Fprintf(&b, "\n• %s υπήρχαν ήδη και παραλείφθηκαν", groupGR(r.Skipped))
+		b.WriteString("\n• " + Tf("%s υπήρχαν ήδη και παραλείφθηκαν", groupGR(r.Skipped)))
 	}
 	if r.Replaced > 0 {
-		fmt.Fprintf(&b, "\n• %s αντικαταστάθηκαν", groupGR(r.Replaced))
+		b.WriteString("\n• " + Tf("%s αντικαταστάθηκαν", groupGR(r.Replaced)))
 	}
 	if r.Renamed > 0 {
-		fmt.Fprintf(&b, "\n• %s γράφτηκαν με νέο όνομα, π.χ. %s", groupGR(r.Renamed), displayPath(r.FirstRenamedTarget))
+		b.WriteString("\n• " + Tf("%s γράφτηκαν με νέο όνομα, π.χ. %s", groupGR(r.Renamed), displayPath(r.FirstRenamedTarget)))
 	}
 	if n := len(r.Failed); n > 0 {
-		fmt.Fprintf(&b, "\n\n%s ΔΕΝ επανήλθαν:", groupGR(n))
+		b.WriteString("\n\n" + Tf("%s ΔΕΝ επανήλθαν:", groupGR(n)))
 		for i, f := range r.Failed {
 			if i == 10 {
-				fmt.Fprintf(&b, "\n   … και %d ακόμα", n-10)
+				b.WriteString("\n   " + Tf("… και %d ακόμα", n-10))
 				break
 			}
 			fmt.Fprintf(&b, "\n   %s: %s", displayPath(f.Path), core.SafeErrText(f.Err))
@@ -459,15 +474,15 @@ func backupRestoreSummary(r core.BackupRestoreReport) string {
 }
 
 // backupHonest: the notes on the page.
-const backupHonest = "Τι να ξέρεις:\n" +
-	"• Κανόνας 3-2-1: τρία αντίγραφα, σε δύο διαφορετικά μέσα, ένα σε άλλο μέρος. Ένας δίσκος δίπλα στον υπολογιστή δεν σε σώζει από φωτιά, κλοπή ή πλημμύρα.\n" +
-	"• Αν ξεχάσεις τον κωδικό του αντιγράφου και δεν έχεις κιτ ανάκτησης, τα αρχεία ΔΕΝ ανακτώνται, από κανέναν.\n" +
-	"• Οι δίσκοι χαλάνε: κάνε «Έλεγχος αντιγράφου» κάθε τόσο και άλλαξε δίσκο αν βρει λάθη.\n" +
-	"• Κράτα τον δίσκο αποσυνδεδεμένο ανάμεσα στα αντίγραφα: ένα ransomware κρυπτογραφεί ό,τι δίσκο βρει συνδεδεμένο.\n" +
-	"• Δοκίμασε μια επαναφορά μία φορά τον μήνα: ένα αντίγραφο που δεν δοκιμάστηκε δεν είναι σίγουρο ότι δουλεύει.\n" +
-	"• Αρχεία ανοιχτά αποκλειστικά από άλλο πρόγραμμα (π.χ. Outlook .pst) δεν διαβάζονται χωρίς δικαιώματα διαχειριστή (VSS)· κρατιέται η προηγούμενη εκδοχή τους και σου λέγεται.\n" +
-	"• Ο κωδικός προστατεύει τον δίσκο αν χαθεί ή κλαπεί. Για τα αυτόματα αντίγραφα ο υπολογιστής μπορεί να θυμάται το κλειδί, κλειδωμένο στον λογαριασμό σου των Windows· χωρίς BitLocker στον δίσκο των Windows αυτό είναι κλειστό αρχικά.\n" +
-	"• Η αλλαγή κωδικού δεν αλλάζει το κλειδί των δεδομένων: ένα παλιό αντίγραφο του repo.json ανοίγει ακόμα με τον παλιό κωδικό. Αν ο παλιός κωδικός διέρρευσε, ξεκίνα νέο αντίγραφο σε άλλον δίσκο."
+const backupHonest = `Τι να ξέρεις:
+• Κανόνας 3-2-1: τρία αντίγραφα, σε δύο διαφορετικά μέσα, ένα σε άλλο μέρος. Ένας δίσκος δίπλα στον υπολογιστή δεν σε σώζει από φωτιά, κλοπή ή πλημμύρα.
+• Αν ξεχάσεις τον κωδικό του αντιγράφου και δεν έχεις κιτ ανάκτησης, τα αρχεία ΔΕΝ ανακτώνται, από κανέναν.
+• Οι δίσκοι χαλάνε: κάνε «Έλεγχος αντιγράφου» κάθε τόσο και άλλαξε δίσκο αν βρει λάθη.
+• Κράτα τον δίσκο αποσυνδεδεμένο ανάμεσα στα αντίγραφα: ένα ransomware κρυπτογραφεί ό,τι δίσκο βρει συνδεδεμένο.
+• Δοκίμασε μια επαναφορά μία φορά τον μήνα: ένα αντίγραφο που δεν δοκιμάστηκε δεν είναι σίγουρο ότι δουλεύει.
+• Αρχεία ανοιχτά αποκλειστικά από άλλο πρόγραμμα (π.χ. Outlook .pst) δεν διαβάζονται χωρίς δικαιώματα διαχειριστή (VSS)· κρατιέται η προηγούμενη εκδοχή τους και σου λέγεται.
+• Ο κωδικός προστατεύει τον δίσκο αν χαθεί ή κλαπεί. Για τα αυτόματα αντίγραφα ο υπολογιστής μπορεί να θυμάται το κλειδί, κλειδωμένο στον λογαριασμό σου των Windows· χωρίς BitLocker στον δίσκο των Windows αυτό είναι κλειστό αρχικά.
+• Η αλλαγή κωδικού δεν αλλάζει το κλειδί των δεδομένων: ένα παλιό αντίγραφο του repo.json ανοίγει ακόμα με τον παλιό κωδικό. Αν ο παλιός κωδικός διέρρευσε, ξεκίνα νέο αντίγραφο σε άλλον δίσκο.`
 
 // bkRememberWarn: the user turns on «remember the key» and the Windows drive has no
 // BitLocker (or its state is not known).
@@ -502,7 +517,7 @@ func backupRunMode(args []string, stored string, now time.Time) (manual, ok bool
 func backupSnapRow(s core.BackupSnapInfo) []string {
 	when := s.Time.Local().Format("02/01/2006 15:04")
 	if s.Partial {
-		when += " (ημιτελές)"
+		when += " " + T("(ημιτελές)")
 	}
 	return []string{when, groupGR(s.Stats.Files), sizeGR(s.Stats.Bytes), sizeGR(s.Stats.NewBytes)}
 }

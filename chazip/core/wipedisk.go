@@ -228,7 +228,7 @@ func checkWipeTarget(disks []Disk, want Disk) (Disk, error) {
 		}
 		switch {
 		case d.System:
-			return d, errors.New("ο δίσκος προστατεύεται και δεν σβήνεται: " + d.Reason)
+			return d, errors.New(msgf("ο δίσκος προστατεύεται και δεν σβήνεται: %s", msg(d.Reason)))
 		case d.Size <= 0 || d.Size != want.Size || d.Serial != want.Serial || d.Model != want.Model || d.ID == "" || d.ID != want.ID:
 			return d, errors.New(errDiskChanged)
 		}
@@ -308,28 +308,28 @@ func diskSizeGR(n int64) string {
 func wipeDiskQuestion(d Disk, m WipeMethod) string {
 	model := strings.TrimSpace(d.Model)
 	if model == "" {
-		model = "(χωρίς όνομα)"
+		model = msg("(χωρίς όνομα)")
 	}
 	serial := strings.TrimSpace(d.Serial)
 	if serial == "" {
-		serial = "(δεν δίνεται)"
+		serial = msg("(δεν δίνεται)")
 	}
 	var b strings.Builder
-	b.WriteString("Το Zzip πήρε δικαιώματα διαχειριστή για να ΣΒΗΣΕΙ ΟΛΟΚΛΗΡΟ ΑΥΤΟΝ ΤΟΝ ΔΙΣΚΟ:\n\n")
-	fmt.Fprintf(&b, "Μοντέλο: %s\n", model)
-	fmt.Fprintf(&b, "Μέγεθος: %s (%d bytes)\n", diskSizeGR(d.Size), d.Size)
-	fmt.Fprintf(&b, "Σειριακός αριθμός: %s\n", serial)
-	fmt.Fprintf(&b, "Αριθμός δίσκου στα Windows: %d", d.Number)
+	b.WriteString(msg("Το Zzip πήρε δικαιώματα διαχειριστή για να ΣΒΗΣΕΙ ΟΛΟΚΛΗΡΟ ΑΥΤΟΝ ΤΟΝ ΔΙΣΚΟ:\n\n"))
+	b.WriteString(msgf("Μοντέλο: %s\n", model))
+	b.WriteString(msgf("Μέγεθος: %s (%d bytes)\n", diskSizeGR(d.Size), d.Size))
+	b.WriteString(msgf("Σειριακός αριθμός: %s\n", serial))
+	b.WriteString(msgf("Αριθμός δίσκου στα Windows: %d", d.Number))
 	if d.Bus != "" {
 		fmt.Fprintf(&b, " (%s)", d.Bus)
 	}
 	b.WriteString("\n")
 	if len(d.Letters) > 0 {
-		fmt.Fprintf(&b, "Μονάδες σε αυτόν: %s\n", strings.Join(d.Letters, " "))
+		b.WriteString(msgf("Μονάδες σε αυτόν: %s\n", strings.Join(d.Letters, " ")))
 	}
-	fmt.Fprintf(&b, "Μέθοδος: %s, %d περάσματα\n\n", m.Name(), len(m.Passes()))
-	b.WriteString("Όλα τα δεδομένα του δίσκου θα χαθούν οριστικά και δεν θα επανέρχονται με κανέναν τρόπο.\n\n")
-	b.WriteString("Αν δεν το ζήτησες εσύ μόλις τώρα από το Zzip, πάτησε «Όχι».\n\nΝα σβηστεί ολόκληρος ο δίσκος;")
+	b.WriteString(msgf("Μέθοδος: %s, %d περάσματα\n\n", m.Name(), len(m.Passes())))
+	b.WriteString(msg("Όλα τα δεδομένα του δίσκου θα χαθούν οριστικά και δεν θα επανέρχονται με κανέναν τρόπο.\n\n"))
+	b.WriteString(msg("Αν δεν το ζήτησες εσύ μόλις τώρα από το Zzip, πάτησε «Όχι».\n\nΝα σβηστεί ολόκληρος ο δίσκος;"))
 	return b.String()
 }
 
@@ -406,11 +406,11 @@ func FinishWipeStatus(st WipeDiskStatus, have bool, code uint32) WipeDiskStatus 
 		switch {
 		case have && st.Error != "":
 		case code == wipeExitArgs:
-			st.Error = "ο βοηθός σβησίματος πήρε λάθος παραμέτρους"
+			st.Error = msg("ο βοηθός σβησίματος πήρε λάθος παραμέτρους")
 		case code == wipeExitRunDir:
-			st.Error = "ο φάκελος προόδου δεν είναι έγκυρος (άλλος λογαριασμός διαχειριστή;): δεν σβήστηκε τίποτα"
+			st.Error = msg("ο φάκελος προόδου δεν είναι έγκυρος (άλλος λογαριασμός διαχειριστή;): δεν σβήστηκε τίποτα")
 		default:
-			st.Error = fmt.Sprintf("ο βοηθός σβησίματος σταμάτησε απροσδόκητα (κωδικός %d)", code)
+			st.Error = msgf("ο βοηθός σβησίματος σταμάτησε απροσδόκητα (κωδικός %d)", code)
 		}
 	}
 	return st

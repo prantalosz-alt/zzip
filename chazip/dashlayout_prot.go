@@ -101,9 +101,9 @@ func drawTrend(c *canvas, x, y, w, h float64, vals []int, sc float64) {
 // ---- «Πώς υπολογίζεται» ----
 
 func (b *dashBuilder) howLink(x, y, w float64) float64 {
-	label := "Πώς υπολογίζεται"
+	label := T("Πώς υπολογίζεται")
 	if b.v.HowOpen {
-		label = "Κλείσιμο υπολογισμού"
+		label = T("Κλείσιμο υπολογισμού")
 	}
 	col := mix(cDashDot2, cDashInk, 0.45)
 	if b.hov("how") {
@@ -133,12 +133,12 @@ func (b *dashBuilder) howPanel(x0, y0, w float64) float64 {
 	y := y0 + pad
 	ix, iw := x0+pad, w-2*pad
 	mark := len(b.s.ops)
-	y += b.text("ΠΩΣ ΥΠΟΛΟΓΙΖΕΤΑΙ", dfMono, cMuted, ix, y, iw, alignLeft) + 8*sc
+	y += b.text(T("ΠΩΣ ΥΠΟΛΟΓΙΖΕΤΑΙ"), dfMono, cMuted, ix, y, iw, alignLeft) + 8*sc
 	nameW := 0.0
 	for _, p := range b.v.Parts {
 		nameW = math.Max(nameW, b.tw(dfBody, p.Name))
 	}
-	wW := b.tw(dfMono, "ΒΑΡΟΣ 40%") + 2
+	wW := b.tw(dfMono, T("ΒΑΡΟΣ 40%")) + 2
 	scoreW := b.tw(dfSemi, "100") + 2
 	rowH := math.Round(b.lh(dfSemi) + 10*sc)
 	barX := ix + nameW + 16*sc + wW + 16*sc
@@ -151,7 +151,7 @@ func (b *dashBuilder) howPanel(x0, y0, w float64) float64 {
 			b.text(fmt.Sprintf("%d%%", p.Weight), dfMono, cMuted, ix+iw-scoreW-wW-8*sc, y+(rowH-b.lh(dfMono))/2, wW, alignRight)
 		} else {
 			b.text(p.Name, dfBody, cDashInk, ix, ty, nameW+2, alignLeft)
-			b.text(fmt.Sprintf("ΒΑΡΟΣ %d%%", p.Weight), dfMono, cMuted, ix+nameW+16*sc, y+(rowH-b.lh(dfMono))/2, wW, alignLeft)
+			b.text(Tf("ΒΑΡΟΣ %d%%", p.Weight), dfMono, cMuted, ix+nameW+16*sc, y+(rowH-b.lh(dfMono))/2, wW, alignLeft)
 			bh := 6 * sc
 			by, val, known := y+(rowH-bh)/2, float64(p.Score)/100, p.Known
 			bx, bw := barX, barW
@@ -170,7 +170,7 @@ func (b *dashBuilder) howPanel(x0, y0, w float64) float64 {
 		y += rowH
 	}
 	y += 6 * sc
-	y += b.lines("Ο βαθμός είναι ο σταθμισμένος μέσος όρος των μερών. Ένα μέρος χωρίς στοιχεία (π.χ. χωρίς browser) δεν μετρά και τα βάρη μοιράζονται στα υπόλοιπα· ό,τι είναι «άγνωστο» δεν χαμηλώνει τον βαθμό.",
+	y += b.lines(T("Ο βαθμός είναι ο σταθμισμένος μέσος όρος των μερών. Ένα μέρος χωρίς στοιχεία (π.χ. χωρίς browser) δεν μετρά και τα βάρη μοιράζονται στα υπόλοιπα· ό,τι είναι «άγνωστο» δεν χαμηλώνει τον βαθμό."),
 		dfSmall, cMuted, ix, y, iw, 4, 1*sc)
 	y += pad
 	h := y - y0
@@ -232,7 +232,7 @@ func (b *dashBuilder) protCard(c *protCard, x0, y0, w float64) float64 {
 		titleW = iw - trW - 16*sc
 		tx, ty, vals := x+iw-trW, y+th+4*sc-trH, c.Trend
 		b.op(func(cv *canvas) { drawTrend(cv, tx, ty, trW, trH, vals, sc) })
-		lbl := "30 ΗΜΕΡΕΣ"
+		lbl := T("30 ΗΜΕΡΕΣ")
 		b.text(lbl, dfMono, cMuted, x+iw-trW, y+th+8*sc, trW, alignRight)
 	}
 	b.text(c.Title, dfCardTitle, cDashInk, x, y, titleW, alignLeft)
@@ -249,7 +249,7 @@ func (b *dashBuilder) protCard(c *protCard, x0, y0, w float64) float64 {
 	uy := base - b.m.ascent(dfHeroUnit, b.px(dfHeroUnit))
 	unit := "/100"
 	if !c.Known {
-		unit = "άγνωστο"
+		unit = T("άγνωστο")
 	}
 	uw := b.tw(dfHeroUnit, unit)
 	b.text(unit, dfHeroUnit, cMuted, x+numW+4*sc, uy, uw+2, alignLeft)
@@ -388,13 +388,13 @@ func (b *dashBuilder) docRow(r docTypeRow, x, y0, w float64, first bool) float64
 	chip, st := "", r.State
 	switch {
 	case !r.Known:
-		chip, st = "χωρίς έλεγχο", core.CheckUnknown
+		chip, st = T("χωρίς έλεγχο"), core.CheckUnknown
 	case total == 0:
-		chip, st = "κανένα", core.CheckUnknown
+		chip, st = T("κανένα"), core.CheckUnknown
 	case r.Unlocked == 0:
-		chip = "Όλα κλειδωμένα"
+		chip = T("Όλα κλειδωμένα")
 	default:
-		chip = countGR(r.Unlocked, "ξεκλείδωτο", "ξεκλείδωτα")
+		chip = Tn(r.Unlocked, "%d ξεκλείδωτο", "%d ξεκλείδωτα")
 	}
 	chipH := math.Round(b.lh(dfChip) + 8*sc)
 	bh := b.btnH()
@@ -405,12 +405,12 @@ func (b *dashBuilder) docRow(r docTypeRow, x, y0, w float64, first bool) float64
 	}
 	right := x + w
 	if lockBtn {
-		pw := b.pillWidth("Κλείδωσέ τα", true)
-		b.pill(fmt.Sprintf("dlock:%d", r.Type), "Κλείδωσέ τα", iconLock, true, right-pw, y+(top-bh)/2)
+		pw := b.pillWidth(T("Κλείδωσέ τα"), true)
+		b.pill(fmt.Sprintf("dlock:%d", r.Type), T("Κλείδωσέ τα"), iconLock, true, right-pw, y+(top-bh)/2)
 		right -= pw + 8*sc
 	}
 	cw := b.protChip(chip, st, right, y+(top-chipH)/2, true)
-	b.text(core.DocTypeNames[r.Type], dfSemi, cDashInk, x, y+(top-b.lh(dfSemi))/2, right-cw-10*sc-x, alignLeft)
+	b.text(T(core.DocTypeNames[r.Type]), dfSemi, cDashInk, x, y+(top-b.lh(dfSemi))/2, right-cw-10*sc-x, alignLeft)
 	y += top + 8*sc
 
 	// the bar: locked (ink) and plaintext (amber / red) parts
@@ -439,9 +439,9 @@ func (b *dashBuilder) docRow(r docTypeRow, x, y0, w float64, first bool) float64
 	})
 	y += barH + 6*sc
 
-	counts := countGR(r.Locked, "κλειδωμένο", "κλειδωμένα")
+	counts := Tn(r.Locked, "%d κλειδωμένο", "%d κλειδωμένα")
 	if r.Known {
-		counts += " · " + countGR(r.Unlocked, "ξεκλείδωτο", "ξεκλείδωτα")
+		counts += " · " + Tn(r.Unlocked, "%d ξεκλείδωτο", "%d ξεκλείδωτα")
 		if r.Where != "" {
 			counts += " · " + r.Where
 		}
@@ -489,7 +489,7 @@ func (b *dashBuilder) checkRow(c *protCard, ch core.Check, x, y0, w float64, fir
 			sideW += gw + 8*sc
 		}
 	case ch.State == core.CheckUnknown:
-		sideW = b.tw(dfChip, "άγνωστο") + 30*sc
+		sideW = b.tw(dfChip, T("άγνωστο")) + 30*sc
 	}
 	below = below && fixable
 	textW := x + w - tx
@@ -532,7 +532,7 @@ func (b *dashBuilder) checkRow(c *protCard, ch core.Check, x, y0, w float64, fir
 		}
 	case st == core.CheckUnknown:
 		chipH := math.Round(b.lh(dfChip) + 8*sc)
-		b.protChip("άγνωστο", st, x+w, y+(inner-chipH)/2, true)
+		b.protChip(T("άγνωστο"), st, x+w, y+(inner-chipH)/2, true)
 	}
 	y += inner + 10*sc
 	if fixable {

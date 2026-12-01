@@ -6,7 +6,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -129,20 +128,19 @@ func (a *app) openEntry(name string) {
 		if a.openEntryInLibreOffice(name) { // Office documents: protected LibreOffice, from memory
 			if getSetting("LONoteShown") != "1" {
 				setSetting("LONoteShown", "1")
-				walk.MsgBox(a.mw, appName, libreOfficeNote, walk.MsgBoxIconInformation)
+				walk.MsgBox(a.mw, appName, T(libreOfficeNote), walk.MsgBoxIconInformation)
 			}
 			return
 		}
 		if isLibreOfficeDoc(name) && getSetting("LOMissingShown") != "1" {
 			setSetting("LOMissingShown", "1")
-			walk.MsgBox(a.mw, appName, libreOfficeMissingNote, walk.MsgBoxIconInformation)
+			walk.MsgBox(a.mw, appName, T(libreOfficeMissingNote), walk.MsgBoxIconInformation)
 		}
 		a.openEntryFile(name)
 		return
 	}
 	if kind == "pdf" && !webView2Available() {
-		if walk.MsgBox(a.mw, appName, "Για να ανοίγουν τα PDF μέσα στο Zzip χρειάζεται το Microsoft Edge WebView2, που δεν βρέθηκε σε αυτόν τον υπολογιστή.\n\n"+
-			"Αν συνεχίσεις, το «"+filepath.Base(name)+"» θα γραφτεί ΞΕΚΛΕΙΔΩΤΟ σε προσωρινό αρχείο στον δίσκο και θα ανοίξει με το πρόγραμμα PDF του υπολογιστή. Το αντίγραφο σβήνεται οριστικά μόλις το κλείσεις.\n\nΣυνέχεια;",
+		if walk.MsgBox(a.mw, appName, Tf("Για να ανοίγουν τα PDF μέσα στο Zzip χρειάζεται το Microsoft Edge WebView2, που δεν βρέθηκε σε αυτόν τον υπολογιστή.\n\nΑν συνεχίσεις, το «%s» θα γραφτεί ΞΕΚΛΕΙΔΩΤΟ σε προσωρινό αρχείο στον δίσκο και θα ανοίξει με το πρόγραμμα PDF του υπολογιστή. Το αντίγραφο σβήνεται οριστικά μόλις το κλείσεις.\n\nΣυνέχεια;", filepath.Base(name)),
 			walk.MsgBoxOKCancel|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdOK {
 			return
 		}
@@ -159,21 +157,21 @@ func (a *app) openEntry(name string) {
 	}
 	gen := a.lockGen
 	var data, id []byte
-	a.runThen("Ξεκλείδωμα στη μνήμη…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Ξεκλείδωμα στη μνήμη…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var err error
 		data, id, err = core.ReadEntry(ctx, arc, pw, name, limit)
 		if errors.Is(err, core.ErrEntryTooBig) {
-			return "", fmt.Errorf("Το «%s» είναι πολύ μεγάλο για να ανοίξει μέσα στο Zzip (όριο %d MB). Αποσυμπίεσέ το με «Ξεκλείδωμα σε φάκελο…».", filepath.Base(name), limit>>20)
+			return "", errors.New(Tf("Το «%s» είναι πολύ μεγάλο για να ανοίξει μέσα στο Zzip (όριο %d MB). Αποσυμπίεσέ το με «Ξεκλείδωμα σε φάκελο…».", filepath.Base(name), limit>>20))
 		}
 		if err != nil {
 			return "", err
 		}
-		return quietPrefix + "Το «" + filepath.Base(name) + "» άνοιξε μέσα στο Zzip. Δεν γράφτηκε πουθενά στον δίσκο.", nil
+		return quietPrefix + Tf("Το «%s» άνοιξε μέσα στο Zzip. Δεν γράφτηκε πουθενά στον δίσκο.", filepath.Base(name)), nil
 	}, func() {
 		defer func() {
 			if r := recover(); r != nil { // a viewer bug never takes Zzip down
 				core.Zero(data)
-				a.fail(errors.New("Το παράθυρο προβολής δεν άνοιξε λόγω εσωτερικού σφάλματος. Άνοιξέ το με «Ξεκλείδωμα σε φάκελο…»."))
+				a.fail(errors.New(T("Το παράθυρο προβολής δεν άνοιξε λόγω εσωτερικού σφάλματος. Άνοιξέ το με «Ξεκλείδωμα σε φάκελο…».")))
 			}
 		}()
 		if gen != a.lockGen { // panic / screen lock meanwhile: never show it
@@ -275,7 +273,7 @@ func newComHandler(iid windows.GUID, invoke func(sender, args *comObj)) *comHand
 func saveErrText(err error) string {
 	var rk *core.RecipientKeyChangedError
 	if errors.As(err, &rk) {
-		return "Το κλειδί της επαφής " + rk.Name + " στο αρχείο διαφέρει από αυτό που έχεις· έλεγξε τον αριθμό ασφαλείας."
+		return Tf("Το κλειδί της επαφής %s στο αρχείο διαφέρει από αυτό που έχεις· έλεγξε τον αριθμό ασφαλείας.", rk.Name)
 	}
-	return err.Error()
+	return errText(err)
 }

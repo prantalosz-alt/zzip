@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -117,16 +116,21 @@ func (a *app) selectBrowser(id string) {
 }
 
 // findBrowser looks ONLY where the official installers put the browser: Program Files
-// (machine-wide, not writable without admin) or the vendor's own per-user folder. No
-// setting or registry entry can point Zzip to another program, and the publisher's
-// signature is checked again right before launch.
+// (machine-wide, not writable without admin) FIRST, and the vendor's own per-user folder
+// (%LOCALAPPDATA%, writable by any program the user runs) only if there is none there
+// (browserCandidates, trust.go). The folders come from the shell's known folders, not
+// from environment variables a per-user setting could change. No setting or registry
+// entry can point Zzip to another program, and the publisher's signature is checked
+// again right before launch, with the file held so it cannot be replaced in between.
 func findBrowser(b browser) string {
-	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"} {
-		base := os.Getenv(env)
-		if base == "" {
-			continue
+	known := func(id *windows.KNOWNFOLDERID, env string) string {
+		if p, err := windows.KnownFolderPath(id, 0); err == nil && p != "" {
+			return p
 		}
-		p := filepath.Join(base, b.vendor, b.exe)
+		return os.Getenv(env)
+	}
+	machine := []string{known(windows.FOLDERID_ProgramFiles, "ProgramFiles"), known(windows.FOLDERID_ProgramFilesX86, "ProgramFiles(x86)")}
+	for _, p := range browserCandidates(machine, known(windows.FOLDERID_LocalAppData, "LOCALAPPDATA"), b.vendor, b.exe) {
 		if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() {
 			return p
 		}
@@ -134,12 +138,36 @@ func findBrowser(b browser) string {
 	return ""
 }
 
+// holdExe opens path for reading WITHOUT FILE_SHARE_WRITE / FILE_SHARE_DELETE: while the
+// handle is open nobody can write, replace, rename or delete the file (nor rename its
+// folder), but Windows can still read and run it. Held from the signature check until
+// CreateProcess has mapped it, so the program checked is the program started. It fails
+// if someone already has the file open for writing.
+func holdExe(path string) (windows.Handle, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil,
+		windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0, err
+	}
+	var info windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &info) != nil ||
+		info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
+		windows.CloseHandle(h)
+		return 0, errNotGenuine
+	}
+	return h, nil
+}
+
 // chromeHeaderActions: the page header's pills (the shortcut, and «Κλείδωμα τώρα»
 // while the browser is open).
 func (a *app) chromeHeaderActions() []Widget {
 	return []Widget{
-		PushButton{Text: "Συντόμευση στην επιφάνεια", OnClicked: a.chromeShortcut},
-		primary(PushButton{AssignTo: &chromeLockNowBtn, Text: "Κλείδωμα τώρα", Visible: false, OnClicked: func() { a.chromeLockNow(false) }}),
+		PushButton{Text: T("Συντόμευση στην επιφάνεια"), OnClicked: a.chromeShortcut},
+		primary(PushButton{AssignTo: &chromeLockNowBtn, Text: T("Κλείδωμα τώρα"), Visible: false, OnClicked: func() { a.chromeLockNow(false) }}),
 	}
 }
 
@@ -153,9 +181,9 @@ func (a *app) chromePage(section Font, muted walk.Color) Composite {
 		return h.Label + ": " + h.Title + ". " + h.Text
 	})
 	a.chromeStepsHead = newPanel(func(w int, sc, fs float64) *uiScene {
-		return uiStepsHead("Κλείδωσε το κανονικό σου browser", a.chromeDone, len(a.chromeSteps), w, sc, fs, uiM())
+		return uiStepsHead(T("Κλείδωσε το κανονικό σου browser"), a.chromeDone, len(a.chromeSteps), w, sc, fs, uiM())
 	}, func() string {
-		return "Κλείδωσε το κανονικό σου browser: " + strconv.Itoa(a.chromeDone) + " από 3 βήματα έγιναν"
+		return Tf("Κλείδωσε το κανονικό σου browser: %d από 3 βήματα έγιναν", a.chromeDone)
 	})
 	return uiPageBox(&a.pageChrome,
 		uiCardBox(nil,
@@ -166,7 +194,7 @@ func (a *app) chromePage(section Font, muted walk.Color) Composite {
 					ComboBox{AssignTo: &a.browserBox, Model: browserNames(), CurrentIndex: browserIndex(a.browserID), OnCurrentIndexChanged: func() {
 						if i := a.browserBox.CurrentIndex(); i >= 0 && i < len(browsers) {
 							if a.chrome != nil && a.chrome.browser != browsers[i].id {
-								a.warn("Κλείσε πρώτα το " + browserByID(a.chrome.browser).name + ": ανοίγει ένα κλειδωμένο browser τη φορά.")
+								a.warn(Tf("Κλείσε πρώτα το %s: ανοίγει ένα κλειδωμένο browser τη φορά.", browserByID(a.chrome.browser).name))
 								a.browserBox.SetCurrentIndex(browserIndex(a.chrome.browser))
 								return
 							}
@@ -181,21 +209,21 @@ func (a *app) chromePage(section Font, muted walk.Color) Composite {
 				AssignTo: &a.chromeSetup,
 				Layout:   Grid{Columns: 2, MarginsZero: true, Spacing: 8},
 				Children: []Widget{
-					LineEdit{AssignTo: &a.chromePw1, PasswordMode: true, CueBanner: "Κωδικός για αυτό το browser (20+ χαρακτήρες)"},
-					LineEdit{AssignTo: &a.chromePw2, PasswordMode: true, CueBanner: "Ξανά ο κωδικός"},
-					primary(PushButton{AssignTo: &a.chromeSetupBtn, Text: "Ενεργοποίηση κλειδώματος", ColumnSpan: 2, OnClicked: a.chromeDoSetup}),
+					LineEdit{AssignTo: &a.chromePw1, PasswordMode: true, CueBanner: T("Κωδικός για αυτό το browser (20+ χαρακτήρες)")},
+					LineEdit{AssignTo: &a.chromePw2, PasswordMode: true, CueBanner: T("Ξανά ο κωδικός")},
+					primary(PushButton{AssignTo: &a.chromeSetupBtn, Text: T("Ενεργοποίηση κλειδώματος"), ColumnSpan: 2, OnClicked: a.chromeDoSetup}),
 				},
 			},
 			Composite{
 				AssignTo: &a.chromeLocked,
 				Layout:   HBox{MarginsZero: true, Spacing: 8},
 				Children: []Widget{
-					LineEdit{AssignTo: &a.chromePw, PasswordMode: true, CueBanner: "Κωδικός του browser", OnKeyDown: func(k walk.Key) {
+					LineEdit{AssignTo: &a.chromePw, PasswordMode: true, CueBanner: T("Κωδικός του browser"), OnKeyDown: func(k walk.Key) {
 						if k == walk.KeyReturn {
 							a.chromeOpen()
 						}
 					}},
-					primary(PushButton{AssignTo: &a.chromeOpenBtn, Text: "Άνοιγμα", OnClicked: a.chromeOpen}),
+					primary(PushButton{AssignTo: &a.chromeOpenBtn, Text: T("Άνοιγμα"), OnClicked: a.chromeOpen}),
 				},
 			},
 		),
@@ -205,22 +233,20 @@ func (a *app) chromePage(section Font, muted walk.Color) Composite {
 				AssignTo: &chromeMigrateBox,
 				Layout:   VBox{MarginsZero: true, Spacing: 0},
 				Children: []Widget{
-					stepButton(1, "Σελιδοδείκτες, ιστορικό, κωδικοί, cookies, αυτόματη συμπλήρωση, επεκτάσεις και ρυθμίσεις πάνε στο κλειδωμένο, με έλεγχο ότι ήρθαν όλα.", "Μεταφορά", true, false,
-						PushButton{AssignTo: &a.chromeSteps[0], Text: "1. Μεταφορά όλου του προφίλ…", OnClicked: a.chromeMigrateWizard}),
-					stepButton(2, "Μετά τον έλεγχο σβήνονται οριστικά (7 περάσματα) από το κανονικό προφίλ· το κανονικό browser ανοίγει πια άδειο.", "Σβήσιμο", false, false,
-						PushButton{AssignTo: &a.chromeSteps[1], Text: "2. Σβήσιμο από το κανονικό προφίλ…", OnClicked: a.wipeNormalProfile}),
-					stepButton(3, "Οι συντομεύσεις (επιφάνεια, Έναρξη, γραμμή εργασιών) και οι σύνδεσμοι από άλλα προγράμματα ανοίγουν το κλειδωμένο.", "Ρύθμιση", false, true,
-						PushButton{AssignTo: &a.chromeSteps[2], Text: "3. Συντομεύσεις και σύνδεσμοι…", OnClicked: a.chromeTakeOver}),
+					stepButton(1, T("Σελιδοδείκτες, ιστορικό, κωδικοί, cookies, αυτόματη συμπλήρωση, επεκτάσεις και ρυθμίσεις πάνε στο κλειδωμένο, με έλεγχο ότι ήρθαν όλα."), T("Μεταφορά"), true, false,
+						PushButton{AssignTo: &a.chromeSteps[0], Text: T("1. Μεταφορά όλου του προφίλ…"), OnClicked: a.chromeMigrateWizard}),
+					stepButton(2, T("Μετά τον έλεγχο σβήνονται οριστικά (7 περάσματα) από το κανονικό προφίλ· το κανονικό browser ανοίγει πια άδειο."), T("Σβήσιμο"), false, false,
+						PushButton{AssignTo: &a.chromeSteps[1], Text: T("2. Σβήσιμο από το κανονικό προφίλ…"), OnClicked: a.wipeNormalProfile}),
+					stepButton(3, T("Οι συντομεύσεις (επιφάνεια, Έναρξη, γραμμή εργασιών) και οι σύνδεσμοι από άλλα προγράμματα ανοίγουν το κλειδωμένο."), T("Ρύθμιση"), false, true,
+						PushButton{AssignTo: &a.chromeSteps[2], Text: T("3. Συντομεύσεις και σύνδεσμοι…"), OnClicked: a.chromeTakeOver}),
 					VSpacer{Size: 8},
 					pillRow(
-						PushButton{Text: "Σβήσιμο αρχείου CSV κωδικών…", OnClicked: a.chromeShredCSV},
-						PushButton{Text: "Επαναφορά…", OnClicked: a.chromeRestore},
+						PushButton{Text: T("Σβήσιμο αρχείου CSV κωδικών…"), OnClicked: a.chromeShredCSV},
+						PushButton{Text: T("Επαναφορά…"), OnClicked: a.chromeRestore},
 					),
 				},
 			},
-			TextLabel{TextColor: muted, MinSize: Size{Width: 300}, Text: "ΣΥΓΧΡΟΝΙΣΜΟΣ: αν είναι ανοιχτός (λογαριασμός Google/Microsoft/Brave), ο πάροχος κρατά αντίγραφο των σελιδοδεικτών, του ιστορικού και των κωδικών. Κλείσ' τον ή βάλε φράση πρόσβασης συγχρονισμού.\n" +
-				"Σύνδεσμοι που ανοίγουν άλλα προγράμματα πάνε στο ΚΑΝΟΝΙΚΟ browser, εκτός αν διαλέξεις το «(κλειδωμένο)» ως προεπιλογή στις Ρυθμίσεις των Windows.\n" +
-				"Σε άλλον υπολογιστή ή μετά από επαναφορά κωδικού Windows μπορεί να χαθούν κωδικοί και cookies. Όσο είναι ξεκλείδωτο, το προφίλ είναι ακρυπτογράφητο σε προστατευμένο φάκελο του λογαριασμού σου."},
+			TextLabel{TextColor: muted, MinSize: Size{Width: 300}, Text: T("ΣΥΓΧΡΟΝΙΣΜΟΣ: αν είναι ανοιχτός (λογαριασμός Google/Microsoft/Brave), ο πάροχος κρατά αντίγραφο των σελιδοδεικτών, του ιστορικού και των κωδικών. Κλείσ' τον ή βάλε φράση πρόσβασης συγχρονισμού.\nΣύνδεσμοι που ανοίγουν άλλα προγράμματα πάνε στο ΚΑΝΟΝΙΚΟ browser, εκτός αν διαλέξεις το «(κλειδωμένο)» ως προεπιλογή στις Ρυθμίσεις των Windows.\nΣε άλλον υπολογιστή ή μετά από επαναφορά κωδικού Windows μπορεί να χαθούν κωδικοί και cookies. Όσο είναι ξεκλείδωτο, το προφίλ είναι ακρυπτογράφητο σε προστατευμένο φάκελο του λογαριασμού σου.")},
 		),
 	)
 }
@@ -252,9 +278,9 @@ func (a *app) refreshChrome() {
 	a.chromeSetup.SetVisible(st == vaultNotSetup)
 	a.chromeLocked.SetVisible(st == vaultLocked || a.chromeRecovering)
 	if !a.chromeRecovering {
-		a.chromeOpenBtn.SetText("Άνοιγμα " + b.name)
+		a.chromeOpenBtn.SetText(Tf("Άνοιγμα %s", b.name))
 	}
-	a.chromeSetupBtn.SetText("Ενεργοποίηση κλειδωμένου " + b.name)
+	a.chromeSetupBtn.SetText(Tf("Ενεργοποίηση κλειδωμένου %s", b.name))
 	if chromeLockNowBtn != nil && chromeLockNowBtn.Visible() != running {
 		chromeLockNowBtn.SetVisible(running)
 		a.hdrWide = 0 // the header's pills changed: fit them again
@@ -290,11 +316,11 @@ func (a *app) chromeDoSetup() {
 		return
 	}
 	if p1 != p2 {
-		a.warn("Οι δύο κωδικοί δεν ταιριάζουν.")
+		a.warn(T("Οι δύο κωδικοί δεν ταιριάζουν."))
 		return
 	}
 	b, v := a.br(), a.vault
-	a.run("Ενεργοποίηση κλειδωμένου "+b.name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(Tf("Ενεργοποίηση κλειδωμένου %s…", b.name), func(ctx context.Context, prog core.Progress) (string, error) {
 		if _, err := v.setup(p1); err != nil {
 			return "", err
 		}
@@ -303,7 +329,7 @@ func (a *app) chromeDoSetup() {
 			a.chromePw2.SetText("")
 			a.refreshChrome()
 		})
-		return "Έτοιμο. Από εδώ και πέρα άνοιγε το " + b.name + " από το Zzip (ή από τη συντόμευση).\n\nΧΩΡΙΣ τον κωδικό τα δεδομένα του δεν ανακτώνται.", nil
+		return Tf("Έτοιμο. Από εδώ και πέρα άνοιγε το %s από το Zzip (ή από τη συντόμευση).\n\nΧΩΡΙΣ τον κωδικό τα δεδομένα του δεν ανακτώνται.", b.name), nil
 	})
 }
 
@@ -327,11 +353,19 @@ func (a *app) chromeOpenWith(pw string) {
 	b, v := a.br(), a.vault
 	exe := findBrowser(b)
 	if exe == "" {
-		a.warn("Δεν βρέθηκε το " + b.name + " στη θέση που το εγκαθιστά ο κατασκευαστής.")
+		a.warn(Tf("Δεν βρέθηκε το %s στη θέση που το εγκαθιστά ο κατασκευαστής.", b.name))
 		return
 	}
-	if err := verifyPublisher(exe, browserPublishers[b.id]); err != nil {
-		a.warn("Δεν ανοίγω το ξεκλείδωτο προφίλ με το\n" + exe + "\n\n" + err.Error() + ".\n\nΊσως κάποιο πρόγραμμα το αντικατέστησε. Εγκατέστησε ξανά το " + b.name + " από την επίσημη σελίδα.")
+	// held (no write/delete sharing) from this check until the browser has started
+	held, err := holdExe(exe)
+	if err == nil {
+		err = verifyPublisher(exe, browserPublishers[b.id])
+	}
+	if err != nil {
+		if held != 0 {
+			windows.CloseHandle(held)
+		}
+		a.warn(Tf("Δεν ανοίγω το ξεκλείδωτο προφίλ με το\n%s\n\n%s.\n\nΊσως κάποιο πρόγραμμα το αντικατέστησε. Εγκατέστησε ξανά το %s από την επίσημη σελίδα.", exe, errText(err), b.name))
 		return
 	}
 	var urls []string
@@ -339,7 +373,8 @@ func (a *app) chromeOpenWith(pw string) {
 		urls = []string{chromePendingURL.url}
 	}
 	gen := a.lockGen
-	a.run("Ξεκλείδωμα του "+b.name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(Tf("Ξεκλείδωμα του %s…", b.name), func(ctx context.Context, prog core.Progress) (string, error) {
+		defer windows.CloseHandle(held) // after launchChrome: the image is mapped by then
 		id, err := v.unlock(pw)
 		if err != nil {
 			return "", err
@@ -348,7 +383,7 @@ func (a *app) chromeOpenWith(pw string) {
 		a.mw.Synchronize(func() { staleCh <- gen != a.lockGen })
 		if ctx.Err() != nil || <-staleCh || verifyPublisher(exe, browserPublishers[b.id]) != nil {
 			v.lock(context.Background(), id, nil) // panic meanwhile, or the browser changed: never launch
-			return "", errors.New("ακυρώθηκε: το " + b.name + " κλείδωσε ξανά")
+			return "", errors.New(Tf("ακυρώθηκε: το %s κλείδωσε ξανά", b.name))
 		}
 		noBackground(v.live())
 		procs, h, err := launchChrome(exe, v.live(), urls)
@@ -372,7 +407,7 @@ func (a *app) chromeOpenWith(pw string) {
 			}
 			a.refreshChrome()
 		})
-		return quietPrefix + "Το " + b.name + " άνοιξε ξεκλείδωτο. Θα κλειδώσει μόλις το κλείσεις.", nil
+		return quietPrefix + Tf("Το %s άνοιξε ξεκλείδωτο. Θα κλειδώσει μόλις το κλείσεις.", b.name), nil
 	})
 }
 
@@ -398,19 +433,19 @@ func (a *app) chromeRelock(r *chromeRun) {
 		return // chromeLockNow is already on it
 	}
 	name := browserByID(r.browser).name
-	a.runThen("Κλείδωμα του "+name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tf("Κλείδωμα του %s…", name), func(ctx context.Context, prog core.Progress) (string, error) {
 		if err := r.vault.lock(context.Background(), r.id, prog); err != nil {
 			r.locking.Store(false) // the watcher tries again; the profile stays as it is
-			return "", fmt.Errorf("Το %s ΔΕΝ κλειδώθηκε: %w", name, err)
+			return "", fmt.Errorf(T("Το %s ΔΕΝ κλειδώθηκε: %w"), name, err)
 		}
 		r.finish(nil)
 		actRecord(actLock, areaBrowser)
-		return quietPrefix + "Το " + name + " κλειδώθηκε: κωδικοί, ιστορικό και cookies είναι κρυπτογραφημένα.", nil
+		return quietPrefix + Tf("Το %s κλειδώθηκε: κωδικοί, ιστορικό και cookies είναι κρυπτογραφημένα.", name), nil
 	}, func() {
 		a.chrome = nil
 		a.refreshChrome()
 		if a.tray != nil {
-			a.tray.ShowInfo(appName, "Το "+name+" κλειδώθηκε.")
+			a.tray.ShowInfo(appName, Tf("Το %s κλειδώθηκε.", name))
 		}
 		a.chromeCSVAfterImport(r.browser)
 		if a.chromeOnly && !a.mw.Visible() {
@@ -430,9 +465,9 @@ func (a *app) chromeRecover() { a.chromeRecoverFirst("") }
 func (a *app) chromeRecoverFix(id string) {
 	switch {
 	case a.chrome != nil || a.busy:
-		a.setStatus("Περίμενε να τελειώσει ό,τι τρέχει (ή κλείσε το browser) και πάτα ξανά «Διόρθωσε».")
+		a.setStatus(T("Περίμενε να τελειώσει ό,τι τρέχει (ή κλείσε το browser) και πάτα ξανά «Διόρθωσε»."))
 	case !a.chromeRecoverFirst(id):
-		a.setStatus("Δεν βρέθηκε ξεκλείδωτο υπόλοιπο: το προφίλ είναι κλειδωμένο.")
+		a.setStatus(T("Δεν βρέθηκε ξεκλείδωτο υπόλοιπο: το προφίλ είναι κλειδωμένο."))
 	}
 }
 
@@ -482,11 +517,11 @@ func (a *app) chromeRecoverFirst(prefer string) bool {
 	}
 	switch a.chromeLeftoverChoice(name, sessionPw != "") {
 	case 1: // shred (confirmed twice), no password needed
-		a.runThen("Σβήσιμο του ξεκλείδωτου υπολοίπου του "+name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+		a.runThen(Tf("Σβήσιμο του ξεκλείδωτου υπολοίπου του %s…", name), func(ctx context.Context, prog core.Progress) (string, error) {
 			if err := v.discardLive(); err != nil {
 				return "", err
 			}
-			return "Το ξεκλείδωτο υπόλοιπο του " + name + " σβήστηκε οριστικά. Το κλειδωμένο προφίλ είναι όπως στο τελευταίο κλείδωμα.", nil
+			return Tf("Το ξεκλείδωτο υπόλοιπο του %s σβήστηκε οριστικά. Το κλειδωμένο προφίλ είναι όπως στο τελευταίο κλείδωμα.", name), nil
 		}, func() {
 			a.chromeRecover() // another browser may also have been left open
 			a.refreshChrome()
@@ -495,7 +530,7 @@ func (a *app) chromeRecoverFirst(prefer string) bool {
 		a.chromeRecoverWith(sessionPw)
 	case 3: // relock with the browser's password, typed on the page
 		a.chromeLocked.SetVisible(true)
-		a.chromeOpenBtn.SetText("Κλείδωμα τώρα")
+		a.chromeOpenBtn.SetText(T("Κλείδωμα τώρα"))
 		a.chromeRecovering = true
 		a.chromePw.SetFocus()
 	}
@@ -518,22 +553,19 @@ func (a *app) chromeLeftoverChoice(name string, haveSession bool) int {
 		choice = 1
 		dlg.Accept()
 	}
-	relock := PushButton{Text: "Κλείδωμα ξανά με τον κωδικό…", OnClicked: pick(3)}
+	relock := PushButton{Text: T("Κλείδωμα ξανά με τον κωδικό…"), OnClicked: pick(3)}
 	if haveSession {
-		relock = PushButton{Text: "Κλείδωμα ξανά (κωδικός συνεδρίας)", OnClicked: pick(2)}
+		relock = PushButton{Text: T("Κλείδωμα ξανά (κωδικός συνεδρίας)"), OnClicked: pick(2)}
 	}
-	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, DefaultButton: &laterBtn, CancelButton: &laterBtn, Title: "Ξεκλείδωτο υπόλοιπο του " + name,
+	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, DefaultButton: &laterBtn, CancelButton: &laterBtn, Title: Tf("Ξεκλείδωτο υπόλοιπο του %s", name),
 		Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 520},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			TextLabel{MinSize: Size{Width: 480}, MaxSize: Size{Width: 480}, Text: "Το προφίλ του " + name + " έμεινε ΞΕΚΛΕΙΔΩΤΟ στον δίσκο (π.χ. από διακοπή ρεύματος ή κόλλημα).\n\n" +
-				"«Κλείδωμα ξανά»: κρατά και τις αλλαγές, αλλά θέλει τον κωδικό.\n\n" +
-				"«Σβήσε το ξεκλείδωτο υπόλοιπο»: σβήνεται οριστικά (7 περάσματα), χωρίς κωδικό. Ό,τι άλλαξε από το τελευταίο κλείδωμα (νέο ιστορικό, κωδικοί, συνδέσεις) ΧΑΝΕΤΑΙ· το κλειδωμένο προφίλ μένει όπως ήταν.\n\n" +
-				"«Αργότερα»: δεν αλλάζει τίποτα· θα ξαναρωτηθείς."},
+			TextLabel{MinSize: Size{Width: 480}, MaxSize: Size{Width: 480}, Text: Tf("Το προφίλ του %s έμεινε ΞΕΚΛΕΙΔΩΤΟ στον δίσκο (π.χ. από διακοπή ρεύματος ή κόλλημα).\n\n«Κλείδωμα ξανά»: κρατά και τις αλλαγές, αλλά θέλει τον κωδικό.\n\n«Σβήσε το ξεκλείδωτο υπόλοιπο»: σβήνεται οριστικά (7 περάσματα), χωρίς κωδικό. Ό,τι άλλαξε από το τελευταίο κλείδωμα (νέο ιστορικό, κωδικοί, συνδέσεις) ΧΑΝΕΤΑΙ· το κλειδωμένο προφίλ μένει όπως ήταν.\n\n«Αργότερα»: δεν αλλάζει τίποτα· θα ξαναρωτηθείς.", name)},
 			pillRow(
 				relock,
-				dangerPill(PushButton{Text: "Σβήσε το ξεκλείδωτο υπόλοιπο του browser…", OnClicked: shred}),
-				PushButton{AssignTo: &laterBtn, Text: "Αργότερα", OnClicked: pick(0)},
+				dangerPill(PushButton{Text: T("Σβήσε το ξεκλείδωτο υπόλοιπο του browser…"), OnClicked: shred}),
+				PushButton{AssignTo: &laterBtn, Text: T("Αργότερα"), OnClicked: pick(0)},
 			),
 		}}).Run(a.mw); err != nil {
 		return 0
@@ -543,7 +575,7 @@ func (a *app) chromeLeftoverChoice(name string, haveSession bool) int {
 
 func (a *app) chromeRecoverWith(pw string) {
 	v, name := a.vault, a.br().name
-	a.runThen("Κλείδωμα του "+name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tf("Κλείδωμα του %s…", name), func(ctx context.Context, prog core.Progress) (string, error) {
 		id, err := v.key(pw)
 		if err != nil {
 			return "", err
@@ -551,7 +583,7 @@ func (a *app) chromeRecoverWith(pw string) {
 		if err := v.lock(ctx, id, prog); err != nil {
 			return "", err
 		}
-		return quietPrefix + "Το " + name + " κλειδώθηκε.", nil
+		return quietPrefix + Tf("Το %s κλειδώθηκε.", name), nil
 	}, func() {
 		a.chromeRecovering = false
 		a.chromeRecover() // another browser may also have been left open
@@ -567,11 +599,11 @@ func (a *app) chromeShortcut() {
 		desk = filepath.Join(od, "Desktop")
 	}
 	b := a.br()
-	if err := lockedShortcut(filepath.Join(desk, b.name+" (κλειδωμένο).lnk"), b); err != nil {
+	if err := lockedShortcut(filepath.Join(desk, lockedName(b.name)+".lnk"), b); err != nil {
 		a.fail(err)
 		return
 	}
-	a.setStatus("Δημιουργήθηκε η συντόμευση «" + b.name + " (κλειδωμένο)» στην επιφάνεια εργασίας.")
+	a.setStatus(Tf("Δημιουργήθηκε η συντόμευση «%s» στην επιφάνεια εργασίας.", lockedName(b.name)))
 }
 
 // lockedShortcut writes (or rewrites in place) a shortcut at lnk that runs
@@ -590,11 +622,11 @@ func lockedShortcut(lnk string, b browser) error {
 	}
 	script := "$s=(New-Object -ComObject WScript.Shell).CreateShortcut(" + q(lnk) + ");" +
 		"$s.TargetPath=" + q(exePath()) + ";$s.Arguments='--chrome '+" + q(b.id) + ";$s.IconLocation=" + q(icon+",0") +
-		";$s.Description=" + q(b.name+" με κλειδωμένο προφίλ (Zzip)") + ";$s.Save()"
+		";$s.Description=" + q(Tf("%s με κλειδωμένο προφίλ (Zzip)", b.name)) + ";$s.Save()"
 	sysDir, _ := windows.GetSystemDirectory()
 	cmd := exec.Command(filepath.Join(sysDir, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", script)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("Η συντόμευση %s δεν δημιουργήθηκε: %v %s", lnk, err, out)
+		return errors.New(Tf("Η συντόμευση %s δεν δημιουργήθηκε: %s %s", lnk, errText(err), out))
 	}
 	return nil
 }
@@ -630,22 +662,18 @@ func (a *app) wipeNormalProfile() {
 	b := a.br()
 	ud := normalUserData(b)
 	if !isDir(ud) {
-		a.setStatus("Δεν υπάρχει κανονικό προφίλ " + b.name + " σε αυτόν τον λογαριασμό.")
+		a.setStatus(Tf("Δεν υπάρχει κανονικό προφίλ %s σε αυτόν τον λογαριασμό.", b.name))
 		return
 	}
 	if isLocked(filepath.Join(ud, "lockfile")) {
-		a.warn("Το κανονικό " + b.name + " είναι ανοιχτό. Κλείσ' το εντελώς (και από την περιοχή ειδοποιήσεων) και ξαναπάτα.")
+		a.warn(Tf("Το κανονικό %s είναι ανοιχτό. Κλείσ' το εντελώς (και από την περιοχή ειδοποιήσεων) και ξαναπάτα.", b.name))
 		return
 	}
-	msg := "Θα σβηστούν ΟΡΙΣΤΙΚΑ από ΟΛΑ τα κανονικά προφίλ του " + b.name + ":\n\n" +
-		"• οι αποθηκευμένοι κωδικοί\n• το ιστορικό\n• τα cookies και οι συνδέσεις των σελίδων (θα αποσυνδεθείς παντού)\n• η αυτόματη συμπλήρωση και οι αποθηκευμένες κάρτες\n• οι ανοιχτές καρτέλες και οι αποθηκευμένες σελίδες (cache)\n\n" +
-		"Ρυθμίσεις, σελιδοδείκτες και επεκτάσεις μένουν. Το κλειδωμένο " + b.name + " του Zzip δεν επηρεάζεται.\n\n" +
-		"Έκανες ΠΡΩΤΑ εξαγωγή και εισαγωγή των κωδικών στο κλειδωμένο " + b.name + ";\n" +
-		"Αν το κανονικό προφίλ συγχρονίζεται (λογαριασμός Google/Microsoft/Brave), τα δεδομένα θα ξανακατέβουν: σβήσ' τα και από τον λογαριασμό ή βγες από τον συγχρονισμό.\n\nΣυνέχεια;"
+	msg := Tf("Θα σβηστούν ΟΡΙΣΤΙΚΑ από ΟΛΑ τα κανονικά προφίλ του %[1]s:\n\n• οι αποθηκευμένοι κωδικοί\n• το ιστορικό\n• τα cookies και οι συνδέσεις των σελίδων (θα αποσυνδεθείς παντού)\n• η αυτόματη συμπλήρωση και οι αποθηκευμένες κάρτες\n• οι ανοιχτές καρτέλες και οι αποθηκευμένες σελίδες (cache)\n\nΡυθμίσεις, σελιδοδείκτες και επεκτάσεις μένουν. Το κλειδωμένο %[1]s του Zzip δεν επηρεάζεται.\n\nΈκανες ΠΡΩΤΑ εξαγωγή και εισαγωγή των κωδικών στο κλειδωμένο %[1]s;\nΑν το κανονικό προφίλ συγχρονίζεται (λογαριασμός Google/Microsoft/Brave), τα δεδομένα θα ξανακατέβουν: σβήσ' τα και από τον λογαριασμό ή βγες από τον συγχρονισμό.\n\nΣυνέχεια;", b.name)
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
-	a.run("Σβήσιμο από το κανονικό "+b.name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(Tf("Σβήσιμο από το κανονικό %s…", b.name), func(ctx context.Context, prog core.Progress) (string, error) {
 		// link-safe: only real profile folders, nothing reached through a link or junction
 		// inside them; each file identified as it is found (Root: its profile folder)
 		var targets []core.ShredTarget
@@ -673,9 +701,9 @@ func (a *app) wipeNormalProfile() {
 			removeEmptyTree(d)
 		}
 		t := tallyShred(outs, shredBusy)
-		msg := t.message("αρχεία με κωδικούς, ιστορικό και cookies από το κανονικό " + b.name)
+		msg := t.message(Tf("αρχεία με κωδικούς, ιστορικό και cookies από το κανονικό %s", b.name))
 		if len(t.Busy) > 0 {
-			msg += "\n\nΚλείσε εντελώς το " + b.name + " (και από την περιοχή ειδοποιήσεων) και ξαναπροσπάθησε."
+			msg += "\n\n" + Tf("Κλείσε εντελώς το %s (και από την περιοχή ειδοποιήσεων) και ξαναπροσπάθησε.", b.name)
 		}
 		if t.failed() {
 			return "", errors.New(msg)

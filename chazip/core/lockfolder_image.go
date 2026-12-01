@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -43,6 +42,15 @@ const (
 	maxViewBytes = 512 << 20
 	// maxAmplify + 64 × file size: the most a file may make the decoder allocate
 	maxAmplify = 64 << 20
+	// maxThumbAmplify + 64 × file size: the same for the THUMBNAIL path, which is the
+	// one that runs by itself over a whole folder and (unlike the viewer) was never
+	// asked for by the user picture by picture. It is a quarter of maxAmplify: for a
+	// real photo the 64 × file size term is what decides (a JPEG holds about 0,3 bytes
+	// per pixel and costs about 3, so 64 × its size is ~20 × its cost), and the fixed
+	// term only ever matters for a tiny file claiming a huge picture — exactly the bomb.
+	// Without it, DecodeImage and MakeThumb on the same 49 bytes of "progressive JPEG"
+	// allocated 64 MiB each, 102 MB in all, for one thumbnail of 192 px.
+	maxThumbAmplify = 16 << 20
 	// decodeTimeout: a decoder still reading its input after this fails.
 	decodeTimeout = 8 * time.Second
 	maxJPEGScans  = 64   // progressive scans (each one walks every block)
@@ -273,17 +281,18 @@ func (d *deadlineReader) Read(p []byte) (int, error) {
 // decodeImage is the only place that decodes an image: header first, the size and
 // cost limits, then the decoder with a deadline; the result must have the size the
 // header announced. extra: what the caller allocates on top (the viewer's upright
-// copy). Besides the absolute caps, the cost may not exceed 64 MiB + 64 × the file's
+// copy). Besides the absolute caps, the cost may not exceed amplify + 64 × the file's
 // size: a tiny file claiming a huge picture (a few bytes of "progressive JPEG" or of
-// zero-filled 16-bit PNG) is refused before anything is allocated.
-func decodeImage(data []byte, budget, extra int64) (image.Image, ImageInfo, error) {
+// zero-filled 16-bit PNG) is refused before anything is allocated. amplify is
+// maxAmplify for the viewer and the tighter maxThumbAmplify for thumbnails.
+func decodeImage(data []byte, budget, extra, amplify int64) (image.Image, ImageInfo, error) {
 	in, err := ImageHeader(data)
 	if err != nil {
 		return nil, in, err
 	}
 	if int64(in.Width)*int64(in.Height) > MaxImagePixels || in.Cost > min(budget, maxDecodeBytes) ||
-		in.Cost+extra > maxAmplify+64*int64(len(data)) {
-		return nil, in, fmt.Errorf("η εικόνα είναι πολύ μεγάλη για να ανοίξει μέσα στο Zzip (%d×%d)· χρησιμοποίησε «Άνοιγμα με πρόγραμμα»", in.Width, in.Height)
+		in.Cost+extra > amplify+64*int64(len(data)) {
+		return nil, in, errors.New(msgf("η εικόνα είναι πολύ μεγάλη για να ανοίξει μέσα στο Zzip (%d×%d)· χρησιμοποίησε «Άνοιγμα με πρόγραμμα»", in.Width, in.Height))
 	}
 	img, err := lfDecoders[in.Format].decode(&deadlineReader{r: bytes.NewReader(data), until: time.Now().Add(decodeTimeout)})
 	if err != nil {
@@ -311,7 +320,7 @@ func DecodeImage(data []byte) (image.Image, error) {
 	if orient > 1 {
 		extra = 8 * int64(in.Width) * int64(in.Height) // NRGBA copy + turned copy
 	}
-	img, _, err := decodeImage(data, maxViewBytes-keep-extra, extra)
+	img, _, err := decodeImage(data, maxViewBytes-keep-extra, extra, maxAmplify)
 	if err != nil {
 		return nil, err
 	}
@@ -552,13 +561,13 @@ func MakeThumb(data []byte, size int) ([]byte, error) {
 	if et := exifThumbnail(data); et != nil { // same checks as any image
 		if in, err := ImageHeader(et); err == nil && in.Format == "jpeg" &&
 			max(in.Width, in.Height) >= size*3/4 && max(in.Width, in.Height) <= maxThumbSide {
-			if m, _, err := decodeImage(et, maxDecodeBytes, 0); err == nil {
+			if m, _, err := decodeImage(et, maxDecodeBytes, 0, maxThumbAmplify); err == nil {
 				img = m
 			}
 		}
 	}
 	if img == nil {
-		m, _, err := decodeImage(data, maxDecodeBytes, 0)
+		m, _, err := decodeImage(data, maxDecodeBytes, 0, maxThumbAmplify)
 		if err != nil {
 			return nil, err
 		}

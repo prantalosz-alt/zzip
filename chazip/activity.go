@@ -108,12 +108,23 @@ func (l *actLog) add(t time.Time, k actKind, a actArea, n int) {
 	c[k][a] = uint16(v)
 }
 
-// prune drops what is older than the kept days. Events after now are kept (a clock
-// set back must not lose them).
+// actFutureDays: buckets this many days after today are kept, further ones are dropped.
+// A clock a little ahead (a wrong time zone, a bad RTC, a VM resuming) must lose
+// nothing, but a clock that jumps years forward used to leave a bucket per hour it
+// visited, for ever: nothing deleted what was in the future, and every single event
+// re-sealed the whole log into the settings.
+const actFutureDays = 2
+
+// prune drops what is older than the kept days and what is further ahead than
+// actFutureDays. Events shortly after now are kept (a clock set back must not lose
+// them). Only the callers that pass the real clock (actRecordN, the start-up load) prune
+// the future: setScore / setPart are also called with a day in the past and must never
+// delete today's buckets.
 func (l *actLog) prune(now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.pruneLocked(now)
+	l.pruneFutureLocked(now)
 }
 
 func (l *actLog) pruneLocked(now time.Time) {
@@ -132,6 +143,30 @@ func (l *actLog) pruneLocked(now time.Time) {
 	for _, m := range l.parts {
 		for d := range m {
 			if d < day-actScoreDays+1 {
+				delete(m, d)
+			}
+		}
+	}
+}
+
+// pruneFutureLocked drops everything dated after day + actFutureDays. Caller holds mu.
+func (l *actLog) pruneFutureLocked(now time.Time) {
+	day := wallDay(now)
+	lastDay := day + actFutureDays
+	lastHour := (lastDay+1)*24 - 1 // the last hour of that day
+	for h := range l.hours {
+		if h > lastHour {
+			delete(l.hours, h)
+		}
+	}
+	for d := range l.scores {
+		if d > lastDay {
+			delete(l.scores, d)
+		}
+	}
+	for _, m := range l.parts {
+		for d := range m {
+			if d > lastDay {
 				delete(m, d)
 			}
 		}

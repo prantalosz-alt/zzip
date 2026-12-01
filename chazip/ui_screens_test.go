@@ -880,10 +880,10 @@ func TestPreviewDialogs(t *testing.T) {
 			y = p.sec("Συνεδρία εργασίας · ένας κωδικός για όλα", x, y, w) + p.gap()
 			_, y = p.check("Συνεδρία: ζήτα τον κωδικό όταν ανοίγει το Zzip", true, x, y, w)
 			y += 8
-			lw := p.b.tw(dfBody, "Λήξη συνεδρίας μετά από αδράνεια:") + 8
-			p.b.text("Λήξη συνεδρίας μετά από αδράνεια:", dfBody, uiInk, x, y+(p.fieldH()-p.b.lh(dfBody))/2, lw, alignLeft)
-			y = p.combo("30 λεπτά", x+lw, y, 160) + 8
-			return chk(x, y, w, c{"Κλείδωμα συνεδρίας με Win+L / αναστολή", true}, c{"Κλείδωσε ξανά τα αρχεία που ξεκλείδωσα όταν τελειώνει", true})
+			lw := p.b.tw(dfBody, "Διάρκεια συνεδρίας (προεπιλογή):") + 8
+			p.b.text("Διάρκεια συνεδρίας (προεπιλογή):", dfBody, uiInk, x, y+(p.fieldH()-p.b.lh(dfBody))/2, lw, alignLeft)
+			y = p.combo("30 λεπτά", x+lw, y, 200) + 8
+			return chk(x, y, w, c{"Ρώτα πόσο να κρατήσει η συνεδρία όταν ξεκινά", true}, c{"Κλείδωμα συνεδρίας με Win+L / αναστολή", true}, c{"Κλείδωσε ξανά τα αρχεία που ξεκλείδωσα όταν τελειώνει", true})
 		}) + 12
 		return p.pills([]pl{{"Αποθήκευση", rolePrimary}, {"Άκυρο", 0}}, p.x, y, p.w, true)
 	})

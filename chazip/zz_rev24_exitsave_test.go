@@ -120,8 +120,11 @@ func TestRev24JobTracker(t *testing.T) {
 	if !j.wait(5*time.Second) || !reset {
 		t.Fatal("a panicked job kept the exit waiting / onPanic not run")
 	}
-	if exitJobWait(true, false) != 0 || exitJobWait(true, true) <= 0 || exitJobWait(false, false) <= 0 {
-		t.Fatal("exitJobWait")
+	// every path has a real cap: the exit's is the longest, the shutdown's the shortest
+	// (fix25 #1: an exit with no cap hung for ever on one stuck job)
+	ex, sd, other := exitJobWait(true, false), exitJobWait(true, true), exitJobWait(false, false)
+	if ex < 60*time.Second || ex > 120*time.Second || sd <= 0 || sd >= ex || other <= 0 || other > ex {
+		t.Fatalf("exitJobWait: exit %v, shutdown %v, other %v", ex, sd, other)
 	}
 }
 

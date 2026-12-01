@@ -472,7 +472,7 @@ func processRunning(exe string) bool {
 
 func categoryNote(id string) string {
 	if id == "notepad" && processRunning("notepad.exe") {
-		return "Το Σημειωματάριο είναι ανοιχτό: κλείσ' το και ξαναψάξε για να καθαριστούν οι καρτέλες του."
+		return msg("Το Σημειωματάριο είναι ανοιχτό: κλείσ' το και ξαναψάξε για να καθαριστούν οι καρτέλες του.")
 	}
 	return ""
 }
@@ -524,8 +524,8 @@ func pagefileNote() string {
 		v, _, err := k.GetIntegerValue("ClearPageFileAtShutdown")
 		k.Close()
 		if err == nil && v == 1 {
-			return "Είναι ήδη ενεργό: τα Windows σβήνουν το αρχείο σελιδοποίησης σε κάθε τερματισμό."
+			return msg("Είναι ήδη ενεργό: τα Windows σβήνουν το αρχείο σελιδοποίησης σε κάθε τερματισμό.")
 		}
 	}
-	return "Τα Windows δεν σβήνουν το αρχείο σελιδοποίησης στον τερματισμό, οπότε μπορεί να κρατά κομμάτια από ό,τι άνοιξες." + how
+	return msg("Τα Windows δεν σβήνουν το αρχείο σελιδοποίησης στον τερματισμό, οπότε μπορεί να κρατά κομμάτια από ό,τι άνοιξες.") + msg(how)
 }

@@ -76,8 +76,8 @@ func lockArchive(p string) func() {
 type ErrEntrySavedElsewhere struct{ Name string }
 
 func (e *ErrEntrySavedElsewhere) Error() string {
-	return "το «" + filepath.Base(e.Name) + "» αποθηκεύτηκε στο μεταξύ από άλλο παράθυρο του Zzip· οι αλλαγές αυτού του παραθύρου ΔΕΝ γράφτηκαν, για να μη σβηστούν εκείνες. " +
-		"Το κείμενο μένει ανοιχτό: αντίγραψέ το και πρόσθεσέ το στο άλλο παράθυρο"
+	return msgf("το «%s» αποθηκεύτηκε στο μεταξύ από άλλο παράθυρο του Zzip· οι αλλαγές αυτού του παραθύρου ΔΕΝ γράφτηκαν, για να μη σβηστούν εκείνες. "+
+		"Το κείμενο μένει ανοιχτό: αντίγραψέ το και πρόσθεσέ το στο άλλο παράθυρο", filepath.Base(e.Name))
 }
 
 func (e *ErrEntrySavedElsewhere) Is(target error) bool { return target == ErrArchiveSwapped }

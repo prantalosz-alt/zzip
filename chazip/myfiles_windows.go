@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,6 +22,15 @@ import (
 )
 
 const pageMyFiles = 9
+
+// myFilesNote is the footnote under the list: one literal, so it is one catalogue key.
+const myFilesNote = `🔓 = ανοίγει αμέσως με τη συνεδρία (έχει ήδη ανοίξει σε αυτήν). Τα υπόλοιπα δοκιμάζονται με τον κωδικό της συνεδρίας όταν τα ανοίξεις. Η λίστα κρατιέται μόνο στη μνήμη (μόνο διαδρομές) και δεν γράφεται πουθενά. Δεν μπαίνει σε συντομεύσεις, junctions, φακέλους των Windows και προγραμμάτων ή στο AppData.`
+
+// zzipCount is «%d αρχεία .zzip» with the form that fits n, for the status lines that
+// put something else after the count.
+func zzipCount(n int) string {
+	return Tn(n, "%d αρχείο .zzip", "%d αρχεία .zzip")
+}
 
 type myFilesModel struct {
 	walk.TableModelBase
@@ -94,36 +102,34 @@ func (a *app) myFilesPage(section Font, muted walk.Color) Composite {
 		Layout:     VBox{Margins: Margins{Left: 20, Top: 18, Right: 20, Bottom: 18}, Spacing: 8},
 		Children: []Widget{
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				LineEdit{AssignTo: &mf.search, CueBanner: "Αναζήτηση (όνομα ή φάκελος)", OnTextChanged: a.myFilesFilter},
-				PushButton{AssignTo: &mf.scanBtn, Text: "Σάρωση", OnClicked: a.myFilesScanToggle},
+				LineEdit{AssignTo: &mf.search, CueBanner: T("Αναζήτηση (όνομα ή φάκελος)"), OnTextChanged: a.myFilesFilter},
+				PushButton{AssignTo: &mf.scanBtn, Text: T("Σάρωση"), OnClicked: a.myFilesScanToggle},
 			}},
 			pillRow(
-				PushButton{Text: "Πρόσθεσε φάκελο / δίσκο…", OnClicked: a.myFilesAddRoot},
-				PushButton{Text: "Προεπιλογή", OnClicked: func() { setSetting("MyFilesRoots", ""); a.myFilesScan() }},
+				PushButton{Text: T("Πρόσθεσε φάκελο / δίσκο…"), OnClicked: a.myFilesAddRoot},
+				PushButton{Text: T("Προεπιλογή"), OnClicked: func() { setSetting("MyFilesRoots", ""); a.myFilesScan() }},
 			),
 			Label{AssignTo: &mf.roots, TextColor: muted, EllipsisMode: EllipsisEnd},
-			uiEmpty(&mf.empty, iconSearch, "Δεν βρέθηκαν αρχεία .zzip",
-				"Κανένα κλειδωμένο αρχείο στους φακέλους που κοιτάζει η σάρωση. Πρόσθεσε κι άλλον φάκελο ή δίσκο.",
-				PushButton{Text: "Πρόσθεσε φάκελο / δίσκο…", OnClicked: a.myFilesAddRoot}),
+			uiEmpty(&mf.empty, iconSearch, T("Δεν βρέθηκαν αρχεία .zzip"),
+				T("Κανένα κλειδωμένο αρχείο στους φακέλους που κοιτάζει η σάρωση. Πρόσθεσε κι άλλον φάκελο ή δίσκο."),
+				PushButton{Text: T("Πρόσθεσε φάκελο / δίσκο…"), OnClicked: a.myFilesAddRoot}),
 			TableView{
 				AssignTo: &mf.tv, Model: mf.model, AlternatingRowBG: true, LastColumnStretched: true,
 				MinSize: Size{Height: 300},
 				Columns: []TableViewColumn{
-					{Title: "Όνομα", Width: 230},
-					{Title: "Φάκελος", Width: 260},
-					{Title: "Μέγεθος", Width: 80, Alignment: AlignFar},
-					{Title: "Τροποποίηση", Width: 120},
+					{Title: T("Όνομα"), Width: 230},
+					{Title: T("Φάκελος"), Width: 260},
+					{Title: T("Μέγεθος"), Width: 80, Alignment: AlignFar},
+					{Title: T("Τροποποίηση"), Width: 120},
 				},
 				OnItemActivated: func() { safely(a.myFilesOpen) },
 			},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 				Label{AssignTo: &mf.count, TextColor: muted},
 				HSpacer{},
-				primary(PushButton{Text: "Άνοιγμα", OnClicked: func() { safely(a.myFilesOpen) }}),
+				primary(PushButton{Text: T("Άνοιγμα"), OnClicked: func() { safely(a.myFilesOpen) }}),
 			}},
-			TextLabel{Text: "🔓 = ανοίγει αμέσως με τη συνεδρία (έχει ήδη ανοίξει σε αυτήν). Τα υπόλοιπα δοκιμάζονται με τον κωδικό της συνεδρίας όταν τα ανοίξεις. " +
-				"Η λίστα κρατιέται μόνο στη μνήμη (μόνο διαδρομές) και δεν γράφεται πουθενά. Δεν μπαίνει σε συντομεύσεις, junctions, φακέλους των Windows και προγραμμάτων ή στο AppData.",
-				TextColor: muted},
+			TextLabel{Text: T(myFilesNote), TextColor: muted},
 		},
 	}
 }
@@ -148,7 +154,7 @@ func (a *app) myFilesScanToggle() {
 }
 
 func (a *app) myFilesAddRoot() {
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Φάκελος ή δίσκος για «Τα αρχεία μου»"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Φάκελος ή δίσκος για «Τα αρχεία μου»")}
 	if ok, _ := dlg.ShowBrowseFolder(a.mw); !ok {
 		return
 	}
@@ -174,15 +180,15 @@ func (a *app) myFilesScan() {
 	ctx, cancel := context.WithCancel(context.Background())
 	mf.cancel, mf.scanning, mf.scannedOnce = cancel, true, true
 	mf.all = nil
-	mf.scanBtn.SetText("Διακοπή")
+	mf.scanBtn.SetText(T("Διακοπή"))
 	if mf.empty != nil {
 		mf.empty.SetVisible(false)
 		mf.tv.SetVisible(true)
 	}
 	roots := a.myFilesRoots()
-	where := "Ψάχνω σε: " + strings.Join(roots, " · ")
+	where := Tf("Ψάχνω σε: %s", strings.Join(roots, " · "))
 	if d := fixedDrives(); len(d) > 0 {
-		where += "   (άλλοι δίσκοι: " + strings.Join(d, " ") + ": πρόσθεσέ τους αν θέλεις)"
+		where = Tf("Ψάχνω σε: %s   (άλλοι δίσκοι: %s: πρόσθεσέ τους αν θέλεις)", strings.Join(roots, " · "), strings.Join(d, " "))
 	}
 	mf.roots.SetText(where)
 	mf.scanStarted = time.Now()
@@ -213,12 +219,12 @@ func (a *app) myFilesScan() {
 				return // a newer scan replaced this one
 			}
 			mf.scanning = false
-			mf.scanBtn.SetText("Σάρωση")
+			mf.scanBtn.SetText(T("Σάρωση"))
 			took := time.Since(mf.scanStarted).Round(100 * time.Millisecond)
 			if err != nil {
-				mf.count.SetText(fmt.Sprintf("%d αρχεία .zzip (η σάρωση σταμάτησε)", len(mf.all)))
+				mf.count.SetText(Tn(len(mf.all), "%d αρχείο .zzip (η σάρωση σταμάτησε)", "%d αρχεία .zzip (η σάρωση σταμάτησε)"))
 			} else {
-				mf.count.SetText(fmt.Sprintf("%d αρχεία .zzip · σάρωση σε %v", len(mf.all), took))
+				mf.count.SetText(Tf("%s · σάρωση σε %v", zzipCount(len(mf.all)), took))
 			}
 			empty := len(mf.all) == 0 // nothing found: the empty state instead of an empty table
 			mf.empty.SetVisible(empty)
@@ -239,11 +245,11 @@ func (a *app) myFilesFilter() {
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Mod.After(rows[j].Mod) })
 	mf.model.rows = rows
 	mf.model.PublishRowsReset()
-	state := ""
 	if mf.scanning {
-		state = " · ψάχνω…"
+		mf.count.SetText(Tf("%d από %s · ψάχνω…", len(rows), zzipCount(len(mf.all))))
+		return
 	}
-	mf.count.SetText(fmt.Sprintf("%d από %d αρχεία .zzip%s", len(rows), len(mf.all), state))
+	mf.count.SetText(Tf("%d από %s", len(rows), zzipCount(len(mf.all))))
 }
 
 // refreshMyFiles updates the 🔓 marks (the session knows these archives' keys).

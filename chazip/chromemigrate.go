@@ -219,17 +219,17 @@ func verifyCounts(src, got profileCounts) []string {
 	var bad []string
 	cmp := func(what string, a, b int) {
 		if a != b {
-			bad = append(bad, fmt.Sprintf("%s: %d αντί για %d", what, b, a))
+			bad = append(bad, Tf("%s: %d αντί για %d", what, b, a))
 		}
 	}
-	cmp("σελιδοδείκτες", src.Bookmarks, got.Bookmarks)
-	cmp("ιστορικό", src.History, got.History)
-	cmp("κωδικοί", src.Passwords, got.Passwords)
+	cmp(T("σελιδοδείκτες"), src.Bookmarks, got.Bookmarks)
+	cmp(T("ιστορικό"), src.History, got.History)
+	cmp(T("κωδικοί"), src.Passwords, got.Passwords)
 	cmp("cookies", src.Cookies, got.Cookies)
-	cmp("αυτόματη συμπλήρωση", src.Autofill, got.Autofill)
+	cmp(T("αυτόματη συμπλήρωση"), src.Autofill, got.Autofill)
 	for _, f := range chromeKeyFiles {
 		if h, ok := src.Digests[f]; ok && got.Digests[f] != h {
-			bad = append(bad, f+": διαφορετικό περιεχόμενο")
+			bad = append(bad, Tf("%s: διαφορετικό περιεχόμενο", f))
 		}
 	}
 	return bad
@@ -245,7 +245,7 @@ func pruneLocalState(b []byte, keep []string) ([]byte, error) {
 		return nil, err
 	}
 	if m == nil {
-		return nil, errors.New("το Local State δεν είναι αντικείμενο JSON")
+		return nil, errors.New(T("το Local State δεν είναι αντικείμενο JSON"))
 	}
 	in := map[string]bool{}
 	for _, k := range keep {
@@ -312,14 +312,14 @@ func linkOrJunction(m fs.FileMode) bool { return m&(fs.ModeSymlink|fs.ModeIrregu
 // into dst (a new folder), skipping caches and lock files (chromeExclude) and any link.
 func copyUserData(src, dst string, profiles []string) (files int, bytes int64, err error) {
 	if _, err := os.Lstat(dst); err == nil {
-		return 0, 0, fmt.Errorf("υπάρχει ήδη: %s", dst)
+		return 0, 0, errors.New(Tf("υπάρχει ήδη: %s", dst))
 	}
 	if err := os.MkdirAll(dst, 0o700); err != nil {
 		return 0, 0, err
 	}
 	ls, err := os.ReadFile(filepath.Join(src, "Local State"))
 	if err != nil {
-		return 0, 0, fmt.Errorf("δεν διαβάζεται το Local State (εκεί είναι το κλειδί των κωδικών): %w", err)
+		return 0, 0, fmt.Errorf(T("δεν διαβάζεται το Local State (εκεί είναι το κλειδί των κωδικών): %w"), err)
 	}
 	if ls, err = pruneLocalState(ls, profiles); err != nil {
 		return 0, 0, fmt.Errorf("Local State: %w", err)
@@ -330,11 +330,11 @@ func copyUserData(src, dst string, profiles []string) (files int, bytes int64, e
 	files++
 	for _, p := range profiles {
 		if !validProfileDir(p) || notMigratable(p) {
-			return files, bytes, fmt.Errorf("άκυρο προφίλ %q", p)
+			return files, bytes, errors.New(Tf("άκυρο προφίλ %q", p))
 		}
 		root := filepath.Join(src, p)
 		if st, err := os.Lstat(root); err != nil || !st.IsDir() || linkOrJunction(st.Mode()) {
-			return files, bytes, fmt.Errorf("δεν βρέθηκε το προφίλ %s", p)
+			return files, bytes, errors.New(Tf("δεν βρέθηκε το προφίλ %s", p))
 		}
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -534,7 +534,7 @@ func normalProfileDirs(ud string) []string {
 // "Microsoft Edge Passwords.csv", "Brave Passwords (1).csv", localized «Κωδικοί…»).
 func isPasswordCSV(name string) bool {
 	n := strings.ToLower(name)
-	return strings.HasSuffix(n, ".csv") && (strings.Contains(n, "password") || strings.Contains(n, "κωδικ"))
+	return strings.HasSuffix(n, ".csv") && (strings.Contains(n, "password") || strings.Contains(n, csvPasswordWord))
 }
 
 // newPasswordCSVs: password exports in dirs written at or after since (top level only,
@@ -700,6 +700,9 @@ func stripControl(s string) string {
 	}, s)
 }
 
+// csvPasswordWord is matched against a file name on disk ("κωδικοί.csv"), never shown.
+const csvPasswordWord = "κωδικ"
+
 // regValue: one string value under HKEY_CURRENT_USER.
 type regValue struct{ Key, Name, Value string }
 
@@ -707,7 +710,7 @@ type regValue struct{ Key, Name, Value string }
 // RegisteredApplications value name for one browser ("chrome" → ZzipChromeURL…).
 func chromeHandlerNames(id, name string) (progID, client, regApp string) {
 	t := strings.ToUpper(id[:1]) + id[1:]
-	return "Zzip" + t + "URL", `Software\Clients\StartMenuInternet\Zzip` + t, "Zzip " + name + " (κλειδωμένο)"
+	return "Zzip" + t + "URL", `Software\Clients\StartMenuInternet\Zzip` + t, "Zzip " + name + lockedSuffix
 }
 
 // urlHandlerPlan: every registry value «Άνοιγμα συνδέσμων στο κλειδωμένο …» writes. All
@@ -715,12 +718,12 @@ func chromeHandlerNames(id, name string) (progID, client, regApp string) {
 // locked browser in Settings → Default apps, where only the user can pick it.
 func urlHandlerPlan(id, name, exe, icon string) []regValue {
 	progID, client, regApp := chromeHandlerNames(id, name)
-	title := name + " (κλειδωμένο)"
+	title := lockedName(name)
 	cls := `Software\Classes\` + progID
 	open := chromeURLCommand(exe, id) // the link after --single-argument: one URL, never switches
 	return []regValue{
-		{cls, "", title + ": σύνδεσμος"},
-		{cls, "FriendlyTypeName", title + ": σύνδεσμος"},
+		{cls, "", Tf("%s: σύνδεσμος", title)},
+		{cls, "FriendlyTypeName", Tf("%s: σύνδεσμος", title)},
 		{cls + `\DefaultIcon`, "", icon + ",0"},
 		{cls + `\shell\open\command`, "", open},
 		{cls + `\Application`, "ApplicationName", title},
@@ -729,7 +732,7 @@ func urlHandlerPlan(id, name, exe, icon string) []regValue {
 		{client + `\DefaultIcon`, "", icon + ",0"},
 		{client + `\shell\open\command`, "", `"` + exe + `" --chrome ` + id},
 		{client + `\Capabilities`, "ApplicationName", title},
-		{client + `\Capabilities`, "ApplicationDescription", "Το " + name + " με προφίλ κλειδωμένο από το Zzip: ζητά κωδικό πριν ανοίξει."},
+		{client + `\Capabilities`, "ApplicationDescription", Tf("Το %s με προφίλ κλειδωμένο από το Zzip: ζητά κωδικό πριν ανοίξει.", name)},
 		{client + `\Capabilities`, "ApplicationIcon", icon + ",0"},
 		{client + `\Capabilities\URLAssociations`, "http", progID},
 		{client + `\Capabilities\URLAssociations`, "https", progID},
@@ -858,7 +861,7 @@ func tallyShred(outs []core.ShredOutcome, busy func(error) bool) shredTally {
 			t.Gone++
 			why := o.Reason
 			if why == "" {
-				why = "διαγράφηκε χωρίς αντικατάσταση"
+				why = T("διαγράφηκε χωρίς αντικατάσταση")
 			}
 			t.DeletedOnly = append(t.DeletedOnly, name+": "+why)
 		case errors.Is(o.Err, core.ErrShredSwapped):
@@ -866,11 +869,11 @@ func tallyShred(outs []core.ShredOutcome, busy func(error) bool) shredTally {
 		case busy != nil && busy(o.Err):
 			t.Busy = append(t.Busy, name)
 		case errors.Is(o.Err, core.ErrShredNoIdentity):
-			t.Failed = append(t.Failed, name+": "+core.ErrShredNoIdentity.Error())
+			t.Failed = append(t.Failed, name+": "+errText(core.ErrShredNoIdentity))
 		case errors.Is(o.Err, core.ErrShredNameKept):
-			t.Failed = append(t.Failed, name+": "+core.ErrShredNameKept.Error())
+			t.Failed = append(t.Failed, name+": "+errText(core.ErrShredNameKept))
 		default:
-			t.Failed = append(t.Failed, name+": "+o.Err.Error())
+			t.Failed = append(t.Failed, name+": "+errText(o.Err))
 		}
 	}
 	return t
@@ -893,15 +896,15 @@ func (t shredTally) message(what string) string {
 		n := min(len(l), 6)
 		fmt.Fprintf(&b, "%s (%d):\n%s", head, len(l), strings.Join(l[:n], "\n"))
 		if len(l) > n {
-			fmt.Fprintf(&b, "\n… και άλλα %d", len(l)-n)
+			b.WriteString(Tf("\n… και άλλα %d", len(l)-n))
 		}
 	}
 	if t.Overwritten > 0 || (len(t.DeletedOnly) == 0 && !t.failed()) {
-		fmt.Fprintf(&b, "Σβήστηκαν οριστικά %d %s (γράφτηκαν από πάνω πριν σβηστούν).", t.Overwritten, what)
+		b.WriteString(Tf("Σβήστηκαν οριστικά %d %s (γράφτηκαν από πάνω πριν σβηστούν).", t.Overwritten, what))
 	}
-	list("Μόνο διαγράφηκαν, χωρίς να γραφτούν από πάνω (αρχεία cloud/OneDrive, συμπιεσμένα ή με κι άλλα ονόματα): τα δεδομένα τους ίσως μένουν στον δίσκο ή στο cloud", t.DeletedOnly)
-	list("Δεν πειράχτηκαν, γιατί ένας φάκελος στη διαδρομή τους άλλαξε μετά τον έλεγχο (έγινε σύνδεσμος ή junction)", t.Swapped)
-	list("Δεν σβήστηκαν, γιατί είναι ανοιχτά σε άλλο πρόγραμμα", t.Busy)
-	list("Δεν σβήστηκαν", t.Failed)
+	list(T("Μόνο διαγράφηκαν, χωρίς να γραφτούν από πάνω (αρχεία cloud/OneDrive, συμπιεσμένα ή με κι άλλα ονόματα): τα δεδομένα τους ίσως μένουν στον δίσκο ή στο cloud"), t.DeletedOnly)
+	list(T("Δεν πειράχτηκαν, γιατί ένας φάκελος στη διαδρομή τους άλλαξε μετά τον έλεγχο (έγινε σύνδεσμος ή junction)"), t.Swapped)
+	list(T("Δεν σβήστηκαν, γιατί είναι ανοιχτά σε άλλο πρόγραμμα"), t.Busy)
+	list(T("Δεν σβήστηκαν"), t.Failed)
 	return b.String()
 }

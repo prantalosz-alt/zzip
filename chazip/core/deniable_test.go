@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	pwOuter  = "τα ορατά: correct horse battery 1"
-	pwHidden = "τα κρυφά: correct horse battery 2"
+	pwOuter  = "τα ορατά: correct horse battery 1 Qz7#vLm2"
+	pwHidden = "τα κρυφά: correct horse battery 2 Xr8@Tn4&"
 )
 
 type denFx struct {

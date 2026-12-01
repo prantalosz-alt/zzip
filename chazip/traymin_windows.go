@@ -48,7 +48,9 @@ func (a *app) minimizeToTray() {
 	}
 	h := a.mw.Handle()
 	if !a.ensureTray() { // no icon: a plain minimize, never a window nobody can reach
-		win.ShowWindow(h, win.SW_MINIMIZE)
+		if !win.IsIconic(h) {
+			win.ShowWindow(h, win.SW_MINIMIZE)
+		}
 		return
 	}
 	a.trayHidden = true
@@ -71,6 +73,9 @@ func (a *app) restoreFromTray() {
 	h := a.mw.Handle()
 	a.trayHidden = false
 	setUIHidden(false)
+	if !a.mw.Visible() {
+		a.mw.Show() // walk's own bookkeeping (the ✕-to-tray path hides through it)
+	}
 	win.ShowWindow(h, win.SW_SHOW)
 	if win.IsIconic(h) {
 		win.ShowWindow(h, win.SW_RESTORE)

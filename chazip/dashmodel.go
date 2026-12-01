@@ -32,7 +32,17 @@ const (
 	stBad                    // «Σε κίνδυνο» (red): e.g. no backup for a month
 )
 
-var dashStatusText = [...]string{stOK: "Εντάξει", stWarn: "Προσοχή", stYou: "Χρειάζεται εσένα", stOff: "Ανενεργό", stBad: "Σε κίνδυνο"}
+// The five status words. Consts, so they stay catalogue keys: the table is built
+// before the language is known, and dashlayout.go draws T(dashStatusText[st]).
+const (
+	stTextOK   = "Εντάξει"
+	stTextWarn = "Προσοχή"
+	stTextYou  = "Χρειάζεται εσένα"
+	stTextOff  = "Ανενεργό"
+	stTextBad  = "Σε κίνδυνο"
+)
+
+var dashStatusText = [...]string{stOK: stTextOK, stWarn: stTextWarn, stYou: stTextYou, stOff: stTextOff, stBad: stTextBad}
 
 // dashTarget is where a click on the overview goes.
 type dashTarget int
@@ -215,104 +225,104 @@ func browserNamed(bs []dashBrowser) (setup bool, missing dashBrowser, leftover b
 func dashRows(in dashInputs) []dashRow {
 	var rows []dashRow
 	// Συνεδρία
-	r := dashRow{ID: "session", Title: "Συνεδρία", Icon: iconLock, Areas: []actArea{areaSession, areaArchive}, Go: goSession, weight: 10}
+	r := dashRow{ID: "session", Title: T("Συνεδρία"), Icon: iconLock, Areas: []actArea{areaSession, areaArchive}, Go: goSession, weight: 10}
 	switch {
 	case in.Unlocked > 0 && !in.SessionActive:
 		r.Status, r.credit = stYou, 0
-		r.Sub = countGR(in.Unlocked, "αρχείο έμεινε ξεκλείδωτο", "αρχεία έμειναν ξεκλείδωτα")
+		r.Sub = Tn(in.Unlocked, "%d αρχείο έμεινε ξεκλείδωτο", "%d αρχεία έμειναν ξεκλείδωτα")
 	case in.SessionActive && in.SessionNever:
 		r.Status, r.credit, r.Icon = stWarn, 0.5, iconUnlock
-		r.Sub = "ενεργή · χωρίς λήξη με αδράνεια"
+		r.Sub = T("ενεργή · χωρίς λήξη με αδράνεια")
 	case in.SessionActive:
 		r.Status, r.credit, r.Icon = stOK, 1, iconUnlock
-		r.Sub = "ενεργή · λήγει σε " + minutesGR(in.SessionLeft)
+		r.Sub = Tf("ενεργή · λήγει σε %s", minutesGR(in.SessionLeft))
 	default:
 		r.Status, r.credit = stOK, 1
-		r.Sub = "κλειδωμένη · όλα κλειστά"
+		r.Sub = T("κλειδωμένη · όλα κλειστά")
 	}
 	if in.SessionActive && in.Unlocked > 0 {
-		r.Sub += " · " + countGR(in.Unlocked, "ξεκλείδωτο", "ξεκλείδωτα")
+		r.Sub += " · " + Tn(in.Unlocked, "%d ξεκλείδωτο", "%d ξεκλείδωτα")
 	}
 	rows = append(rows, r)
 
 	// Κλειδωμένα browsers
-	r = dashRow{ID: "browsers", Title: "Κλειδωμένα browsers", Icon: iconGlobe, Areas: []actArea{areaBrowser}, Go: goBrowsers, weight: 15}
+	r = dashRow{ID: "browsers", Title: T("Κλειδωμένα browsers"), Icon: iconGlobe, Areas: []actArea{areaBrowser}, Go: goBrowsers, weight: 15}
 	setup, missing, leftover, running := browserNamed(in.Browsers)
 	switch {
 	case len(in.Browsers) == 0:
-		r.Status, r.credit, r.Sub = stOff, -1, "δεν βρέθηκε Chrome, Edge ή Brave"
+		r.Status, r.credit, r.Sub = stOff, -1, T("δεν βρέθηκε Chrome, Edge ή Brave")
 	case leftover:
-		r.Status, r.credit, r.Sub = stWarn, 0.5, "έμεινε ξεκλείδωτο από διακοπή · κλείδωσέ το"
+		r.Status, r.credit, r.Sub = stWarn, 0.5, T("έμεινε ξεκλείδωτο από διακοπή · κλείδωσέ το")
 	case running:
-		r.Status, r.credit, r.Sub = stOK, 1, "ανοιχτό τώρα · κλειδώνει όταν κλείσει"
+		r.Status, r.credit, r.Sub = stOK, 1, T("ανοιχτό τώρα · κλειδώνει όταν κλείσει")
 	case setup:
-		r.Status, r.credit, r.Sub = stOK, 1, "κωδικοί, ιστορικό, cookies κρυπτογραφημένα"
+		r.Status, r.credit, r.Sub = stOK, 1, T("κωδικοί, ιστορικό, cookies κρυπτογραφημένα")
 	default:
 		r.Status, r.credit, r.Go = stYou, 0, goBrowserSetup
-		r.Sub = "το " + missing.Name + " δεν είναι κλειδωμένο"
+		r.Sub = Tf("το %s δεν είναι κλειδωμένο", missing.Name)
 	}
 	rows = append(rows, r)
 
 	// Φάκελος cloud (optional: counted only once it exists)
-	r = dashRow{ID: "cloud", Title: "Φάκελος cloud", Icon: iconCloud, Areas: []actArea{areaCloud}, Go: goCloud, weight: 10, credit: 1}
+	r = dashRow{ID: "cloud", Title: T(pgCloud), Icon: iconCloud, Areas: []actArea{areaCloud}, Go: goCloud, weight: 10, credit: 1}
 	switch {
 	case !in.CloudConfigured && in.CloudDetected:
-		r.Status, r.credit, r.Sub = stOff, -1, "δεν έχει ρυθμιστεί · το cloud βλέπει ό,τι ανεβάζεις"
+		r.Status, r.credit, r.Sub = stOff, -1, T("δεν έχει ρυθμιστεί · το cloud βλέπει ό,τι ανεβάζεις")
 	case !in.CloudConfigured:
-		r.Status, r.credit, r.Sub = stOff, -1, "δεν έχει ρυθμιστεί"
+		r.Status, r.credit, r.Sub = stOff, -1, T("δεν έχει ρυθμιστεί")
 	case in.CloudOpen:
-		r.Status, r.Sub = stOK, "ξεκλείδωτος τώρα · το cloud βλέπει μόνο κρυπτογραφημένα"
+		r.Status, r.Sub = stOK, T("ξεκλείδωτος τώρα · το cloud βλέπει μόνο κρυπτογραφημένα")
 	default:
-		r.Status, r.Sub = stOK, "κλειδωμένος"
+		r.Status, r.Sub = stOK, T("κλειδωμένος")
 	}
 	rows = append(rows, r)
 
 	// Κλειδωμένοι φάκελοι (optional)
-	r = dashRow{ID: "folders", Title: "Κλειδωμένοι φάκελοι", Icon: iconFolder, Areas: []actArea{areaFolder}, Go: goFolders, weight: 10, credit: 1}
+	r = dashRow{ID: "folders", Title: T(lfPageName), Icon: iconFolder, Areas: []actArea{areaFolder}, Go: goFolders, weight: 10, credit: 1}
 	switch {
 	case in.Folders == 0:
-		r.Status, r.credit, r.Sub = stOff, -1, "κανένας ακόμα · π.χ. Φωτογραφίες, Λήψεις"
+		r.Status, r.credit, r.Sub = stOff, -1, T("κανένας ακόμα · π.χ. Φωτογραφίες, Λήψεις")
 	case in.FoldersOpen > 0 && !in.SessionActive:
 		r.Status, r.credit = stWarn, 0.5
-		r.Sub = fmt.Sprintf("%d από %d ξεκλείδωτοι χωρίς συνεδρία", in.FoldersOpen, in.Folders)
+		r.Sub = Tf("%d από %d ξεκλείδωτοι χωρίς συνεδρία", in.FoldersOpen, in.Folders)
 	case in.FoldersOpen > 0:
-		r.Status, r.Sub = stOK, fmt.Sprintf("%d από %d ξεκλείδωτοι · κλειδώνουν με τη συνεδρία", in.FoldersOpen, in.Folders)
+		r.Status, r.Sub = stOK, Tf("%d από %d ξεκλείδωτοι · κλειδώνουν με τη συνεδρία", in.FoldersOpen, in.Folders)
 	default:
-		r.Status, r.Sub = stOK, countGR(in.Folders, "φάκελος κλειδωμένος", "φάκελοι κλειδωμένοι")
+		r.Status, r.Sub = stOK, Tn(in.Folders, "%d φάκελος κλειδωμένος", "%d φάκελοι κλειδωμένοι")
 	}
 	rows = append(rows, r)
 
 	// Κωδικοί (optional)
-	r = dashRow{ID: "passwords", Title: "Κωδικοί", Icon: iconKey, Areas: []actArea{areaPasswords}, Go: goPasswords, weight: 15, credit: 1}
+	r = dashRow{ID: "passwords", Title: T(pgPw), Icon: iconKey, Areas: []actArea{areaPasswords}, Go: goPasswords, weight: 15, credit: 1}
 	bad := in.PwWeak + in.PwReused
 	switch {
 	case !in.PwVault:
-		r.Status, r.credit, r.Sub = stOff, -1, "δεν χρησιμοποιείς ακόμα τους Κωδικούς"
+		r.Status, r.credit, r.Sub = stOff, -1, T("δεν χρησιμοποιείς ακόμα τους Κωδικούς")
 	case !in.PwKnown:
-		r.Status, r.Sub = stOK, "κλειδωμένοι · ο έλεγχος υγείας γίνεται όταν τους ξεκλειδώσεις"
+		r.Status, r.Sub = stOK, T("κλειδωμένοι · ο έλεγχος υγείας γίνεται όταν τους ξεκλειδώσεις")
 	case in.PwPwned > 0:
 		r.Status, r.credit, r.Sub = stYou, 0, pwSummaryGR(in)
 	case bad > 0:
 		r.Status, r.credit, r.Sub = stWarn, 0.5, pwSummaryGR(in)
 	default:
-		r.Status, r.Sub = stOK, countGR(in.PwTotal, "κωδικός", "κωδικοί")+" · κανένας αδύναμος"
+		r.Status, r.Sub = stOK, Tf("%s · κανένας αδύναμος", Tn(in.PwTotal, "%d κωδικός", "%d κωδικοί"))
 	}
 	rows = append(rows, r)
 
 	// Προγραμματισμένος καθαρισμός
-	r = dashRow{ID: "schedule", Title: "Προγραμματισμένος καθαρισμός", Icon: iconClock, Areas: []actArea{areaSchedule}, Go: goSchedule, weight: 10}
+	r = dashRow{ID: "schedule", Title: T("Προγραμματισμένος καθαρισμός"), Icon: iconClock, Areas: []actArea{areaSchedule}, Go: goSchedule, weight: 10}
 	switch {
 	case !in.SchedEnabled:
-		r.Status, r.credit, r.Sub = stOff, 0.3, "ίχνη και υπολείμματα μένουν μέχρι να τα σβήσεις"
+		r.Status, r.credit, r.Sub = stOff, 0.3, T("ίχνη και υπολείμματα μένουν μέχρι να τα σβήσεις")
 	case in.SchedFailed:
-		r.Status, r.credit, r.Sub = stWarn, 0.5, "η τελευταία εκτέλεση απέτυχε · "+agoGR(in.SchedLast, in.Now, false)
+		r.Status, r.credit, r.Sub = stWarn, 0.5, Tf("η τελευταία εκτέλεση απέτυχε · %s", agoGR(in.SchedLast, in.Now, false))
 	case !in.SchedLast.IsZero():
-		r.Status, r.credit, r.Sub = stOK, 1, "τελευταία: "+agoGR(in.SchedLast, in.Now, false)
+		r.Status, r.credit, r.Sub = stOK, 1, Tf("τελευταία: %s", agoGR(in.SchedLast, in.Now, false))
 	default:
-		r.Status, r.credit, r.Sub = stOK, 1, "δεν έχει τρέξει ακόμα"
+		r.Status, r.credit, r.Sub = stOK, 1, T("δεν έχει τρέξει ακόμα")
 	}
 	if in.SchedEnabled && !in.SchedNext.IsZero() {
-		r.Sub += " · επόμενη " + nextGR(in.SchedNext, in.Now)
+		r.Sub += Tf(" · επόμενη %s", nextGR(in.SchedNext, in.Now))
 	}
 	rows = append(rows, r)
 
@@ -323,18 +333,18 @@ func dashRows(in dashInputs) []dashRow {
 	rows = append(rows, safetyRow(in))
 
 	// Αυτόματες ενημερώσεις
-	r = dashRow{ID: "updates", Title: "Αυτόματες ενημερώσεις", Icon: iconRefresh, Go: goUpdates, weight: 10}
+	r = dashRow{ID: "updates", Title: T("Αυτόματες ενημερώσεις"), Icon: iconRefresh, Go: goUpdates, weight: 10}
 	switch {
 	case !in.UpdateOn:
-		r.Status, r.credit, r.Sub = stOff, 0, "οι διορθώσεις ασφαλείας δεν έρχονται μόνες τους"
+		r.Status, r.credit, r.Sub = stOff, 0, T("οι διορθώσεις ασφαλείας δεν έρχονται μόνες τους")
 	case in.UpdateReady != "":
-		r.Status, r.credit, r.Sub = stOK, 1, "η "+in.UpdateReady+" ξεκινά στο επόμενο άνοιγμα"
+		r.Status, r.credit, r.Sub = stOK, 1, Tf("η %s ξεκινά στο επόμενο άνοιγμα", in.UpdateReady)
 	case in.UpdateFailed:
-		r.Status, r.credit, r.Sub = stWarn, 0.5, "ο έλεγχος δεν συνδέθηκε · θα ξαναδοκιμάσει"
+		r.Status, r.credit, r.Sub = stWarn, 0.5, T("ο έλεγχος δεν συνδέθηκε · θα ξαναδοκιμάσει")
 	case in.UpdateOK:
-		r.Status, r.credit, r.Sub = stOK, 1, "έχεις την πιο πρόσφατη έκδοση"
+		r.Status, r.credit, r.Sub = stOK, 1, T("έχεις την πιο πρόσφατη έκδοση")
 	default:
-		r.Status, r.credit, r.Sub = stOK, 1, "ενεργές · μόνο υπογεγραμμένες εκδόσεις"
+		r.Status, r.credit, r.Sub = stOK, 1, T("ενεργές · μόνο υπογεγραμμένες εκδόσεις")
 	}
 	rows = append(rows, r)
 	return rows
@@ -343,54 +353,54 @@ func dashRows(in dashInputs) []dashRow {
 // backupRow: no backup is a real risk (a disk dies, ransomware), so it counts even when
 // not set up; 14 days without one is amber, 30 red.
 func backupRow(in dashInputs) dashRow {
-	r := dashRow{ID: "backup", Title: "Αντίγραφα ασφαλείας", Icon: iconBackup, Areas: []actArea{areaBackup}, Go: goBackup, weight: 10}
+	r := dashRow{ID: "backup", Title: T("Αντίγραφα ασφαλείας"), Icon: iconBackup, Areas: []actArea{areaBackup}, Go: goBackup, weight: 10}
 	days := backupDays(in.BackupLast, in.Now)
 	switch {
 	case !in.BackupSetup:
-		r.Status, r.credit, r.Sub = stOff, 0.3, "κανένα αντίγραφο σε εξωτερικό δίσκο"
+		r.Status, r.credit, r.Sub = stOff, 0.3, T("κανένα αντίγραφο σε εξωτερικό δίσκο")
 	case in.BackupBad:
-		r.Status, r.credit, r.Sub = stBad, 0, "ο έλεγχος βρήκε αλλοιωμένα δεδομένα · κάνε νέο αντίγραφο"
+		r.Status, r.credit, r.Sub = stBad, 0, T("ο έλεγχος βρήκε αλλοιωμένα δεδομένα · κάνε νέο αντίγραφο")
 	case days < 0:
-		r.Status, r.credit, r.Sub = stYou, 0, "δεν έχει γίνει ακόμα το πρώτο αντίγραφο"
+		r.Status, r.credit, r.Sub = stYou, 0, T("δεν έχει γίνει ακόμα το πρώτο αντίγραφο")
 	case days >= bkRedDays:
-		r.Status, r.credit, r.Sub = stBad, 0, "τελευταίο: "+backupAgeGR(in.BackupLast, in.Now)
+		r.Status, r.credit, r.Sub = stBad, 0, Tf("τελευταίο: %s", backupAgeGR(in.BackupLast, in.Now))
 	case days >= bkAmberDays:
-		r.Status, r.credit, r.Sub = stWarn, 0.5, "τελευταίο: "+backupAgeGR(in.BackupLast, in.Now)
+		r.Status, r.credit, r.Sub = stWarn, 0.5, Tf("τελευταίο: %s", backupAgeGR(in.BackupLast, in.Now))
 	default:
-		r.Status, r.credit, r.Sub = stOK, 1, "τελευταίο: "+backupAgeGR(in.BackupLast, in.Now)
+		r.Status, r.credit, r.Sub = stOK, 1, Tf("τελευταίο: %s", backupAgeGR(in.BackupLast, in.Now))
 	}
 	return r
 }
 
 // safetyRow shows the settings a silent change would weaken.
 func safetyRow(in dashInputs) dashRow {
-	r := dashRow{ID: "safety", Title: "Ρυθμίσεις ασφαλείας", Icon: iconKey, Go: goSettings, weight: 10}
+	r := dashRow{ID: "safety", Title: T("Ρυθμίσεις ασφαλείας"), Icon: iconKey, Go: goSettings, weight: 10}
 	var off, on []string
 	if in.RelockOff {
-		off = append(off, "ξανακλείδωμα αρχείων")
+		off = append(off, T("ξανακλείδωμα αρχείων"))
 	} else {
-		on = append(on, "ξανακλείδωμα ✓")
+		on = append(on, T("ξανακλείδωμα ✓"))
 	}
 	if in.LockEndsOff {
-		off = append(off, "κλείδωμα με Win+L")
+		off = append(off, T("κλείδωμα με Win+L"))
 	} else {
 		on = append(on, "Win+L ✓")
 	}
 	if in.Idle == 0 { // already counted by «Συνεδρία» (χωρίς λήξη): shown, not scored twice
-		on = append(on, "αδράνεια: ποτέ")
+		on = append(on, T("αδράνεια: ποτέ"))
 	} else {
-		on = append(on, "αδράνεια "+minutesGR(in.Idle))
+		on = append(on, Tf("αδράνεια %s", minutesGR(in.Idle)))
 	}
 	if in.PanicOn {
-		on = append(on, "πανικός ✓")
+		on = append(on, T("πανικός ✓"))
 	}
 	if in.CloseToTray {
-		on = append(on, "✕ = κρύψιμο")
+		on = append(on, T("✕ = κρύψιμο"))
 	}
 	switch {
 	case len(off) > 0:
 		r.Status, r.credit = stWarn, 1-0.3*float64(len(off))
-		r.Sub = "⚠ κλειστά: " + strings.Join(off, ", ")
+		r.Sub = Tf("⚠ κλειστά: %s", strings.Join(off, ", "))
 		if len(on) > 0 {
 			r.Sub += " · " + strings.Join(on, " · ")
 		}
@@ -403,13 +413,13 @@ func safetyRow(in dashInputs) dashRow {
 func pwSummaryGR(in dashInputs) string {
 	var p []string
 	if in.PwPwned > 0 {
-		p = append(p, fmt.Sprintf("%d σε διαρροή", in.PwPwned))
+		p = append(p, Tf("%d σε διαρροή", in.PwPwned))
 	}
 	if in.PwWeak > 0 {
-		p = append(p, fmt.Sprintf("%d αδύναμοι", in.PwWeak))
+		p = append(p, Tn(in.PwWeak, "%d αδύναμος", "%d αδύναμοι"))
 	}
 	if in.PwReused > 0 {
-		p = append(p, fmt.Sprintf("%d ίδιοι σε πολλές σελίδες", in.PwReused))
+		p = append(p, Tn(in.PwReused, "%d ίδιος σε πολλές σελίδες", "%d ίδιοι σε πολλές σελίδες"))
 	}
 	return strings.Join(p, " · ")
 }
@@ -481,11 +491,11 @@ func dashGain(in dashInputs, id string) int {
 func scoreVerdict(s int) string {
 	switch {
 	case s >= 85:
-		return "Καλά προστατευμένο"
+		return T("Καλά προστατευμένο")
 	case s >= 60:
-		return "Θέλει λίγη δουλειά"
+		return T("Θέλει λίγη δουλειά")
 	}
-	return "Εκτεθειμένο: δες τι χρειάζεται από σένα"
+	return T("Εκτεθειμένο: δες τι χρειάζεται από σένα")
 }
 
 // dashNeeds: «Χρειάζεσαι εσύ», without what is snoozed.
@@ -501,82 +511,82 @@ func dashNeeds(in dashInputs, sn snoozes) []dashNeed {
 		out = append(out, n)
 	}
 	if in.Scanned && in.Unencrypted > 0 && !in.DocsOn {
-		add(dashNeed{ID: "scan", Count: in.Unencrypted, Go: goScan, Button: "Έλεγχος",
-			Title: "Βρέθηκαν " + countGR(in.Unencrypted, "ακρυπτογράφητο αρχείο", "ακρυπτογράφητα αρχεία"),
-			Sub:   "Έγγραφα ή φωτογραφίες που όποιος πάρει τον δίσκο (ή το cloud) τα διαβάζει. Κλείδωσέ τα με ένα κλικ."}, scoreUnencrypted)
+		add(dashNeed{ID: "scan", Count: in.Unencrypted, Go: goScan, Button: T(ctaCheck),
+			Title: Tn(in.Unencrypted, "Βρέθηκε %d ακρυπτογράφητο αρχείο", "Βρέθηκαν %d ακρυπτογράφητα αρχεία"),
+			Sub:   T("Έγγραφα ή φωτογραφίες που όποιος πάρει τον δίσκο (ή το cloud) τα διαβάζει. Κλείδωσέ τα με ένα κλικ.")}, scoreUnencrypted)
 	}
 	if in.PwVault && in.PwKnown && in.PwPwned+in.PwWeak+in.PwReused > 0 {
 		n := in.PwPwned + in.PwWeak + in.PwReused
-		t := countGR(n, "κωδικός αδύναμος / σε διαρροή", "κωδικοί αδύναμοι / σε διαρροή")
-		add(dashNeed{ID: "passwords", Count: n, Go: goPasswords, Button: "Κωδικοί", Title: t,
-			Sub: capFirst(pwSummaryGR(in)) + ". Άλλαξέ τους στις σελίδες τους και αποθήκευσε τους νέους."}, "passwords")
+		t := Tn(n, "%d κωδικός αδύναμος / σε διαρροή", "%d κωδικοί αδύναμοι / σε διαρροή")
+		add(dashNeed{ID: "passwords", Count: n, Go: goPasswords, Button: T(pgPw), Title: t,
+			Sub: Tf("%s. Άλλαξέ τους στις σελίδες τους και αποθήκευσε τους νέους.", capFirst(pwSummaryGR(in)))}, "passwords")
 	}
 	if in.Kit < 2 {
-		n := dashNeed{ID: "kit", Go: goKit, Button: "Κιτ", Title: "Δεν έχεις κιτ ανάκτησης",
-			Sub: "Αν ξεχάσεις τον κύριο κωδικό, κανείς δεν ανοίγει τα αρχεία σου, ούτε εμείς. Ένα χαρτί σε συρτάρι το λύνει."}
+		n := dashNeed{ID: "kit", Go: goKit, Button: T("Κιτ"), Title: T("Δεν έχεις κιτ ανάκτησης"),
+			Sub: T("Αν ξεχάσεις τον κύριο κωδικό, κανείς δεν ανοίγει τα αρχεία σου, ούτε εμείς. Ένα χαρτί σε συρτάρι το λύνει.")}
 		if in.Kit == 1 {
-			n.ID, n.Title = "kitconfirm", "Το κιτ ανάκτησης δεν επιβεβαιώθηκε"
-			n.Sub = "Επιβεβαίωσε ότι το τυπωμένο κιτ διαβάζεται, πριν το χρειαστείς."
+			n.ID, n.Title = "kitconfirm", T("Το κιτ ανάκτησης δεν επιβεβαιώθηκε")
+			n.Sub = T("Επιβεβαίωσε ότι το τυπωμένο κιτ διαβάζεται, πριν το χρειαστείς.")
 		}
 		add(n, scoreKit)
 	}
 	if setup, missing, _, _ := browserNamed(in.Browsers); !setup && missing.State == brNone && len(in.BrowserInfo) == 0 {
-		add(dashNeed{ID: "browser-" + missing.ID, Go: goBrowserSetup, Arg: missing.ID, Button: "Ρύθμιση",
-			Title: "Το " + missing.Name + " δεν είναι κλειδωμένο",
-			Sub:   "Κωδικοί, ιστορικό και cookies μένουν ανοιχτά στον δίσκο. Το Zzip τα μεταφέρει σε κλειδωμένο " + missing.Name + "."}, "browsers")
+		add(dashNeed{ID: "browser-" + missing.ID, Go: goBrowserSetup, Arg: missing.ID, Button: T(ctaSetUp),
+			Title: Tf("Το %s δεν είναι κλειδωμένο", missing.Name),
+			Sub:   Tf("Κωδικοί, ιστορικό και cookies μένουν ανοιχτά στον δίσκο. Το Zzip τα μεταφέρει σε κλειδωμένο %s.", missing.Name)}, "browsers")
 	}
 	switch days := backupDays(in.BackupLast, in.Now); {
 	case !in.BackupSetup:
-		add(dashNeed{ID: "backup", Go: goBackup, Button: "Ρύθμιση",
-			Title: "Δεν έχεις αντίγραφο ασφαλείας",
-			Sub:   "Ένας δίσκος που χαλάει, ένα ransomware ή μια κλοπή, και τα αρχεία χάνονται. Το Zzip κρατά κρυπτογραφημένο αντίγραφο σε εξωτερικό δίσκο."}, "backup")
+		add(dashNeed{ID: "backup", Go: goBackup, Button: T(ctaSetUp),
+			Title: T("Δεν έχεις αντίγραφο ασφαλείας"),
+			Sub:   T("Ένας δίσκος που χαλάει, ένα ransomware ή μια κλοπή, και τα αρχεία χάνονται. Το Zzip κρατά κρυπτογραφημένο αντίγραφο σε εξωτερικό δίσκο.")}, "backup")
 	case in.BackupBad:
-		add(dashNeed{ID: "backup", Go: goBackup, Button: "Λεπτομέρειες",
-			Title: "Το αντίγραφο ασφαλείας έχει αλλοιωμένα δεδομένα",
-			Sub:   "Ο έλεγχος βρήκε κομμάτια που λείπουν ή άλλαξαν. Κάνε νέο αντίγραφο τώρα· αν ξαναγίνει, άλλαξε δίσκο."}, "backup")
+		add(dashNeed{ID: "backup", Go: goBackup, Button: T("Λεπτομέρειες"),
+			Title: T("Το αντίγραφο ασφαλείας έχει αλλοιωμένα δεδομένα"),
+			Sub:   T("Ο έλεγχος βρήκε κομμάτια που λείπουν ή άλλαξαν. Κάνε νέο αντίγραφο τώρα· αν ξαναγίνει, άλλαξε δίσκο.")}, "backup")
 	case days < 0 || days >= bkAmberDays:
-		t := "Δεν έχει γίνει ακόμα αντίγραφο ασφαλείας"
+		t := T("Δεν έχει γίνει ακόμα αντίγραφο ασφαλείας")
 		if days >= 0 {
-			t = "Το τελευταίο αντίγραφο ασφαλείας είναι " + backupAgeGR(in.BackupLast, in.Now)
+			t = Tf("Το τελευταίο αντίγραφο ασφαλείας είναι %s", backupAgeGR(in.BackupLast, in.Now))
 		}
-		add(dashNeed{ID: "backupold", Count: max(days, 0) / 7, Go: goBackup, Button: "Αντίγραφο", Title: t,
-			Sub: "Σύνδεσε τον δίσκο: γράφεται μόνο ό,τι άλλαξε, και μετά τον αποσυνδέεις με ασφάλεια."}, "backup")
+		add(dashNeed{ID: "backupold", Count: max(days, 0) / 7, Go: goBackup, Button: T("Αντίγραφο"), Title: t,
+			Sub: T("Σύνδεσε τον δίσκο: γράφεται μόνο ό,τι άλλαξε, και μετά τον αποσυνδέεις με ασφάλεια.")}, "backup")
 	case backupDays(in.BackupRestore, in.Now) < 0 || backupDays(in.BackupRestore, in.Now) >= 30:
-		add(dashNeed{ID: "backuptest", Count: backupDays(in.BackupRestore, in.Now) / 30, Go: goBackupTest, Button: "Δοκιμή",
-			Title: "Δοκίμασε μια επαναφορά από το αντίγραφο",
-			Sub:   "Μία φορά τον μήνα: διάλεξε ένα αρχείο και δες το (στη μνήμη, χωρίς να γραφτεί). Έτσι ξέρεις ότι το αντίγραφο δουλεύει."}, "")
+		add(dashNeed{ID: "backuptest", Count: backupDays(in.BackupRestore, in.Now) / 30, Go: goBackupTest, Button: T("Δοκιμή"),
+			Title: T("Δοκίμασε μια επαναφορά από το αντίγραφο"),
+			Sub:   T("Μία φορά τον μήνα: διάλεξε ένα αρχείο και δες το (στη μνήμη, χωρίς να γραφτεί). Έτσι ξέρεις ότι το αντίγραφο δουλεύει.")}, "")
 	}
 	if in.Recall {
-		add(dashNeed{ID: "recall", Go: goRecall, Button: "Απόρρητο",
-			Title: "Το Windows Recall μπορεί να κρατά στιγμιότυπα της οθόνης",
-			Sub:   "Τα παράθυρα του Zzip εξαιρούνται, όχι όμως το Word, το LibreOffice ή ό,τι άλλο ανοίγει ξεκλείδωτο. Κλείσε το Recall στις Ρυθμίσεις → Απόρρητο."}, "")
+		add(dashNeed{ID: "recall", Go: goRecall, Button: T("Απόρρητο"),
+			Title: T("Το Windows Recall μπορεί να κρατά στιγμιότυπα της οθόνης"),
+			Sub:   T("Τα παράθυρα του Zzip εξαιρούνται, όχι όμως το Word, το LibreOffice ή ό,τι άλλο ανοίγει ξεκλείδωτο. Κλείσε το Recall στις Ρυθμίσεις → Απόρρητο.")}, "")
 	}
 	if in.BinItems > 0 {
-		add(dashNeed{ID: "recyclebin", Go: goRecycleBin, Button: "Άδειασμα με Zzip",
-			Title: fmt.Sprintf("Ο κάδος έχει %d αρχεία (%s) που ανακτώνται εύκολα", in.BinItems, sizeGR(in.BinBytes)),
-			Sub:   "Τα αρχεία στον Κάδο ανακύκλωσης δεν έχουν σβηστεί. Δες τα με ασφάλεια και άδειασέ τον οριστικά (Gutmann 35)."}, "")
+		add(dashNeed{ID: "recyclebin", Go: goRecycleBin, Button: T("Άδειασμα με Zzip"),
+			Title: Tf("Ο κάδος έχει %s (%s) που ανακτώνται εύκολα", Tn(in.BinItems, "%d αρχείο", "%d αρχεία"), sizeGR(in.BinBytes)),
+			Sub:   T("Τα αρχεία στον Κάδο ανακύκλωσης δεν έχουν σβηστεί. Δες τα με ασφάλεια και άδειασέ τον οριστικά (Gutmann 35).")}, "")
 	}
 	switch {
 	case !in.UpdateOn || in.UpdateReady != "":
 	case in.UpdateStale: // includes "not connected" for a long time: one item, not two
 		sub := in.UpdateStaleMsg
 		if sub == "" {
-			sub = "Δεν ήρθε πρόσφατη υπογεγραμμένη ενημέρωση. Οι διορθώσεις ασφαλείας ίσως δεν φτάνουν ως εσένα."
+			sub = T("Δεν ήρθε πρόσφατη υπογεγραμμένη ενημέρωση. Οι διορθώσεις ασφαλείας ίσως δεν φτάνουν ως εσένα.")
 		}
-		add(dashNeed{ID: "update", Go: goCheckUpdate, Button: "Έλεγξε τώρα",
-			Title: "Οι ενημερώσεις έχουν παγώσει", Sub: sub}, "updates")
+		add(dashNeed{ID: "update", Go: goCheckUpdate, Button: T("Έλεγξε τώρα"),
+			Title: T("Οι ενημερώσεις έχουν παγώσει"), Sub: sub}, "updates")
 	case in.UpdateFailed:
-		add(dashNeed{ID: "update", Go: goCheckUpdate, Button: "Δοκίμασε τώρα",
-			Title: "Η αυτόματη ενημέρωση δεν έχει συνδεθεί",
-			Sub:   "Ο τελευταίος έλεγχος απέτυχε (χωρίς σύνδεση ή μπλοκαρισμένος). Οι διορθώσεις ασφαλείας δεν φτάνουν ως εσένα."}, "updates")
+		add(dashNeed{ID: "update", Go: goCheckUpdate, Button: T("Δοκίμασε τώρα"),
+			Title: T("Η αυτόματη ενημέρωση δεν έχει συνδεθεί"),
+			Sub:   T("Ο τελευταίος έλεγχος απέτυχε (χωρίς σύνδεση ή μπλοκαρισμένος). Οι διορθώσεις ασφαλείας δεν φτάνουν ως εσένα.")}, "updates")
 	}
 	if in.NewFiles > 0 || in.NewFilesMore {
-		t := countGR(in.NewFiles, "νέο ξεκλείδωτο αρχείο", "νέα ξεκλείδωτα αρχεία") + " στον φάκελο εξαγωγής"
+		t := Tn(in.NewFiles, "%d νέο ξεκλείδωτο αρχείο στον φάκελο εξαγωγής", "%d νέα ξεκλείδωτα αρχεία στον φάκελο εξαγωγής")
 		if in.NewFilesMore {
-			t += " (ίσως κι άλλα)"
+			t += T(" (ίσως κι άλλα)")
 		}
-		add(dashNeed{ID: "newfiles", Count: in.NewFiles, Go: goNewFiles, Button: "Δες τα", Title: t,
-			Sub: "Ένα πρόγραμμα αποθήκευσε αντίγραφο με νέο όνομα (π.χ. «Αποθήκευση ως») εκεί που είχες ξεκλειδώσει αρχεία. Κλείδωσέ τα ή σβήσ' τα."}, "")
+		add(dashNeed{ID: "newfiles", Count: in.NewFiles, Go: goNewFiles, Button: T("Δες τα"), Title: t,
+			Sub: T("Ένα πρόγραμμα αποθήκευσε αντίγραφο με νέο όνομα (π.χ. «Αποθήκευση ως») εκεί που είχες ξεκλειδώσει αρχεία. Κλείδωσέ τα ή σβήσ' τα.")}, "")
 	}
 	out = append(out, protNeeds(in, sn)...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Gain > out[j].Gain }) // most points first
@@ -593,21 +603,21 @@ const maxNeeds = 8
 func dashAlerts(in dashInputs) []dashAlert {
 	var out []dashAlert
 	if in.Unlocked > 0 {
-		out = append(out, dashAlert{ID: "unlocked", Tone: stWarn, Go: goRelock, Button: "Κλείδωσέ τα τώρα",
-			Text: countGR(in.Unlocked, "αρχείο είναι ακόμα ξεκλείδωτο από τη συνεδρία", "αρχεία είναι ακόμα ξεκλείδωτα από τη συνεδρία"),
-			Sub:  "Όσα δεν άλλαξαν σβήνονται οριστικά· όσα άλλαξαν γράφονται πίσω στο .zzip τους."})
+		out = append(out, dashAlert{ID: "unlocked", Tone: stWarn, Go: goRelock, Button: T("Κλείδωσέ τα τώρα"),
+			Text: Tn(in.Unlocked, "%d αρχείο είναι ακόμα ξεκλείδωτο από τη συνεδρία", "%d αρχεία είναι ακόμα ξεκλείδωτα από τη συνεδρία"),
+			Sub:  T("Όσα δεν άλλαξαν σβήνονται οριστικά· όσα άλλαξαν γράφονται πίσω στο .zzip τους.")})
 	}
 	if in.UpdateReady != "" {
-		out = append(out, dashAlert{ID: "update", Tone: stOK, Go: goRestart, Button: "Επανεκκίνηση",
-			Text: "Νέα έκδοση διαθέσιμη", Sub: "Η " + in.UpdateReady + " εγκαταστάθηκε και ξεκινά στο επόμενο άνοιγμα του Zzip."})
+		out = append(out, dashAlert{ID: "update", Tone: stOK, Go: goRestart, Button: T("Επανεκκίνηση"),
+			Text: T("Νέα έκδοση διαθέσιμη"), Sub: Tf("Η %s εγκαταστάθηκε και ξεκινά στο επόμενο άνοιγμα του Zzip.", in.UpdateReady)})
 	}
 	if in.SchedEnabled && in.SchedFailed {
-		s := "Τελευταία εκτέλεση " + agoGR(in.SchedLast, in.Now, false)
+		s := Tf("Τελευταία εκτέλεση %s", agoGR(in.SchedLast, in.Now, false))
 		if in.SchedError != "" {
 			s += ": " + in.SchedError
 		}
-		out = append(out, dashAlert{ID: "schedule", Tone: stYou, Go: goSchedule, Button: "Λεπτομέρειες",
-			Text: "Ο προγραμματισμένος καθαρισμός απέτυχε", Sub: s})
+		out = append(out, dashAlert{ID: "schedule", Tone: stYou, Go: goSchedule, Button: T("Λεπτομέρειες"),
+			Text: T("Ο προγραμματισμένος καθαρισμός απέτυχε"), Sub: s})
 	}
 	return out
 }
@@ -682,14 +692,31 @@ func (s snoozes) prune(now time.Time) {
 
 // ---- Greek text ----
 
-var grWeekdays = [...]string{"Κυριακή", "Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο"}
-var grWeekdayShort = [...]string{"Κυ", "Δε", "Τρ", "Τε", "Πε", "Πα", "Σα"}
-var grMonthsGen = [...]string{"Ιανουαρίου", "Φεβρουαρίου", "Μαρτίου", "Απριλίου", "Μαΐου", "Ιουνίου", "Ιουλίου", "Αυγούστου", "Σεπτεμβρίου", "Οκτωβρίου", "Νοεμβρίου", "Δεκεμβρίου"}
-var grMonthsShort = [...]string{"Ιαν", "Φεβ", "Μαρ", "Απρ", "Μαΐ", "Ιουν", "Ιουλ", "Αυγ", "Σεπ", "Οκτ", "Νοε", "Δεκ"}
+// The day and month names are functions, not tables: a table is filled while the
+// package's variables are initialised, which is before initLang has decided the
+// language, so the names have to go through T at the moment they are drawn.
+func grWeekday(d time.Weekday) string {
+	return [...]string{T("Κυριακή"), T("Δευτέρα"), T("Τρίτη"), T("Τετάρτη"), T("Πέμπτη"), T("Παρασκευή"), T("Σάββατο")}[d]
+}
+
+func grWeekdayShort(d time.Weekday) string {
+	return [...]string{T("Κυ"), T("Δε"), T("Τρ"), T("Τε"), T("Πε"), T("Πα"), T("Σα")}[d]
+}
+
+// grMonthGen: the genitive the Greek date line needs («21 Νοεμβρίου»).
+func grMonthGen(m time.Month) string {
+	return [...]string{T("Ιανουαρίου"), T("Φεβρουαρίου"), T("Μαρτίου"), T("Απριλίου"), T("Μαΐου"), T("Ιουνίου"),
+		T("Ιουλίου"), T("Αυγούστου"), T("Σεπτεμβρίου"), T("Οκτωβρίου"), T("Νοεμβρίου"), T("Δεκεμβρίου")}[m-1]
+}
+
+func grMonthShort(m time.Month) string {
+	return [...]string{T("Ιαν"), T("Φεβ"), T("Μαρ"), T("Απρ"), T("Μαΐ"), T("Ιουν"),
+		T("Ιουλ"), T("Αυγ"), T("Σεπ"), T("Οκτ"), T("Νοε"), T("Δεκ")}[m-1]
+}
 
 // dateLineGR: «Σάββατο, 21 Νοεμβρίου · 05:20».
 func dateLineGR(t time.Time) string {
-	return fmt.Sprintf("%s, %d %s · %02d:%02d", grWeekdays[t.Weekday()], t.Day(), grMonthsGen[t.Month()-1], t.Hour(), t.Minute())
+	return fmt.Sprintf("%s, %d %s · %02d:%02d", grWeekday(t.Weekday()), t.Day(), grMonthGen(t.Month()), t.Hour(), t.Minute())
 }
 
 // agoGR: «σήμερα 14:02», «χθες 09:10», «πριν 3 ημέρες», «12 Νοε»; approx: only the day.
@@ -698,21 +725,24 @@ func agoGR(t, now time.Time, approx bool) string {
 		return "—"
 	}
 	days := wallDay(now) - wallDay(t)
-	hm := fmt.Sprintf(" %02d:%02d", t.Hour(), t.Minute())
-	if approx {
-		hm = ""
-	}
+	hm := fmt.Sprintf("%02d:%02d", t.Hour(), t.Minute())
 	switch {
 	case days < 0:
-		return fmt.Sprintf("%d %s", t.Day(), grMonthsShort[t.Month()-1])
+		return fmt.Sprintf("%d %s", t.Day(), grMonthShort(t.Month()))
 	case days == 0:
-		return "σήμερα" + hm
+		if approx {
+			return T("σήμερα")
+		}
+		return Tf("σήμερα %s", hm)
 	case days == 1:
-		return "χθες" + hm
+		if approx {
+			return T("χθες")
+		}
+		return Tf("χθες %s", hm)
 	case days < 7:
-		return fmt.Sprintf("πριν %d ημέρες", days)
+		return Tf("πριν %d ημέρες", days)
 	}
-	return fmt.Sprintf("%d %s", t.Day(), grMonthsShort[t.Month()-1])
+	return fmt.Sprintf("%d %s", t.Day(), grMonthShort(t.Month()))
 }
 
 // nextGR: «σήμερα 21:00», «αύριο 21:00», «Δευτέρα 21:00».
@@ -720,11 +750,11 @@ func nextGR(t, now time.Time) string {
 	hm := fmt.Sprintf("%02d:%02d", t.Hour(), t.Minute())
 	switch wallDay(t) - wallDay(now) {
 	case 0:
-		return "σήμερα " + hm
+		return Tf("σήμερα %s", hm)
 	case 1:
-		return "αύριο " + hm
+		return Tf("αύριο %s", hm)
 	}
-	return grWeekdays[t.Weekday()] + " " + hm
+	return grWeekday(t.Weekday()) + " " + hm
 }
 
 // countGR: «1 αρχείο», «3 αρχεία».
@@ -747,10 +777,22 @@ func minutesGR(d time.Duration) string {
 	return fmt.Sprintf("%d′", int((d+time.Minute-1)/time.Minute))
 }
 
+// grCapsAccents pairs each accented Greek capital with its plain one: a character
+// map, not text (nothing here is translated).
+const grCapsAccents = "ΆΑΈΕΉΗΊΙΌΟΎΥΏΩΐΪΰΫ"
+
+var grCapsRepl = func() *strings.Replacer {
+	r := []rune(grCapsAccents)
+	pairs := make([]string, 0, len(r))
+	for i := 0; i+1 < len(r); i += 2 {
+		pairs = append(pairs, string(r[i]), string(r[i+1]))
+	}
+	return strings.NewReplacer(pairs...)
+}()
+
 // grCaps: Greek capitals without accents (as in signs and labels): «Τώρα» → «ΤΩΡΑ».
 func grCaps(s string) string {
-	r := strings.NewReplacer("Ά", "Α", "Έ", "Ε", "Ή", "Η", "Ί", "Ι", "Ό", "Ο", "Ύ", "Υ", "Ώ", "Ω", "ΐ", "Ϊ", "ΰ", "Ϋ")
-	return r.Replace(strings.ToUpper(s))
+	return grCapsRepl.Replace(strings.ToUpper(s))
 }
 
 // ---- what the page shows ----
@@ -784,7 +826,14 @@ type dashView struct {
 
 const sparkDays = 14
 
-var rangeNames = [rangeCount]string{"Σήμερα", "7 ημέρες", "30 ημέρες"}
+// the range switch: keys again (see dashStatusText), drawn through T in dashlayout.go
+const (
+	rngToday = "Σήμερα"
+	rng7Days = "7 ημέρες"
+	rng30Day = "30 ημέρες"
+)
+
+var rangeNames = [rangeCount]string{rngToday, rng7Days, rng30Day}
 
 // makeDashView puts it together. log may be nil (logging off).
 func makeDashView(in dashInputs, log *actLog, sn snoozes, rng int) dashView {
@@ -804,37 +853,37 @@ func makeDashView(in dashInputs, log *actLog, sn snoozes, rng int) dashView {
 	back := map[int]int64{rangeToday: 1, range7: 7, range30: 30}[rng]
 	if prev, _, ok := log.scoreBefore(today-back, today); ok && v.LogOn {
 		v.Delta, v.DeltaKnown = v.Score-prev, true
-		since := map[int]string{rangeToday: "από χθες", range7: "από πριν 7 ημέρες", range30: "από πριν 30 ημέρες"}[rng]
+		since := map[int]string{rangeToday: T("από χθες"), range7: T("από πριν 7 ημέρες"), range30: T("από πριν 30 ημέρες")}[rng]
 		switch {
 		case v.Delta > 0:
 			v.DeltaText = fmt.Sprintf("%d %s", v.Delta, since)
 		case v.Delta < 0:
 			v.DeltaText = fmt.Sprintf("%d %s", -v.Delta, since)
 		default:
-			v.DeltaText = "ίδιο με " + strings.TrimPrefix(since, "από ")
+			v.DeltaText = map[int]string{rangeToday: T("ίδιο με χθες"), range7: T("ίδιο με πριν 7 ημέρες"), range30: T("ίδιο με πριν 30 ημέρες")}[rng]
 		}
 	}
 	arch := countGR(in.Archives, ".zzip", ".zzip")
 	if in.ArchivesCounting {
-		arch += " · μετρώ…"
+		arch += T(" · μετρώ…")
 	}
 	open := in.Unlocked + in.OpenFiles
-	openText := "κανένα"
+	openText := T("κανένα")
 	if open > 0 {
-		openText = countGR(open, "αρχείο", "αρχεία")
+		openText = Tn(open, "%d αρχείο", "%d αρχεία")
 	}
-	sess := "κλειδωμένη"
+	sess := T("κλειδωμένη")
 	if in.SessionActive {
-		sess = "λήγει σε " + minutesGR(in.SessionLeft)
+		sess = Tf("λήγει σε %s", minutesGR(in.SessionLeft))
 		if in.SessionNever {
-			sess = "ενεργή · χωρίς λήξη"
+			sess = T("ενεργή · χωρίς λήξη")
 		}
 	}
 	v.KV = []dashKV{
-		{"Κλειδωμένα αρχεία", arch},
-		{"Ξεκλείδωτα τώρα", openText},
-		{"Τελευταία διαγραφή", agoGR(in.LastShred, in.Now, in.LastShredApprox)},
-		{"Συνεδρία", sess},
+		{T("Κλειδωμένα αρχεία"), arch},
+		{T("Ξεκλείδωτα τώρα"), openText},
+		{T("Τελευταία διαγραφή"), agoGR(in.LastShred, in.Now, in.LastShredApprox)},
+		{T("Συνεδρία"), sess},
 	}
 	v.Buckets, v.NowPos = log.buckets(rng, in.Now)
 	for _, b := range v.Buckets {
@@ -857,23 +906,23 @@ func bucketLabel(b actBucket, rng int) string {
 	if rng == rangeToday {
 		return fmt.Sprintf("%02d:00–%02d:00", t.Hour(), (t.Hour()+1)%24)
 	}
-	return fmt.Sprintf("%s %d %s", grWeekdays[t.Weekday()], t.Day(), grMonthsGen[t.Month()-1])
+	return fmt.Sprintf("%s %d %s", grWeekday(t.Weekday()), t.Day(), grMonthGen(t.Month()))
 }
 
 // bucketDetail: «3 κλειδώματα · 1 διαγραφή» (or «καμία δραστηριότητα»).
 func bucketDetail(b actBucket) string {
 	var p []string
 	if b.lock > 0 {
-		p = append(p, countGR(b.lock, "κλείδωμα", "κλειδώματα"))
+		p = append(p, Tn(b.lock, "%d κλείδωμα", "%d κλειδώματα"))
 	}
 	if b.unlock > 0 {
-		p = append(p, countGR(b.unlock, "ξεκλείδωμα", "ξεκλειδώματα"))
+		p = append(p, Tn(b.unlock, "%d ξεκλείδωμα", "%d ξεκλειδώματα"))
 	}
 	if b.shred > 0 {
-		p = append(p, countGR(b.shred, "διαγραφή", "διαγραφές"))
+		p = append(p, Tn(b.shred, "%d διαγραφή", "%d διαγραφές"))
 	}
 	if len(p) == 0 {
-		return "καμία δραστηριότητα"
+		return T("καμία δραστηριότητα")
 	}
 	return strings.Join(p, " · ")
 }

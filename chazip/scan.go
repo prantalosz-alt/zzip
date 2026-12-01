@@ -19,13 +19,17 @@ var docExts = map[string]string{
 	".doc": "Word", ".docx": "Word", ".docm": "Word", ".rtf": "Word", ".odt": "Word",
 	".xls": "Excel", ".xlsx": "Excel", ".xlsm": "Excel", ".csv": "Excel", ".ods": "Excel",
 	".pdf": "PDF",
-	".txt": "Κείμενο", ".md": "Κείμενο",
+	".txt": kindText, ".md": kindText,
 }
 
-// Kinds of photos and videos.
+// The kinds a finding can have. These are stable internal values, matched against
+// below and stored in finding.Kind; the Greek ones are catalogue keys that the list
+// translates with T where it draws them, never here.
 const (
 	kindPhoto = "Φωτογραφία"
 	kindVideo = "Βίντεο"
+	kindText  = "Κείμενο"
+	kindOther = "Αρχείο"
 )
 
 var mediaExts = map[string]string{
@@ -303,7 +307,7 @@ func scanFolderAll(root string, stop func() bool) []finding {
 			kind = mediaExts[strings.ToLower(filepath.Ext(name))]
 		}
 		if kind == "" {
-			kind = "Αρχείο"
+			kind = kindOther
 		}
 		out = append(out, finding{p, kind, info.Size(), info.ModTime()})
 		return nil

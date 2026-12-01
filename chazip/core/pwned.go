@@ -199,26 +199,26 @@ func pwnedOnce(ctx context.Context, c *http.Client, rawURL string) ([]byte, time
 		if errors.As(err, &ue) && strings.Contains(ue.Err.Error(), "ανασφαλής") {
 			return nil, 0, &pwnedPermanent{ErrPwnedHTTPS.Error()}
 		}
-		return nil, 0, fmt.Errorf("η υπηρεσία ελέγχου δεν απάντησε: %w", err)
+		return nil, 0, fmt.Errorf("%s: %w", msg("η υπηρεσία ελέγχου δεν απάντησε"), err)
 	}
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusOK:
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return nil, retryAfter(resp.Header.Get("Retry-After")), fmt.Errorf("η υπηρεσία ελέγχου απάντησε %s", resp.Status)
+		return nil, retryAfter(resp.Header.Get("Retry-After")), errors.New(msgf("η υπηρεσία ελέγχου απάντησε %s", resp.Status))
 	default:
-		return nil, 0, &pwnedPermanent{"η υπηρεσία ελέγχου απάντησε " + resp.Status}
+		return nil, 0, &pwnedPermanent{msgf("η υπηρεσία ελέγχου απάντησε %s", resp.Status)}
 	}
 	var buf bytes.Buffer
 	n, err := io.Copy(&buf, io.LimitReader(resp.Body, pwnedMaxBody+1))
 	if err != nil {
 		clear(buf.Bytes())
-		return nil, 0, fmt.Errorf("η απάντηση της υπηρεσίας ελέγχου κόπηκε: %w", err)
+		return nil, 0, fmt.Errorf("%s: %w", msg("η απάντηση της υπηρεσίας ελέγχου κόπηκε"), err)
 	}
 	if n > pwnedMaxBody {
 		clear(buf.Bytes())
-		return nil, 0, &pwnedPermanent{"υπερβολικά μεγάλη απάντηση από την υπηρεσία ελέγχου"}
+		return nil, 0, &pwnedPermanent{msg("υπερβολικά μεγάλη απάντηση από την υπηρεσία ελέγχου")}
 	}
 	return buf.Bytes(), 0, nil
 }

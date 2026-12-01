@@ -202,7 +202,7 @@ func TestChromeLeftoverDialogSafe(t *testing.T) {
 	src := string(b)
 	i := strings.Index(src, "func (a *app) chromeLeftoverChoice(")
 	body := src[i : i+strings.Index(src[i:], "\n}\n")]
-	for _, want := range []string{"DefaultButton: &laterBtn", "CancelButton: &laterBtn", "dangerPill(PushButton{Text: \"Σβήσε", "MsgBoxDefButton2", "chromeShredConfirm("} {
+	for _, want := range []string{"DefaultButton: &laterBtn", "CancelButton: &laterBtn", "dangerPill(PushButton{Text: T(\"Σβήσε", "MsgBoxDefButton2", "chromeShredConfirm("} {
 		if !strings.Contains(body, want) {
 			t.Errorf("chromeLeftoverChoice lacks %q", want)
 		}

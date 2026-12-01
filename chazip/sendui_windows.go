@@ -7,7 +7,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,13 +24,35 @@ import (
 // (GitHub Pages); the key goes after # and never reaches that host either.
 const sendPageURL = "https://prantalosz-alt.github.io/zzip-send/"
 
+// The choices of the «Λήγει σε» and «Μέχρι» boxes. Their Greek text is the catalogue
+// key: the slices are built before the language is known, so each label is translated
+// where it is shown (tSlice, T), never here.
+const (
+	sendExp1h  = "1 ώρα"
+	sendExp24h = "24 ώρες"
+	sendExp7d  = "7 ημέρες"
+	sendDL1    = "1 λήψη"
+	sendDL3    = "3 λήψεις"
+	sendDL10   = "10 λήψεις"
+)
+
 var (
-	sendExpiryLabels = []string{"1 ώρα", "24 ώρες", "7 ημέρες"}
+	sendExpiryLabels = []string{sendExp1h, sendExp24h, sendExp7d}
 	sendExpiryValues = []time.Duration{time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}
-	sendDLLabels     = []string{"1 λήψη", "3 λήψεις", "10 λήψεις"}
+	sendDLLabels     = []string{sendDL1, sendDL3, sendDL10}
 	sendDLValues     = []int{1, 3, 10}
 )
 
+// tSlice translates a list of catalogue keys, for a ComboBox model.
+func tSlice(keys []string) []string {
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		out[i] = T(k)
+	}
+	return out
+}
+
+// sendHonestNote: its text is a catalogue key, translated where it is shown.
 const sendHonestNote = "Όποιος έχει το link μπορεί να ανοίξει το αρχείο μέχρι να λήξει· στείλ' το μόνο στον παραλήπτη."
 
 // sendJob runs work in the background for a dialog, with its own progress bar.
@@ -87,11 +108,11 @@ func (j *sendJob) start(busy func(bool), work func(ctx context.Context, step fun
 			if err != nil {
 				j.bar.SetValue(0)
 				if ctx.Err() != nil {
-					j.status.SetText("Διακόπηκε.")
+					j.status.SetText(T("Διακόπηκε."))
 					return
 				}
-				j.status.SetText("Σφάλμα: " + err.Error())
-				walk.MsgBox(j.dlg, appName, err.Error(), walk.MsgBoxIconError)
+				j.status.SetText(Tf("Σφάλμα: %s", errText(err)))
+				walk.MsgBox(j.dlg, appName, errText(err), walk.MsgBoxIconError)
 				return
 			}
 			j.bar.SetValue(1000)
@@ -136,9 +157,9 @@ func (a *app) showSendLink() {
 			items = append(items, filepath.Base(p)+"   ·   "+human(n))
 		}
 		lb.SetModel(items)
-		t := fmt.Sprintf("%d αρχεία · %s (μέχρι %d MB)", len(files), human(sum), core.SendMaxPlain>>20)
+		t := Tf("%s · %s (μέχρι %d MB)", Tn(len(files), "%d αρχείο", "%d αρχεία"), human(sum), core.SendMaxPlain>>20)
 		if len(files) > 1 {
-			t += " · θα σταλούν ως ένα .zip"
+			t += T(" · θα σταλούν ως ένα .zip")
 		}
 		total.SetText(t)
 		btnCreate.SetEnabled(len(files) > 0)
@@ -153,7 +174,7 @@ func (a *app) showSendLink() {
 		}
 	}
 	addFiles := func() {
-		fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT | win.OFN_ALLOWMULTISELECT, Title: "Αρχεία για αποστολή με link"}
+		fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT | win.OFN_ALLOWMULTISELECT, Title: T("Αρχεία για αποστολή με link")}
 		if ok, _ := fd.ShowOpenMultiple(dlg); !ok {
 			return
 		}
@@ -191,7 +212,7 @@ func (a *app) showSendLink() {
 		dls := sendDLValues[max(0, cbDL.CurrentIndex())]
 		result.SetVisible(false)
 		job.start(busy, func(ctx context.Context, step func(string, int64, int64)) (func(), error) {
-			step("Κρυπτογράφηση στον υπολογιστή σου…", 0, 1)
+			step(T("Κρυπτογράφηση στον υπολογιστή σου…"), 0, 1)
 			meta, plain, err := core.SendPack(ctx, paths)
 			if err != nil {
 				return nil, err
@@ -208,9 +229,9 @@ func (a *app) showSendLink() {
 			if err != nil {
 				return nil, err
 			}
-			step("Ανέβασμα του κρυπτογραφημένου αρχείου…", 0, 1)
+			step(T("Ανέβασμα του κρυπτογραφημένου αρχείου…"), 0, 1)
 			l, err := core.DefaultSendClient().SendUpload(ctx, ct.Bytes(), key, exp, dls, func(d, t int64) {
-				step("Ανέβασμα του κρυπτογραφημένου αρχείου…", d, t)
+				step(T("Ανέβασμα του κρυπτογραφημένου αρχείου…"), d, t)
 			})
 			if err != nil {
 				return nil, err
@@ -221,12 +242,12 @@ func (a *app) showSendLink() {
 				linkEdit.SetText(linkText)
 				until := l.ExpiresAt.Local().Format("02/01/2006 15:04")
 				if l.ExpiresAt.IsZero() {
-					until = sendExpiryLabels[max(0, cbExp.CurrentIndex())] + " από τώρα"
+					until = Tf("%s από τώρα", T(sendExpiryLabels[max(0, cbExp.CurrentIndex())]))
 				}
-				resultInfo.SetText(fmt.Sprintf("Ισχύει μέχρι %s ή για %s, ό,τι έρθει πρώτο.", until, sendDLLabels[max(0, cbDL.CurrentIndex())]))
+				resultInfo.SetText(Tf("Ισχύει μέχρι %s ή για %s, ό,τι έρθει πρώτο.", until, T(sendDLLabels[max(0, cbDL.CurrentIndex())])))
 				result.SetVisible(true)
 				btnRevoke.SetEnabled(true)
-				status.SetText("Το link είναι έτοιμο. Ο διακομιστής κρατά μόνο κρυπτογραφημένα δεδομένα· το κλειδί είναι μόνο μέσα στο link.")
+				status.SetText(T("Το link είναι έτοιμο. Ο διακομιστής κρατά μόνο κρυπτογραφημένα δεδομένα· το κλειδί είναι μόνο μέσα στο link."))
 			}, nil
 		})
 	}
@@ -234,12 +255,12 @@ func (a *app) showSendLink() {
 		if link.ID == "" {
 			return
 		}
-		if walk.MsgBox(dlg, appName, "Να ακυρωθεί το link; Το κρυπτογραφημένο αρχείο σβήνεται από τον διακομιστή και το link παύει να ανοίγει.", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
+		if walk.MsgBox(dlg, appName, T("Να ακυρωθεί το link; Το κρυπτογραφημένο αρχείο σβήνεται από τον διακομιστή και το link παύει να ανοίγει."), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 			return
 		}
 		l := link
 		job.start(busy, func(ctx context.Context, step func(string, int64, int64)) (func(), error) {
-			step("Ακύρωση link…", 0, 1)
+			step(T("Ακύρωση link…"), 0, 1)
 			if err := core.DefaultSendClient().SendDelete(ctx, l); err != nil {
 				return nil, err
 			}
@@ -248,35 +269,35 @@ func (a *app) showSendLink() {
 				link, linkText = core.SendLink{}, ""
 				linkEdit.SetText("")
 				result.SetVisible(false)
-				status.SetText("Το link ακυρώθηκε και το αρχείο σβήστηκε από τον διακομιστή.")
+				status.SetText(T("Το link ακυρώθηκε και το αρχείο σβήστηκε από τον διακομιστή."))
 			}, nil
 		})
 	}
 
 	err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Στείλε με link", MinSize: Size{Width: 580, Height: 560},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Στείλε με link"), MinSize: Size{Width: 580, Height: 560},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "Στείλε αρχεία με ένα link", Font: Font{Family: fontSemibold, PointSize: 12}},
-			Label{Text: "Τα αρχεία κρυπτογραφούνται εδώ, στον υπολογιστή σου· ανεβαίνει μόνο το κρυπτογραφημένο αντίγραφο. Ο παραλήπτης τα ανοίγει από οποιονδήποτε browser, χωρίς Zzip.", TextColor: gdiColor(cMuted)},
+			Label{Text: T("Στείλε αρχεία με ένα link"), Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("Τα αρχεία κρυπτογραφούνται εδώ, στον υπολογιστή σου· ανεβαίνει μόνο το κρυπτογραφημένο αντίγραφο. Ο παραλήπτης τα ανοίγει από οποιονδήποτε browser, χωρίς Zzip."), TextColor: gdiColor(cMuted)},
 			ListBox{AssignTo: &lb, MultiSelection: true, MinSize: Size{Height: 120}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{AssignTo: &btnAdd, Text: "+ Αρχεία…", OnClicked: addFiles},
-				PushButton{AssignTo: &btnRemove, Text: "Αφαίρεση", OnClicked: removeSel},
+				PushButton{AssignTo: &btnAdd, Text: T("+ Αρχεία…"), OnClicked: addFiles},
+				PushButton{AssignTo: &btnRemove, Text: T("Αφαίρεση"), OnClicked: removeSel},
 				HSpacer{},
 				Label{AssignTo: &total, TextColor: gdiColor(cMuted)},
 			}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				Label{Text: "Λήγει σε:"},
-				ComboBox{AssignTo: &cbExp, Model: sendExpiryLabels, CurrentIndex: 1},
+				Label{Text: T("Λήγει σε:")},
+				ComboBox{AssignTo: &cbExp, Model: tSlice(sendExpiryLabels), CurrentIndex: 1},
 				HSpacer{Size: 12},
-				Label{Text: "Μέχρι:"},
-				ComboBox{AssignTo: &cbDL, Model: sendDLLabels, CurrentIndex: 1},
+				Label{Text: T("Μέχρι:")},
+				ComboBox{AssignTo: &cbDL, Model: tSlice(sendDLLabels), CurrentIndex: 1},
 				HSpacer{},
 			}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{AssignTo: &btnCreate, Text: "Δημιουργία link", MinSize: Size{Height: 34}, OnClicked: create},
-				PushButton{AssignTo: &btnStop, Text: "Διακοπή", Enabled: false, OnClicked: func() {
+				PushButton{AssignTo: &btnCreate, Text: T("Δημιουργία link"), MinSize: Size{Height: 34}, OnClicked: create},
+				PushButton{AssignTo: &btnStop, Text: T("Διακοπή"), Enabled: false, OnClicked: func() {
 					if job.cancel != nil {
 						job.cancel()
 					}
@@ -292,25 +313,25 @@ func (a *app) showSendLink() {
 					LineEdit{AssignTo: &linkEdit, ReadOnly: true},
 					Label{AssignTo: &resultInfo},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-						PushButton{AssignTo: &btnCopy, Text: "Αντιγραφή", OnClicked: func() {
+						PushButton{AssignTo: &btnCopy, Text: T("Αντιγραφή"), OnClicked: func() {
 							if linkText == "" {
 								return
 							}
 							if err := secureCopy(dlg, linkText, 2*time.Minute); err != nil {
-								walk.MsgBox(dlg, appName, err.Error(), walk.MsgBoxIconError)
+								walk.MsgBox(dlg, appName, errText(err), walk.MsgBoxIconError)
 								return
 							}
-							status.SetText("Αντιγράφηκε (σβήνεται από το πρόχειρο σε 2 λεπτά). Επικόλλησέ το στο μήνυμά σου.")
+							status.SetText(T("Αντιγράφηκε (σβήνεται από το πρόχειρο σε 2 λεπτά). Επικόλλησέ το στο μήνυμά σου."))
 						}},
-						PushButton{AssignTo: &btnRevoke, Text: "Ακύρωση link", OnClicked: revoke},
+						PushButton{AssignTo: &btnRevoke, Text: T("Ακύρωση link"), OnClicked: revoke},
 						HSpacer{},
 					}},
 				},
 			},
-			Label{Text: sendHonestNote, Font: Font{Family: fontSemibold, PointSize: 9}},
+			Label{Text: T(sendHonestNote), Font: Font{Family: fontSemibold, PointSize: 9}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{Text: "Κλείσιμο", OnClicked: func() { dlg.Accept() }},
+				PushButton{Text: T("Κλείσιμο"), OnClicked: func() { dlg.Accept() }},
 			}},
 		},
 	}.Create(a.mw)
@@ -346,12 +367,12 @@ func (a *app) showOpenLink() {
 		text := strings.TrimSpace(le.Text())
 		id, _, err := core.ParseSendLink(text)
 		if err != nil {
-			walk.MsgBox(dlg, appName, err.Error(), walk.MsgBoxIconWarning)
+			walk.MsgBox(dlg, appName, errText(err), walk.MsgBoxIconWarning)
 			return
 		}
 		c := core.DefaultSendClient()
 		job.start(busy, func(ctx context.Context, step func(string, int64, int64)) (func(), error) {
-			step("Έλεγχος link…", 0, 1)
+			step(T("Έλεγχος link…"), 0, 1)
 			info, err := c.SendMetaInfo(ctx, id)
 			if err != nil {
 				return nil, err
@@ -359,73 +380,73 @@ func (a *app) showOpenLink() {
 			if !info.Ready {
 				return nil, core.ErrSendNotReady
 			}
-			meta, data, err := c.SendReceive(ctx, text, func(d, t int64) { step("Λήψη και αποκρυπτογράφηση…", d, t) })
+			meta, data, err := c.SendReceive(ctx, text, func(d, t int64) { step(T("Λήψη και αποκρυπτογράφηση…"), d, t) })
 			if err != nil {
 				return nil, err
 			}
 			left := info.Remaining - 1
 			return func() {
 				defer clear(data)
-				title := "Αποθήκευση αρχείου"
-				filter := "Όλα τα αρχεία (*.*)|*.*"
+				title := T("Αποθήκευση αρχείου")
+				filter := T("Όλα τα αρχεία (*.*)|*.*")
 				if strings.EqualFold(filepath.Ext(meta.Name), ".zip") {
-					title = fmt.Sprintf("Αποθήκευση .zip (%d αρχεία)", len(meta.Files))
-					filter = "Zip (*.zip)|*.zip|" + filter
+					title = Tn(len(meta.Files), "Αποθήκευση .zip (%d αρχείο)", "Αποθήκευση .zip (%d αρχεία)")
+					filter = T("Zip (*.zip)|*.zip|") + filter
 				}
 				if bad := meta.Risky(); len(bad) > 0 {
 					shown := bad
 					if len(shown) > 5 {
 						shown = append(shown[:5:5], "…")
 					}
-					if walk.MsgBox(dlg, "Προσοχή: εκτελέσιμο αρχείο",
-						"Προσοχή: εκτελέσιμο αρχείο.\n\n"+strings.Join(shown, "\n")+
-							"\n\nΜπορεί να τρέξει πρόγραμμα στον υπολογιστή σου. Αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.\n\nΝα αποθηκευτεί;",
+					if walk.MsgBox(dlg, T("Προσοχή: εκτελέσιμο αρχείο"),
+						Tf("Προσοχή: εκτελέσιμο αρχείο.\n\n%s\n\nΜπορεί να τρέξει πρόγραμμα στον υπολογιστή σου. Αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.\n\nΝα αποθηκευτεί;",
+							strings.Join(shown, "\n")),
 						walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
-						status.SetText("Δεν αποθηκεύτηκε. (Η λήψη μετρήθηκε στο link.)")
+						status.SetText(T("Δεν αποθηκεύτηκε. (Η λήψη μετρήθηκε στο link.)"))
 						return
 					}
 				}
 				fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT | win.OFN_OVERWRITEPROMPT, Title: title, Filter: filter, FilePath: meta.Name}
 				ok, _ := fd.ShowSave(dlg)
 				if !ok {
-					status.SetText("Δεν αποθηκεύτηκε. (Η λήψη μετρήθηκε στο link.)")
+					status.SetText(T("Δεν αποθηκεύτηκε. (Η λήψη μετρήθηκε στο link.)"))
 					return
 				}
 				marked, err := saveReceived(fd.FilePath, data, core.SendZoneIdentifier(sendPageURL))
 				if err != nil {
-					walk.MsgBox(dlg, appName, err.Error(), walk.MsgBoxIconError)
+					walk.MsgBox(dlg, appName, errText(err), walk.MsgBoxIconError)
 					return
 				}
 				if !marked {
-					walk.MsgBox(dlg, appName, "Το αρχείο αποθηκεύτηκε, αλλά ο δίσκος (π.χ. στικάκι FAT/exFAT) δεν κρατά την ένδειξη «από το Internet». "+
-						"Έτσι τα Windows (SmartScreen, Προστατευμένη προβολή του Office) δεν θα σε προειδοποιήσουν όταν το ανοίξεις· άνοιξέ το με προσοχή.",
+					walk.MsgBox(dlg, appName, T("Το αρχείο αποθηκεύτηκε, αλλά ο δίσκος (π.χ. στικάκι FAT/exFAT) δεν κρατά την ένδειξη «από το Internet». Έτσι τα Windows (SmartScreen, Προστατευμένη προβολή του Office) δεν θα σε προειδοποιήσουν όταν το ανοίξεις· άνοιξέ το με προσοχή."),
 						walk.MsgBoxIconWarning)
 				}
 				le.SetText("")
-				msg := "Αποθηκεύτηκε: " + fd.FilePath
+				msg := Tf("Αποθηκεύτηκε: %s", fd.FilePath)
 				if left > 0 {
-					msg += fmt.Sprintf(" · το link επιτρέπει ακόμα %d λήψεις", left)
+					msg = Tf("Αποθηκεύτηκε: %s · %s", fd.FilePath,
+						Tn(left, "το link επιτρέπει ακόμα %d λήψη", "το link επιτρέπει ακόμα %d λήψεις"))
 				}
 				status.SetText(msg)
 			}, nil
 		})
 	}
 	err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Άνοιγμα link", MinSize: Size{Width: 560},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Άνοιγμα link"), MinSize: Size{Width: 560},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "Άνοιγμα link που σου έστειλαν", Font: Font{Family: fontSemibold, PointSize: 12}},
-			Label{Text: "Επικόλλησε ολόκληρο το link (μαζί με ό,τι ακολουθεί το #). Το αρχείο κατεβαίνει κρυπτογραφημένο και ανοίγει μόνο εδώ. Κάθε άνοιγμα μετράει ως μία λήψη.", TextColor: gdiColor(cMuted)},
+			Label{Text: T("Άνοιγμα link που σου έστειλαν"), Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("Επικόλλησε ολόκληρο το link (μαζί με ό,τι ακολουθεί το #). Το αρχείο κατεβαίνει κρυπτογραφημένο και ανοίγει μόνο εδώ. Κάθε άνοιγμα μετράει ως μία λήψη."), TextColor: gdiColor(cMuted)},
 			LineEdit{AssignTo: &le, CueBanner: "https://…/#…"},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{AssignTo: &btnOpen, Text: "Λήψη και άνοιγμα", MinSize: Size{Height: 34}, OnClicked: open},
-				PushButton{AssignTo: &btnStop, Text: "Διακοπή", Enabled: false, OnClicked: func() {
+				PushButton{AssignTo: &btnOpen, Text: T("Λήψη και άνοιγμα"), MinSize: Size{Height: 34}, OnClicked: open},
+				PushButton{AssignTo: &btnStop, Text: T("Διακοπή"), Enabled: false, OnClicked: func() {
 					if job.cancel != nil {
 						job.cancel()
 					}
 				}},
 				HSpacer{},
-				PushButton{Text: "Κλείσιμο", OnClicked: func() { dlg.Accept() }},
+				PushButton{Text: T("Κλείσιμο"), OnClicked: func() { dlg.Accept() }},
 			}},
 			ProgressBar{AssignTo: &bar, MinValue: 0, MaxValue: 1000},
 			Label{AssignTo: &status, TextColor: gdiColor(cMuted)},

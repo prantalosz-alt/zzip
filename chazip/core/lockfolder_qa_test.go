@@ -512,6 +512,60 @@ func TestQAImageBombs(t *testing.T) {
 	}
 }
 
+// fix25 #2: the thumbnail path has a TIGHTER amplification budget than the viewer
+// (maxThumbAmplify, a quarter of maxAmplify). DecodeImage and MakeThumb are two decodes
+// of the same bytes, each one was allowed 64 MiB + 64 × the file size, and a 59-byte
+// "progressive JPEG" made them allocate 97 MB in all — for a thumbnail of 192 px.
+// Tightening the thumbnail's fixed term was chosen over widening the test's limit: it
+// costs nothing for a real photo (a JPEG holds about 0,3 bytes per pixel and costs
+// about 3, so the 64 × file size term is ~20 × its cost and is what decides), and it
+// halves what the pair can be made to allocate.
+func TestFix25ThumbBudgetTighterThanViewer(t *testing.T) {
+	bomb := lfqaProgJPEG(2048, 1664) // headers only: claims 3,4 MP, costs 48 MB
+	in, err := ImageHeader(bomb)
+	if err != nil || in.Cost < maxThumbAmplify {
+		t.Fatalf("header %+v %v", in, err)
+	}
+	const tooBig = "πολύ μεγάλη" // the budget's own refusal, before anything is allocated
+	if _, err := MakeThumb(bomb, LFThumbSize); err == nil || !strings.Contains(err.Error(), tooBig) {
+		t.Fatalf("the thumbnail path did not refuse the budget: %v", err)
+	}
+	// the viewer's own budget is unchanged: the user asked for this one picture, so it
+	// gets past the budget and fails only on the broken data that follows the headers
+	if _, _, err := decodeImage(bomb, maxDecodeBytes, 0, maxAmplify); err == nil || strings.Contains(err.Error(), tooBig) {
+		t.Fatalf("the viewer's budget changed: %v", err)
+	}
+	// the pair together stays well under what the fuzz target allows
+	n := allocated(func() {
+		if img, e := DecodeImage(bomb); e == nil {
+			ZeroImage(img)
+		}
+		MakeThumb(bomb, LFThumbSize)
+	})
+	if limit := uint64(80<<20) + uint64(len(bomb))*64; n > limit {
+		t.Fatalf("allocated %d MB, limit %d MB", n>>20, limit>>20)
+	}
+	// a real photo still gets its thumbnail: 64 × its size covers it many times over
+	img := image.NewYCbCr(image.Rect(0, 0, 3000, 2000), image.YCbCrSubsampleRatio444)
+	for i := range img.Y {
+		img.Y[i] = byte(i * 31)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 20}); err != nil {
+		t.Fatal(err)
+	}
+	ph, err := ImageHeader(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ph.Cost < maxThumbAmplify {
+		t.Fatalf("a photo cheaper than the fixed term proves nothing: %+v (%d bytes)", ph, buf.Len())
+	}
+	if _, err := MakeThumb(buf.Bytes(), LFThumbSize); err != nil {
+		t.Fatalf("a real %d-byte photo got no thumbnail: %v", buf.Len(), err)
+	}
+}
+
 // ---- fuzz (QA, ported) ----
 
 var lfqaShared struct {

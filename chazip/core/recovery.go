@@ -68,16 +68,16 @@ type RecoveryTypoError struct{ Group int }
 
 func (e *RecoveryTypoError) Error() string {
 	if e.Group > 0 {
-		return fmt.Sprintf("Υπάρχει λάθος στο κλειδί ανάκτησης: έλεγξε την ομάδα %d", e.Group)
+		return msgf("Υπάρχει λάθος στο κλειδί ανάκτησης: έλεγξε την ομάδα %d", e.Group)
 	}
-	return "Υπάρχει λάθος στο κλειδί ανάκτησης (κάποιος χαρακτήρας γράφτηκε λάθος)"
+	return msg("Υπάρχει λάθος στο κλειδί ανάκτησης (κάποιος χαρακτήρας γράφτηκε λάθος)")
 }
 
 // RecoveryOldKitError: a slot was made with another kit (fingerprint FP).
 type RecoveryOldKitError struct{ Slot, Key string }
 
 func (e *RecoveryOldKitError) Error() string {
-	return fmt.Sprintf("Αυτό το κιτ (%s) δεν είναι το σωστό: η θέση ανάκτησης φτιάχτηκε με το κιτ %s", FormatFingerprint(e.Key), FormatFingerprint(e.Slot))
+	return msgf("Αυτό το κιτ (%s) δεν είναι το σωστό: η θέση ανάκτησης φτιάχτηκε με το κιτ %s", FormatFingerprint(e.Key), FormatFingerprint(e.Slot))
 }
 
 // NewRecoveryKey makes a fresh random key.

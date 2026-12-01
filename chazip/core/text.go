@@ -14,9 +14,19 @@ const (
 	armorEnd   = "-----END ZZIP MESSAGE-----"
 )
 
+// maxTextLen is the most a locked text message may hold once decrypted (64 MiB; tests
+// lower it). A larger one is refused whole.
+var maxTextLen int64 = 64 << 20
+
+// ErrTextTooBig: the decrypted message is larger than maxTextLen.
+var ErrTextTooBig = errors.New("Το κλειδωμένο μήνυμα είναι πολύ μεγάλο· δεν ανοίγει")
+
 // EncryptText locks a message and returns it as plain text that can be pasted into an
 // email or chat. It uses the same format as files (Argon2id + XChaCha20-Poly1305).
 func EncryptText(message, password string, p Params) (string, error) {
+	if err := CheckNewPassword(password); err != nil {
+		return "", err
+	}
 	var buf bytes.Buffer
 	w, err := NewEncryptWriter(&buf, password, p)
 	if err != nil {
@@ -91,8 +101,9 @@ func TextIsShared(armored string) bool {
 }
 
 // DecryptTextShared opens a block locked with EncryptTextTo using the unlocked
-// identity, and returns the sender's signing key. The whole message is read, so the
-// sender's signature is checked before anything is returned.
+// identity, and returns the sender's signing key. The whole message is read to its end,
+// so the sender's signature is checked before anything is returned; a message larger
+// than maxTextLen is refused (ErrTextTooBig), never returned cut and unverified.
 func DecryptTextShared(armored string) (msg string, signer []byte, err error) {
 	raw, err := unarmor(armored)
 	if err != nil {
@@ -143,11 +154,16 @@ func openText(raw []byte, password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	msg, err := io.ReadAll(io.LimitReader(r, 64<<20))
+	// read one byte past the limit: a longer message is refused whole, never cut. A cut
+	// read would stop before the end, where the sender's signature is checked.
+	msg, err := io.ReadAll(io.LimitReader(r, maxTextLen+1))
+	defer clear(msg)
 	if err != nil {
 		return "", err
 	}
-	defer clear(msg)
+	if int64(len(msg)) > maxTextLen {
+		return "", ErrTextTooBig
+	}
 	if len(msg) < 4 || int(binary.BigEndian.Uint32(msg)) > len(msg)-4 {
 		return "", ErrCorrupt
 	}

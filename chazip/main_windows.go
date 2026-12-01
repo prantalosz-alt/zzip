@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -89,6 +90,9 @@ type app struct {
 	headerLast              headerFrame // what the logo last painted: it is repainted only when this changes
 	arcSpec                 bannerSpec
 	fontScale               float64
+	pageSwitch              bool     // showPage is running: it owns the window's suspended flag
+	modals                  []func() // dialogs waiting for a turn of the message loop (queueModal)
+	modalOpen               bool     // one of them is open now
 	navHover                int
 	lbScan                  *walk.ListBox
 	scanLbl, sessionLbl     *walk.Label
@@ -115,6 +119,9 @@ type app struct {
 	busyWidgets             []*walk.PushButton
 	cancelBtn               *walk.PushButton
 	files                   []string
+	fileKeys                map[string]struct{} // lowercased a.files: addPath without a scan
+	fileKeysN               int                 // len(a.files) when fileKeys was built
+	fileLabel               map[string]string   // path -> list line («[φάκελος]  …»): one os.Stat each
 	clouds                  []cloudTarget
 	cbDest                  *walk.ComboBox
 	cancel                  context.CancelFunc
@@ -133,26 +140,70 @@ type app struct {
 	marquee, busy                              bool
 	clock                                      float64
 	fTitle, fSub, fSeg, fBtn                   *walk.Font
+	fRegular, fSemi                            *walk.Font // the body fonts setFontScale set on the tree
 }
+
+// The long messages of this file, each one literal so each is one catalogue key.
+const (
+	stillRunningMsg = `Η ενημέρωση ολοκληρώθηκε, αλλά η προηγούμενη έκδοση του Zzip εκτελείται ακόμη, γι' αυτό η νέα δεν άνοιξε.
+
+Κλείσε το Zzip που εκτελείται: δεξί κλικ στο εικονίδιό του δίπλα από το ρολόι → «Έξοδος». Αν δεν φαίνεται πουθενά, κάνε επανεκκίνηση του υπολογιστή.
+
+Μετά άνοιξε κανονικά το Zzip: η νέα έκδοση είναι ήδη εγκατεστημένη.`
+
+	cloudOriginalWarn = `Προσοχή: το «%s» βρίσκεται ήδη μέσα στο %s, άρα έχει ήδη ανέβει ΑΚΡΥΠΤΟΓΡΑΦΗΤΟ στο cloud.
+
+Μετά τη δημιουργία του .zzip, σβήσε τα πρωτότυπα από το %s και άδειασε τον κάδο του στο web.
+
+Συνέχεια;`
+)
 
 // destChoices lists where a new archive can be saved: a folder picked each time, or a cloud folder.
 func (a *app) destChoices() []string {
-	out := []string{"Φάκελο που θα διαλέγω κάθε φορά…"}
+	out := []string{T("Φάκελο που θα διαλέγω κάθε φορά…")}
 	for _, c := range a.clouds {
 		out = append(out, "Cloud: "+c.Name+"   ("+c.Dir()+")")
 	}
 	return out
 }
 
+// driveLetters lists D:\ … Z:\ — the drives cloud detection looks at. A letter that is
+// a mapped network drive whose server is gone answers no query at all, and a stat on it
+// blocks in the kernel for its own timeout (30 s and more). Two or three of them used
+// to mean a minute of startup with no window on screen at all, which looks exactly like
+// «το Zzip δεν ανοίγει». So every letter is probed with a 300 ms deadline, all of them
+// at once, and the dead ones are simply left out: at worst 300 ms for the whole set.
 func driveLetters() []string {
-	var d []string
-	for c := 'D'; c <= 'Z'; c++ {
-		d = append(d, string(c)+`:\`)
+	const probe = 300 * time.Millisecond
+	type res struct {
+		d  string
+		ok bool
 	}
-	return d
+	ch := make(chan res, 'Z'-'D'+1)
+	n := 0
+	for c := 'D'; c <= 'Z'; c++ {
+		d := string(c) + `:\`
+		n++
+		go func() {
+			live, ok := withTimeout("drive probe", probe, func() bool { return isDir(d) })
+			ch <- res{d, live && ok}
+		}()
+	}
+	var out []string
+	for ; n > 0; n-- {
+		if r := <-ch; r.ok {
+			out = append(out, r.d)
+		}
+	}
+	sort.Strings(out) // the answers come back in any order
+	return out
 }
 
 func main() {
+	// First, before anything can show a word: the saved choice, else the Windows UI
+	// language, else English (i18n.go). The elevated helpers and the native host below
+	// speak to the user too, so this cannot wait for the window.
+	setLang(initLang(getSetting("Lang")))
 	if isNativeHostCall() { // started by the browser for autofill: no window, no single instance
 		runNativeHost()
 		return
@@ -186,7 +237,7 @@ func main() {
 		unregisterAssociation()
 		unregisterContextMenu()
 		boolSetting("ContextMenu", false)
-		walk.MsgBox(nil, appName, "Αφαιρέθηκαν το διπλό κλικ στα .zzip, καθώς και τα «Κλείδωμα με Zzip» και «Οριστική διαγραφή (Zzip)» από το δεξί κλικ.", walk.MsgBoxIconInformation)
+		walk.MsgBox(nil, appName, T("Αφαιρέθηκαν το διπλό κλικ στα .zzip, καθώς και τα «Κλείδωμα με Zzip» και «Οριστική διαγραφή (Zzip)» από το δεξί κλικ."), walk.MsgBoxIconInformation)
 		return
 	}
 	justUpdated := len(os.Args) > 1 && os.Args[1] == "--updated"
@@ -238,6 +289,13 @@ func main() {
 		default:
 			sendToRunning(args)
 		}
+		if justUpdated {
+			// 15 s of waiting and the previous copy is STILL there (hung, or a window
+			// with Zzip's title in another session). Exiting without a word here is
+			// exactly what «το Zzip δεν ανοίγει μετά την ενημέρωση» looks like, so say
+			// what happened and what to do about it.
+			walk.MsgBox(nil, appName, T(stillRunningMsg), walk.MsgBoxIconWarning)
+		}
 		return
 	}
 	promoteCrashLog() // a crash report the previous run left (crashlog_windows.go)
@@ -269,7 +327,7 @@ func main() {
 	chromeUnlockPassword(a.sessionPassword)
 	a.vault = chromeVault{dir: vaultDirFor(a.browserID)}
 	a.clouds = detectClouds(os.Getenv, driveLetters())
-	cloudHint := "Βρέθηκαν: "
+	cloudHint := T("Βρέθηκαν: ")
 	for i, c := range a.clouds {
 		if i > 0 {
 			cloudHint += ", "
@@ -277,9 +335,9 @@ func main() {
 		cloudHint += c.Name
 	}
 	if len(a.clouds) == 0 {
-		cloudHint = "Δεν βρέθηκε OneDrive, Google Drive ή Dropbox σε αυτό το PC."
+		cloudHint = T("Δεν βρέθηκε OneDrive, Google Drive ή Dropbox σε αυτό το PC.")
 	} else {
-		cloudHint += " · ανεβαίνει ήδη κρυπτογραφημένο."
+		cloudHint += T(" · ανεβαίνει ήδη κρυπτογραφημένο.")
 	}
 	a.fTitle = mustFont(fontSemibold, 20, 0)
 	a.fSub = mustFont(fontRegular, 10, 0)
@@ -308,7 +366,7 @@ func main() {
 		for i, p := range navOrder {
 			sel := clamp01(1 - abs(a.segPos.v-float64(i)))
 			col := gdiColor(mix(cSideText, rgb(255, 255, 255), sel))
-			c.DrawTextPixels(pageNames[p], a.fSeg, col, walk.Rectangle{X: int(58 * s), Y: i * rh, Width: b.Width - int(64*s), Height: rh}, walk.TextLeft|walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis)
+			c.DrawTextPixels(T(pageNames[p]), a.fSeg, col, walk.Rectangle{X: int(58 * s), Y: i * rh, Width: b.Width - int(64*s), Height: rh}, walk.TextLeft|walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis)
 		}
 	}}
 	a.segment.onTap = func() {
@@ -348,12 +406,12 @@ func main() {
 			r := box(L[footPanic])
 			r.X += int(40 * s)
 			r.Width -= int(44 * s)
-			c.DrawTextPixels("Πανικός  "+strings.ReplaceAll(panicHotkeyText, " ", ""), a.fSeg, red, r, walk.TextLeft|walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis)
+			c.DrawTextPixels(Tf("Πανικός  %s", strings.ReplaceAll(panicHotkeyText, " ", "")), a.fSeg, red, r, walk.TextLeft|walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis)
 		}
 		r := box(L[footSettings])
 		r.X += int(40 * s)
 		r.Width -= int(44 * s)
-		c.DrawTextPixels("Ρυθμίσεις", a.fSeg, light, r, walk.TextLeft|walk.TextVCenter|walk.TextSingleLine)
+		c.DrawTextPixels(T("Ρυθμίσεις"), a.fSeg, light, r, walk.TextLeft|walk.TextVCenter|walk.TextSingleLine)
 		for k, t := range map[int]string{footSmaller: "A−", footReset: "A", footBigger: "A+"} {
 			c.DrawTextPixels(t, a.fSeg, walk.RGB(255, 255, 255), box(L[k]), walk.TextCenter|walk.TextVCenter|walk.TextSingleLine)
 		}
@@ -365,7 +423,7 @@ func main() {
 			if a.footHover == footAbout {
 				col = gdiColor(cSideText)
 			}
-			c.DrawTextPixels("Σχετικά · έκδοση "+appVersion, a.fSub, col, r, walk.TextLeft|walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis)
+			c.DrawTextPixels(Tf("Σχετικά · έκδοση %s", appVersion), a.fSub, col, r, walk.TextLeft|walk.TextVCenter|walk.TextSingleLine|walk.TextEndEllipsis)
 		}
 	}}
 	a.sideFoot.onTap = func() {
@@ -397,8 +455,8 @@ func main() {
 
 	var btnAddF, btnAddD, btnRemove, btnClear, btnGen, btnCopy, btnPick, btnList, btnLockGo, btnUnlockGo *walk.PushButton
 	a.hdr = newPanel(func(w int, sc, fs float64) *uiScene {
-		return uiHeaderScene(plainLabel(pageNames[a.page]), pageSubs[a.page], time.Now(), w, sc, fs, uiM())
-	}, func() string { return plainLabel(pageNames[a.page]) + ". " + pageSubs[a.page] })
+		return uiHeaderScene(plainLabel(T(pageNames[a.page])), T(pageSubs[a.page]), time.Now(), w, sc, fs, uiM())
+	}, func() string { return plainLabel(T(pageNames[a.page])) + ". " + T(pageSubs[a.page]) })
 	a.arcPanel = newPanel(func(w int, sc, fs float64) *uiScene {
 		return uiBannerScene(a.arcSpec, w, sc, fs, uiM())
 	}, func() string { return a.arcSpec.Name + ". " + a.arcSpec.Meta + ". " + a.arcSpec.State })
@@ -444,38 +502,38 @@ func main() {
 				Children: []Widget{
 					a.headerRow([]Widget{
 						Composite{AssignTo: &a.hdrActs[0], Visible: false, Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-							PushButton{Text: "Κρυφή θυρίδα (δύο κωδικοί)…", OnClicked: a.createHidden},
+							PushButton{Text: T("Κρυφή θυρίδα (δύο κωδικοί)…"), OnClicked: a.createHidden},
 						}},
 						Composite{AssignTo: &a.hdrActs[1], Visible: false, Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-							PushButton{Text: "Τα αρχεία μου…", OnClicked: func() { a.showPage(pageMyFiles) }},
-							PushButton{Text: "Φωτογραφίες && φάκελοι…", OnClicked: func() { a.showPage(pageLockedFolders) }},
+							PushButton{Text: T("Τα αρχεία μου…"), OnClicked: func() { a.showPage(pageMyFiles) }},
+							PushButton{Text: T("Φωτογραφίες && φάκελοι…"), OnClicked: func() { a.showPage(pageLockedFolders) }},
 						}},
 						Composite{AssignTo: &a.hdrActs[2], Visible: false, Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-							PushButton{Text: "Ασφαλές μήνυμα…", OnClicked: func() { a.openSecureMsg("", "") }}, // securemsgui_windows.go
+							PushButton{Text: T("Ασφαλές μήνυμα…"), OnClicked: func() { a.openSecureMsg("", "") }}, // securemsgui_windows.go
 						}},
 						Composite{AssignTo: &a.hdrActs[pageChrome], Visible: false, Layout: HBox{MarginsZero: true, Spacing: 8}, Children: a.chromeHeaderActions()},
 					}),
 					uiPageBox(&a.pageLock,
 						uiCardBox(nil,
-							secLabel("Αρχεία και φάκελοι"),
-							Label{Text: "Σύρε τα μέσα στο παράθυρο ή πρόσθεσέ τα με τα κουμπιά.", TextColor: muted},
+							secLabel(T("Αρχεία και φάκελοι")),
+							Label{Text: T("Σύρε τα μέσα στο παράθυρο ή πρόσθεσέ τα με τα κουμπιά."), TextColor: muted},
 							ListBox{AssignTo: &a.lbFiles, MultiSelection: true, MinSize: Size{Height: 96}},
 							pillRow(
-								PushButton{AssignTo: &btnAddF, Text: "+ Αρχεία", OnClicked: a.addFiles},
-								PushButton{AssignTo: &btnAddD, Text: "+ Φάκελος", OnClicked: a.addFolder},
-								PushButton{AssignTo: &btnRemove, Text: "Αφαίρεση", OnClicked: a.removeSelected},
-								PushButton{AssignTo: &btnClear, Text: "Καθαρισμός", OnClicked: func() { a.files = nil; a.refresh() }},
+								PushButton{AssignTo: &btnAddF, Text: T("+ Αρχεία"), OnClicked: a.addFiles},
+								PushButton{AssignTo: &btnAddD, Text: T("+ Φάκελος"), OnClicked: a.addFolder},
+								PushButton{AssignTo: &btnRemove, Text: T("Αφαίρεση"), OnClicked: a.removeSelected},
+								PushButton{AssignTo: &btnClear, Text: T("Καθαρισμός"), OnClicked: func() { a.files = nil; a.refresh() }},
 							),
 						),
 						uiCardBox(nil,
-							secLabel(fmt.Sprintf("Κωδικός · τουλάχιστον %d χαρακτήρες", core.MinPasswordLen)),
+							secLabel(Tf("Κωδικός · τουλάχιστον %d χαρακτήρες", core.MinPasswordLen)),
 							Composite{
 								Layout: Grid{Columns: 2, MarginsZero: true, Spacing: 8},
 								Children: []Widget{
-									LineEdit{AssignTo: &a.pw1, PasswordMode: true, CueBanner: "Κωδικός", OnTextChanged: a.updateStrength},
-									PushButton{AssignTo: &btnGen, Text: "Τυχαίος κωδικός", OnClicked: func() { a.generate(showC) }},
-									LineEdit{AssignTo: &a.pw2, PasswordMode: true, CueBanner: "Ξανά ο κωδικός", OnTextChanged: a.updateStrength},
-									PushButton{AssignTo: &btnCopy, Text: "Αντιγραφή", OnClicked: a.copyPassword},
+									LineEdit{AssignTo: &a.pw1, PasswordMode: true, CueBanner: T("Κωδικός"), OnTextChanged: a.updateStrength},
+									PushButton{AssignTo: &btnGen, Text: T("Τυχαίος κωδικός"), OnClicked: func() { a.generate(showC) }},
+									LineEdit{AssignTo: &a.pw2, PasswordMode: true, CueBanner: T("Ξανά ο κωδικός"), OnTextChanged: a.updateStrength},
+									PushButton{AssignTo: &btnCopy, Text: T("Αντιγραφή"), OnClicked: a.copyPassword},
 								},
 							},
 							cw(a.meter, 6),
@@ -484,7 +542,7 @@ func main() {
 								Children: []Widget{
 									Label{AssignTo: &a.strength, TextColor: muted},
 									HSpacer{},
-									CheckBox{AssignTo: &showC, Text: "Εμφάνιση", OnCheckedChanged: func() {
+									CheckBox{AssignTo: &showC, Text: T("Εμφάνιση"), OnCheckedChanged: func() {
 										a.pw1.SetPasswordMode(!showC.Checked())
 										a.pw2.SetPasswordMode(!showC.Checked())
 									}},
@@ -492,13 +550,13 @@ func main() {
 							},
 						),
 						uiCardBox(nil,
-							secLabel("Αποθήκευση"),
+							secLabel(T("Αποθήκευση")),
 							ComboBox{AssignTo: &a.cbDest, Model: a.destChoices(), CurrentIndex: 0, OnCurrentIndexChanged: a.saveDestChoice},
 							Label{Text: cloudHint, TextColor: muted},
 							CheckBox{AssignTo: &a.cbShred, Text: shredLabel, Checked: settingOn("Shred", false), OnCheckedChanged: func() { a.syncShred(a.cbShred) }},
 							Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 								HSpacer{},
-								primary(PushButton{AssignTo: &btnLockGo, Text: "Κλείδωμα αρχείων  →", OnClicked: a.create}),
+								primary(PushButton{AssignTo: &btnLockGo, Text: T("Κλείδωμα αρχείων  →"), OnClicked: a.create}),
 							}},
 						),
 					),
@@ -510,21 +568,21 @@ func main() {
 							Children: []Widget{a.arcPanel.widget()},
 						},
 						uiCardBox(nil,
-							secLabel("Αρχείο .zzip"),
+							secLabel(T("Αρχείο .zzip")),
 							Composite{
 								Layout: HBox{MarginsZero: true, Spacing: 8},
 								Children: []Widget{
-									LineEdit{AssignTo: &a.arcPath, ReadOnly: true, CueBanner: "Διάλεξε ή σύρε εδώ ένα αρχείο .zzip"},
-									PushButton{AssignTo: &btnPick, Text: "Επιλογή…", OnClicked: a.pickArchive},
+									LineEdit{AssignTo: &a.arcPath, ReadOnly: true, CueBanner: T("Διάλεξε ή σύρε εδώ ένα αρχείο .zzip")},
+									PushButton{AssignTo: &btnPick, Text: T("Επιλογή…"), OnClicked: a.pickArchive},
 								},
 							},
-							secLabel("Κωδικός"),
-							LineEdit{AssignTo: &a.pwX, PasswordMode: true, CueBanner: "Ο κωδικός του αρχείου"},
+							secLabel(T("Κωδικός")),
+							LineEdit{AssignTo: &a.pwX, PasswordMode: true, CueBanner: T("Ο κωδικός του αρχείου")},
 							Composite{
 								Layout: Flow{MarginsZero: true, Spacing: 16},
 								Children: []Widget{
-									CheckBox{AssignTo: &showX, Text: "Εμφάνιση", OnCheckedChanged: func() { a.pwX.SetPasswordMode(!showX.Checked()) }},
-									CheckBox{AssignTo: &a.keepPwCB, Text: "Κράτα τον στη συνεδρία"},
+									CheckBox{AssignTo: &showX, Text: T("Εμφάνιση"), OnCheckedChanged: func() { a.pwX.SetPasswordMode(!showX.Checked()) }},
+									CheckBox{AssignTo: &a.keepPwCB, Text: T("Κράτα τον στη συνεδρία")},
 								},
 							},
 							Label{AssignTo: &a.sessHint, TextColor: walk.RGB(0x16, 0x65, 0x34)},
@@ -533,12 +591,12 @@ func main() {
 							Composite{
 								Layout: HBox{MarginsZero: true, Spacing: 8},
 								Children: []Widget{
-									secLabel("Περιεχόμενα"),
+									secLabel(T("Περιεχόμενα")),
 									HSpacer{},
-									PushButton{AssignTo: &btnList, Text: "Προβολή περιεχομένων", OnClicked: a.list},
+									PushButton{AssignTo: &btnList, Text: T("Προβολή περιεχομένων"), OnClicked: a.list},
 								},
 							},
-							Label{Text: "Διπλό κλικ σε ένα αρχείο το ανοίγει (Word, Excel, PDF…). Όταν το κλείσεις, ξανακλειδώνεται μόνο του.", TextColor: muted},
+							Label{Text: T("Διπλό κλικ σε ένα αρχείο το ανοίγει (Word, Excel, PDF…). Όταν το κλείσεις, ξανακλειδώνεται μόνο του."), TextColor: muted},
 							ListBox{AssignTo: &a.lbContents, OnItemActivated: func() {
 								if i := a.lbContents.CurrentIndex(); i >= 0 && i < len(a.entries) && !a.entries[i].IsDir {
 									a.openEntry(a.entries[i].Name)
@@ -546,7 +604,7 @@ func main() {
 							}},
 							Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 								HSpacer{},
-								primary(PushButton{AssignTo: &btnUnlockGo, Text: "Ξεκλείδωμα σε φάκελο…", OnClicked: a.extract}),
+								primary(PushButton{AssignTo: &btnUnlockGo, Text: T("Ξεκλείδωμα σε φάκελο…"), OnClicked: a.extract}),
 							}},
 						),
 					),
@@ -556,31 +614,31 @@ func main() {
 						Background: bgBrush{Color: gdiColor(cCard)},
 						Layout:     VBox{Margins: Margins{Left: 20, Top: 18, Right: 20, Bottom: 18}, Spacing: 8},
 						Children: []Widget{
-							secLabel("Μήνυμα ή κλειδωμένο κείμενο"),
-							Label{Text: "Γράψε το μήνυμα για να το κλειδώσεις, ή επικόλλησε ένα κλειδωμένο μήνυμα Zzip για να το διαβάσεις.", TextColor: muted},
+							secLabel(T("Μήνυμα ή κλειδωμένο κείμενο")),
+							Label{Text: T("Γράψε το μήνυμα για να το κλειδώσεις, ή επικόλλησε ένα κλειδωμένο μήνυμα Zzip για να το διαβάσεις."), TextColor: muted},
 							TextEdit{AssignTo: &a.txtIn, VScroll: true, MinSize: Size{Height: 120}},
-							secLabel("Για"),
+							secLabel(T("Για")),
 							ComboBox{AssignTo: &a.cbTextTo, OnCurrentIndexChanged: a.textToChanged},
 							Label{AssignTo: &a.txtHint, TextColor: muted},
-							LineEdit{AssignTo: &a.pwT, PasswordMode: true, CueBanner: "Κωδικός · τουλάχιστον 20 χαρακτήρες"},
+							LineEdit{AssignTo: &a.pwT, PasswordMode: true, CueBanner: T("Κωδικός · τουλάχιστον 20 χαρακτήρες")},
 							Composite{
 								Layout: Flow{MarginsZero: true, Spacing: 8},
 								Children: []Widget{
-									primary(PushButton{Text: "Κλείδωμα μηνύματος", OnClicked: a.lockText}),
-									PushButton{Text: "Ξεκλείδωμα μηνύματος", OnClicked: a.unlockText},
+									primary(PushButton{Text: T("Κλείδωμα μηνύματος"), OnClicked: a.lockText}),
+									PushButton{Text: T("Ξεκλείδωμα μηνύματος"), OnClicked: a.unlockText},
 
-									PushButton{Text: "Αντιγραφή αποτελέσματος", OnClicked: func() {
+									PushButton{Text: T("Αντιγραφή αποτελέσματος"), OnClicked: func() {
 										// not into Win+V history / cloud clipboard; cleared after 2 minutes
 										if err := secureCopy(a.mw, a.txtOut.Text(), 2*time.Minute); err != nil {
 											a.fail(err)
 											return
 										}
-										a.setStatus("Αντιγράφηκε (χωρίς ιστορικό Win+V/cloud). Το πρόχειρο καθαρίζει σε 2 λεπτά.")
+										a.setStatus(T("Αντιγράφηκε (χωρίς ιστορικό Win+V/cloud). Το πρόχειρο καθαρίζει σε 2 λεπτά."))
 									}},
 								},
 							},
 							Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-								secLabel("Αποτέλεσμα"),
+								secLabel(T("Αποτέλεσμα")),
 								HSpacer{},
 								Label{AssignTo: &a.txtFrom, Font: section},
 							}},
@@ -606,16 +664,16 @@ func main() {
 						Children: []Widget{
 							Label{AssignTo: &a.sessionLbl, TextColor: walk.RGB(0x8A, 0x4B, 0x08)},
 							HSpacer{},
-							primary(PushButton{Text: "Τελείωσα — κλείδωσέ τα", OnClicked: a.finishAll}),
+							primary(PushButton{Text: T("Τελείωσα — κλείδωσέ τα"), OnClicked: a.finishAll}),
 						},
 					},
 					cw(a.progress, 8),
 					Composite{
 						Layout: HBox{MarginsZero: true},
 						Children: []Widget{
-							Label{AssignTo: &a.status, Text: "Έτοιμο.", TextColor: muted, EllipsisMode: EllipsisEnd, MinSize: Size{Width: 300}, MaxSize: Size{Width: 520}},
+							Label{AssignTo: &a.status, Text: T("Έτοιμο."), TextColor: muted, EllipsisMode: EllipsisEnd, MinSize: Size{Width: 300}, MaxSize: Size{Width: 520}},
 							HSpacer{},
-							PushButton{AssignTo: &a.cancelBtn, Text: "Ακύρωση", Enabled: false, MaxSize: Size{Width: 100}},
+							PushButton{AssignTo: &a.cancelBtn, Text: T("Ακύρωση"), Enabled: false, MaxSize: Size{Width: 100}},
 						},
 					},
 					VSpacer{StretchFactor: 100},
@@ -624,7 +682,7 @@ func main() {
 		},
 	}.Create()
 	if err != nil {
-		walk.MsgBox(nil, appName, "Σφάλμα εκκίνησης: "+err.Error(), walk.MsgBoxIconError)
+		walk.MsgBox(nil, appName, Tf("Σφάλμα εκκίνησης: %s", errText(err)), walk.MsgBoxIconError)
 		return
 	}
 	a.cancelBtn.Clicked().Attach(func() {
@@ -655,7 +713,7 @@ func main() {
 	// a recovered panic in a background job (safeGo) ends the session at once: nothing
 	// stays unlocked because of a bug
 	setEmergencyHook(func(job string) {
-		a.mw.Synchronize(func() { a.lockEverything(lockOpts{reason: endEmergency, why: "σφάλμα στο Zzip"}) })
+		a.mw.Synchronize(func() { a.lockEverything(lockOpts{reason: endEmergency, why: T("σφάλμα στο Zzip")}) })
 	})
 	// backstop for a minimize that did not come through SC_MINIMIZE (Win+Down, the
 	// taskbar, another program): the iconified window goes to the clock as well.
@@ -670,65 +728,82 @@ func main() {
 		}
 	})
 	a.showPage(pageOverview) // the start page
+	// The startup steps run on the NEXT turn of the message loop (Synchronize), not
+	// here: Starting() fires while the creation of the main window is still on the
+	// stack, and every dialog among these steps pumps a nested message loop, which
+	// delivers WM_SIZE into the layout code before the first layout has settled — the
+	// shape of the 2.6.0 startup crash. The dialogs themselves go through queueModal,
+	// which shows one per turn of the loop instead of six nested in each other.
 	a.mw.Starting().Attach(func() {
-		wipeBrowserDirsLater(wipeBrowserDirsNow()) // PDF viewer browser folders left by a crash
-		go wipeLibreOfficeLeftovers()              // protected LibreOffice profiles left by a crash
-		startupPrivacy()                           // WER exclusion, traces of copies opened earlier (deepclean_windows.go)
-		werRestore()                               // viewer WER exclusions a crash left (wer_windows.go)
-		if left := leftoverOpenFiles(a.trackedPath); len(left) > 0 {
-			a.leftoverOpenDialog(left) // never opens Explorer on the unlocked copies
-		}
-		showCrashNotice(prevCrash)
-		cleanStaleRegistrations() // registrations whose exe is gone (moved, deleted portable copy)
-		chromeURLHandlerUpgrade() // an http/https handler of the old form: --single-argument
-		a.warnWeakExeFolder()     // Zzip.exe where every user may write: warned once
-		if getSetting("FirstRun") == "" {
-			a.showSettings()
-		} else if getSetting("Assoc") == "yes" && !associationOK() && mayRegister(nil, "") {
-			registerAssociation() // the exe was moved: follow it (never to a portable copy unasked)
-		}
-		if settingOn("ContextMenu", true) && !contextMenuOK() && mayRegister(nil, "") {
-			registerContextMenu()
-		}
-		// re-assert: undo any tampering with the Run key (a portable copy never takes it over)
-		if !settingOn("RunAtLogin", false) {
-			setRunAtLogin(false)
-		} else if mayRegister(nil, "") {
-			setRunAtLogin(true)
-		}
-		a.setupTray()
-		if settingOn("ScanStart", true) || startHidden {
-			a.startScan(false)
-		}
-		if startHidden {
+		if startHidden { // «--tray»: hidden before anything else, so it is not seen at all
 			a.mw.Hide()
 			setUIHidden(true)
 		}
-		a.chromeRecover()
-		themeTitleBar(a.mw.Handle())
-		a.watchShutdown()
-		go core.CleanupStaleWipeFillers() // filler left by a free-space wipe that was cut off
-		a.wipePartialLeftovers()          // half-written extraction folders an earlier run left
-		a.startAutofill()
-		a.afterUpdateStartup(justUpdated)
-		if a.chromeOnly {
-			a.showPage(pageChrome)
-			a.chromePw.SetFocus()
-			if startURL.url != "" {
-				a.chromeOpenURL(startURL.id, startURL.url)
+		a.mw.Synchronize(func() {
+			wipeBrowserDirsLater(wipeBrowserDirsNow()) // PDF viewer browser folders left by a crash
+			go wipeLibreOfficeLeftovers()              // protected LibreOffice profiles left by a crash
+			startupPrivacy()                           // WER exclusion, traces of copies opened earlier (deepclean_windows.go)
+			werRestore()                               // viewer WER exclusions a crash left (wer_windows.go)
+			if left := leftoverOpenFiles(a.trackedPath); len(left) > 0 {
+				a.queueModal(func() { a.leftoverOpenDialog(left) }) // never opens Explorer on the unlocked copies
 			}
-		}
-		if startPasswords {
-			a.showPage(pagePasswords)
-		}
-		a.refreshSessionUI()
-		if !startHidden && !a.chromeOnly && !startPasswords && settingOn("SessionAsk", true) {
-			a.showSessionDialog() // «Συνεδρία: ζήτα τον κωδικό όταν ανοίγει το Zzip»
-		}
-		if !startHidden {
-			a.pendingNotice()    // what an earlier run could not lock (once)
-			a.newFilesWhenOpen() // new files an earlier session end found (asks what to do)
-		}
+			a.queueModal(func() { showCrashNotice(prevCrash) })
+			cleanStaleRegistrations()         // registrations whose exe is gone (moved, deleted portable copy)
+			chromeURLHandlerUpgrade()         // an http/https handler of the old form: --single-argument
+			a.queueModal(a.warnWeakExeFolder) // Zzip.exe where every user may write: warned once
+			// the registrations Zzip re-asserts at every start. On the first run they
+			// wait for «Ρυθμίσεις» to close, because what the user chooses there is
+			// what gets registered (the association is left to that dialog alone).
+			reassert := func(assoc bool) {
+				if assoc && getSetting("Assoc") == "yes" && !associationOK() && mayRegister(nil, "") {
+					registerAssociation() // the exe was moved: follow it (never to a portable copy unasked)
+				}
+				if settingOn("ContextMenu", true) && !contextMenuOK() && mayRegister(nil, "") {
+					registerContextMenu()
+				}
+				// undo any tampering with the Run key (a portable copy never takes it over)
+				if !settingOn("RunAtLogin", false) {
+					setRunAtLogin(false)
+				} else if mayRegister(nil, "") {
+					setRunAtLogin(true)
+				}
+			}
+			if getSetting("FirstRun") == "" {
+				a.queueModal(a.showSettings)
+				a.queueModal(func() { reassert(false) })
+			} else {
+				reassert(true)
+			}
+			a.setupTray()
+			if settingOn("ScanStart", true) || startHidden {
+				a.startScan(false)
+			}
+			a.queueModal(a.chromeRecover) // asks what to do with a profile a crash left unlocked
+			themeTitleBar(a.mw.Handle())
+			a.watchShutdown()
+			go core.CleanupStaleWipeFillers() // filler left by a free-space wipe that was cut off
+			a.wipePartialLeftovers()          // half-written extraction folders an earlier run left
+			a.startAutofill()
+			a.afterUpdateStartup(justUpdated)
+			if a.chromeOnly {
+				a.showPage(pageChrome)
+				a.chromePw.SetFocus()
+				if startURL.url != "" {
+					a.chromeOpenURL(startURL.id, startURL.url)
+				}
+			}
+			if startPasswords {
+				a.showPage(pagePasswords)
+			}
+			a.refreshSessionUI()
+			if !startHidden && !a.chromeOnly && !startPasswords && settingOn("SessionAsk", true) {
+				a.queueModal(a.showSessionDialog) // «Συνεδρία: ζήτα τον κωδικό όταν ανοίγει το Zzip»
+			}
+			if !startHidden {
+				a.queueModal(a.pendingNotice)    // what an earlier run could not lock (once)
+				a.queueModal(a.newFilesWhenOpen) // new files an earlier session end found (asks what to do)
+			}
+		})
 	})
 	a.mw.Closing().Attach(func(canceled *bool, reason walk.CloseReason) {
 		if a.exitReady { // everything was locked by lockEverything: really close
@@ -761,6 +836,7 @@ func main() {
 		a.startPanicKey()
 	}
 	a.startSecureMsgHotkey() // «Ασφαλές μήνυμα», Ctrl+Alt+M by default
+	a.startHoneyWatch()      // «Παγίδες»: honeyui_windows.go
 	// never a switch left over: only paths and the messages made from --shred/--empty-bin
 	if paths := startupPaths(os.Args[1:]); len(paths) > 0 {
 		a.handlePaths(paths)
@@ -802,13 +878,13 @@ func navRowOf(page int) int {
 // refreshTextTo fills «Για»: a password, or each contact of the unlocked identity.
 func (a *app) refreshTextTo() {
 	keep := a.cbTextTo.CurrentIndex()
-	items := []string{"Με κωδικό"}
+	items := []string{T("Με κωδικό")}
 	a.textTo = nil
 	if a.identity != nil {
 		for _, c := range a.identity.Contacts {
 			name := c.Name + " · " + core.ShortTag(c.Pub)
 			if c.Verified {
-				name += " · επαληθευμένη"
+				name += " · " + T("επαληθευμένη")
 			}
 			items = append(items, name)
 			a.textTo = append(a.textTo, c)
@@ -827,13 +903,13 @@ func (a *app) textToChanged() {
 	a.pwT.SetVisible(pw)
 	switch {
 	case !pw:
-		a.txtHint.SetText("Χωρίς κωδικό: το ανοίγει μόνο η επαφή (κι εσύ), και βλέπει ότι το έγραψες εσύ.")
+		a.txtHint.SetText(T("Χωρίς κωδικό: το ανοίγει μόνο η επαφή (κι εσύ), και βλέπει ότι το έγραψες εσύ."))
 	case a.identity == nil:
-		a.txtHint.SetText("Τον κωδικό τον λες από άλλο κανάλι. Χωρίς κωδικό: ξεκλείδωσε την ταυτότητά σου στην «Κοινή χρήση».")
+		a.txtHint.SetText(T("Τον κωδικό τον λες από άλλο κανάλι. Χωρίς κωδικό: ξεκλείδωσε την ταυτότητά σου στην «Κοινή χρήση»."))
 	case len(a.textTo) == 0:
-		a.txtHint.SetText("Τον κωδικό τον λες από άλλο κανάλι. Χωρίς κωδικό: πρόσθεσε επαφές στην «Κοινή χρήση».")
+		a.txtHint.SetText(T("Τον κωδικό τον λες από άλλο κανάλι. Χωρίς κωδικό: πρόσθεσε επαφές στην «Κοινή χρήση»."))
 	default:
-		a.txtHint.SetText("Τον κωδικό τον λες από άλλο κανάλι, ποτέ στο ίδιο email. Ή διάλεξε επαφή.")
+		a.txtHint.SetText(T("Τον κωδικό τον λες από άλλο κανάλι, ποτέ στο ίδιο email. Ή διάλεξε επαφή."))
 	}
 }
 
@@ -843,28 +919,28 @@ func (a *app) lockText() {
 	}
 	msg := a.txtIn.Text()
 	if strings.TrimSpace(msg) == "" {
-		a.warn("Γράψε πρώτα το μήνυμα.")
+		a.warn(T("Γράψε πρώτα το μήνυμα."))
 		return
 	}
 	a.txtFrom.SetText("")
 	if i := a.cbTextTo.CurrentIndex(); i > 0 && i <= len(a.textTo) {
 		c, me := a.textTo[i-1], a.identity
 		if me == nil {
-			a.warn("Ξεκλείδωσε πρώτα την ταυτότητά σου στην «Κοινή χρήση».")
+			a.warn(T("Ξεκλείδωσε πρώτα την ταυτότητά σου στην «Κοινή χρήση»."))
 			return
 		}
-		if !c.Verified && walk.MsgBox(a.mw, appName, "Δεν έχετε συγκρίνει ακόμα τον «αριθμό ασφαλείας» με "+c.Name+".\r\n\r\nΑν κάποιος είχε βάλει ψεύτικο κλειδί στη θέση του, θα διάβαζε το μήνυμα. Να κλειδωθεί παρ' όλα αυτά;", walk.MsgBoxYesNo|walk.MsgBoxIconWarning) != walk.DlgCmdYes {
+		if !c.Verified && walk.MsgBox(a.mw, appName, Tf("Δεν έχετε συγκρίνει ακόμα τον «αριθμό ασφαλείας» με %s.\r\n\r\nΑν κάποιος είχε βάλει ψεύτικο κλειδί στη θέση του, θα διάβαζε το μήνυμα. Να κλειδωθεί παρ' όλα αυτά;", c.Name), walk.MsgBoxYesNo|walk.MsgBoxIconWarning) != walk.DlgCmdYes {
 			return
 		}
-		a.run("Κλείδωμα μηνύματος για "+c.Name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+		a.run(Tf("Κλείδωμα μηνύματος για %s…", c.Name), func(ctx context.Context, prog core.Progress) (string, error) {
 			out, err := core.EncryptTextTo(msg, [][]byte{c.Pub}, me)
 			if err != nil {
 				return "", err
 			}
 			a.mw.Synchronize(func() { a.txtOut.SetText(out) })
-			msg := "Κλειδώθηκε για " + c.Name + ". Πάτα «Αντιγραφή αποτελέσματος» και επικόλλησέ το στο email."
+			msg := Tf("Κλειδώθηκε για %s. Πάτα «Αντιγραφή αποτελέσματος» και επικόλλησέ το στο email.", c.Name)
 			if !core.SharedPQ([]core.Contact{c}) {
-				msg += "\n\nΗ επαφή έχει παλιά πρόσκληση· το μήνυμα κλειδώνεται χωρίς κβαντική προστασία. Ζήτα της νέα πρόσκληση."
+				msg += "\n\n" + T("Η επαφή έχει παλιά πρόσκληση· το μήνυμα κλειδώνεται χωρίς κβαντική προστασία. Ζήτα της νέα πρόσκληση.")
 			}
 			return msg, nil
 		})
@@ -874,13 +950,13 @@ func (a *app) lockText() {
 	if !a.strongEnough(pw) {
 		return
 	}
-	a.run("Κλείδωμα μηνύματος…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Κλείδωμα μηνύματος…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		out, err := core.EncryptText(msg, pw, core.MaxParams)
 		if err != nil {
 			return "", err
 		}
 		a.mw.Synchronize(func() { a.txtOut.SetText(out) })
-		return "Το μήνυμα κλειδώθηκε. Πάτα «Αντιγραφή αποτελέσματος» και επικόλλησέ το στο email.", nil
+		return T("Το μήνυμα κλειδώθηκε. Πάτα «Αντιγραφή αποτελέσματος» και επικόλλησέ το στο email."), nil
 	})
 }
 
@@ -893,10 +969,10 @@ func (a *app) unlockText() {
 	if core.TextIsShared(in) {
 		me := a.identity
 		if me == nil {
-			a.warn("Το μήνυμα κλειδώθηκε για εσένα με την ταυτότητά σου. Ξεκλείδωσέ τη στην «Κοινή χρήση» και ξαναπάτα.")
+			a.warn(T("Το μήνυμα κλειδώθηκε για εσένα με την ταυτότητά σου. Ξεκλείδωσέ τη στην «Κοινή χρήση» και ξαναπάτα."))
 			return
 		}
-		a.run("Ξεκλείδωμα μηνύματος…", func(ctx context.Context, prog core.Progress) (string, error) {
+		a.run(T("Ξεκλείδωμα μηνύματος…"), func(ctx context.Context, prog core.Progress) (string, error) {
 			out, signer, err := core.DecryptTextShared(in)
 			if err != nil {
 				return "", err
@@ -906,23 +982,23 @@ func (a *app) unlockText() {
 					return "", err
 				}
 				a.mw.Synchronize(func() { a.showMsgViewer(mc, msgSigner(me, signer)) })
-				return "Το ασφαλές μήνυμα άνοιξε σε δικό του παράθυρο.", nil
+				return T("Το ασφαλές μήνυμα άνοιξε σε δικό του παράθυρο."), nil
 			}
-			from, col := "Από: άγνωστο κλειδί ("+core.ShortTag(signer)+")", walk.RGB(0xB4, 0x23, 0x18)
+			from, col := Tf("Από: άγνωστο κλειδί (%s)", core.ShortTag(signer)), walk.RGB(0xB4, 0x23, 0x18)
 			switch c := me.ContactFor(signer); {
 			case string(signer) == string(me.SignPublic()):
-				from, col = "Από: εσένα", gdiColor(cMuted)
+				from, col = T("Από: εσένα"), gdiColor(cMuted)
 			case c != nil && c.Verified:
-				from, col = "Από: "+c.Name+" · υπογραφή έγκυρη · επαληθευμένη", walk.RGB(0x0F, 0x6E, 0x56)
+				from, col = Tf("Από: %s · υπογραφή έγκυρη · επαληθευμένη", c.Name), walk.RGB(0x0F, 0x6E, 0x56)
 			case c != nil:
-				from, col = "Από: "+c.Name+" · υπογραφή έγκυρη · μη επαληθευμένη", walk.RGB(0x85, 0x4F, 0x0B)
+				from, col = Tf("Από: %s · υπογραφή έγκυρη · μη επαληθευμένη", c.Name), walk.RGB(0x85, 0x4F, 0x0B)
 			}
 			show(out)
 			a.mw.Synchronize(func() {
 				a.txtFrom.SetTextColor(col)
 				a.txtFrom.SetText(from)
 			})
-			return "Το μήνυμα ξεκλειδώθηκε.", nil
+			return T("Το μήνυμα ξεκλειδώθηκε."), nil
 		})
 		return
 	}
@@ -930,16 +1006,16 @@ func (a *app) unlockText() {
 	if pw == "" {
 		a.cbTextTo.SetCurrentIndex(0)
 		a.textToChanged()
-		a.warn("Γράψε τον κωδικό.")
+		a.warn(T("Γράψε τον κωδικό."))
 		return
 	}
-	a.run("Ξεκλείδωμα μηνύματος…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Ξεκλείδωμα μηνύματος…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		out, err := core.DecryptText(in, pw)
 		if err != nil {
 			return "", err
 		}
 		show(out)
-		return "Το μήνυμα ξεκλειδώθηκε.", nil
+		return T("Το μήνυμα ξεκλειδώθηκε."), nil
 	})
 }
 
@@ -1055,7 +1131,25 @@ func (a *app) tick(dt, t float64) {
 	}
 }
 
+// showPage makes page i the one on screen. The whole switch — 14 SetVisible calls, the
+// header row and the refresh of the page that appears — happens with the window
+// suspended, so the content area is laid out and repainted once instead of ~14 times
+// (2.6.2 flickered on every click of the sidebar). walk's suspended flag is a bool and
+// not a counter, so only the outermost call owns it.
 func (a *app) showPage(i int) {
+	if !a.pageSwitch {
+		a.pageSwitch = true
+		a.mw.SetSuspended(true)
+		defer func() {
+			a.mw.SetSuspended(false) // one layout and one repaint for the whole switch
+			a.pageSwitch = false
+			// last, and only once the layout above has run: headerFit measures the
+			// pills against the width the content area has WITH the new page shown.
+			// Called before that (2.6.2 did, halfway through the switch) it measured
+			// them against the old page's width and the header jumped on every click.
+			a.headerFit()
+		}()
+	}
 	a.page = i
 	a.pwCaptureGuard() // the passwords page, unlocked: out of screen capture
 	if r := navRowOf(i); r >= 0 {
@@ -1073,7 +1167,6 @@ func (a *app) showPage(i int) {
 		}
 	}
 	a.hdr.relayout()
-	a.headerFit()
 	dash.page.SetVisible(i == pageOverview)
 	if i == pageOverview {
 		a.dashShown()
@@ -1115,6 +1208,36 @@ func (a *app) showPage(i int) {
 	a.segment.cw.Invalidate()
 }
 
+// queueModal asks for f (a dialog, or a step that must follow one) to run on a turn of
+// the message loop of its own. Every modal dialog runs a nested Win32 message loop, so
+// six of them opened one after the other from the same handler are six nested loops on
+// the stack, each delivering sizing and painting messages into code that the one below
+// it is in the middle of. Queued, each one runs with nothing of Zzip's own above it.
+func (a *app) queueModal(f func()) {
+	if f == nil {
+		return
+	}
+	a.modals = append(a.modals, f)
+	a.pumpModals()
+}
+
+// pumpModals posts the next queued dialog, unless one is still open.
+func (a *app) pumpModals() {
+	if a.modalOpen || len(a.modals) == 0 || a.mw == nil || a.mw.IsDisposed() {
+		return
+	}
+	f := a.modals[0]
+	a.modals = a.modals[1:]
+	a.modalOpen = true
+	a.mw.Synchronize(func() {
+		defer func() {
+			a.modalOpen = false
+			a.pumpModals() // the next one, again on a turn of its own
+		}()
+		safely(f) // a dialog that panics never costs the ones behind it
+	})
+}
+
 // chromeRequest in the inbox: a second launch from a «<browser> (κλειδωμένο)» shortcut.
 const chromeRequest = "::chrome:"
 
@@ -1140,6 +1263,13 @@ func (a *app) handlePaths(paths []string) {
 		a.openArchiveWithSession(paths[0]) // with a session: opens without asking
 		return
 	}
+	if len(paths) > bigAddPaths { // «Κλείδωμα με Zzip» on a whole folder: never on this thread
+		if !a.idle() {
+			return
+		}
+		a.addPathsJob(paths)
+		return
+	}
 	for _, p := range paths {
 		a.addPath(p)
 	}
@@ -1147,33 +1277,116 @@ func (a *app) handlePaths(paths []string) {
 	a.refresh()
 }
 
-func (a *app) addPath(p string) {
+// bigAddPaths: more paths than this at once are added off the UI thread (addPathsJob).
+const bigAddPaths = 2000
+
+// addPathsJob adds a very large selection without freezing the window: Explorer hands
+// over every file of a folder («Κλείδωμα με Zzip» on a folder with 50 000 files), and
+// until 2.6.2 the duplicate check and the os.Stat of every path ran on the UI thread —
+// 46 s with no progress and no way out. Here they run in the background, the status
+// line shows how far they got and «Ακύρωση» stops them (what was already read stays).
+func (a *app) addPathsJob(paths []string) {
+	a.showPage(0)
+	have := append([]string(nil), a.files...)
+	var add, labels []string
+	a.runThen(T("Προσθήκη στη λίστα…"), func(ctx context.Context, prog core.Progress) (string, error) {
+		seen := make(map[string]struct{}, len(have)+len(paths))
+		for _, f := range have {
+			seen[strings.ToLower(f)] = struct{}{}
+		}
+		stopped := false
+		for i, p := range paths {
+			if i%256 == 0 {
+				if ctx.Err() != nil {
+					stopped = true
+					break
+				}
+				prog(int64(i), int64(len(paths)))
+			}
+			k := strings.ToLower(p)
+			if _, dup := seen[k]; dup {
+				continue
+			}
+			seen[k] = struct{}{}
+			add = append(add, p)
+			labels = append(labels, fileListLabel(p)) // the os.Stat for «[φάκελος]», cached
+		}
+		if stopped {
+			return quietPrefix + Tf("Σταμάτησε: διαβάστηκαν %d από %s.", len(add), Tn(len(paths), "%d στοιχείο", "%d στοιχεία")), nil
+		}
+		return quietPrefix + Tn(len(paths), "Διαβάστηκε %d στοιχείο.", "Διαβάστηκαν %d στοιχεία."), nil
+	}, func() {
+		for i, p := range add {
+			if a.addPath(p) {
+				a.fileLabel[p] = labels[i]
+			}
+		}
+		a.refresh()
+	})
+}
+
+// addPath puts p in the list unless it is already there (case-insensitively). The
+// lowercased paths are kept in a map beside the slice: the scan this used to do made
+// adding n paths O(n²) — 20 000 paths froze the window for 9 s. true = it was added.
+func (a *app) addPath(p string) bool {
+	a.fileKeysSync()
+	k := strings.ToLower(p)
+	if _, dup := a.fileKeys[k]; dup {
+		return false
+	}
+	a.fileKeys[k] = struct{}{}
+	a.files = append(a.files, p)
+	a.fileKeysN = len(a.files)
+	return true
+}
+
+// fileKeysSync rebuilds the key and label maps whenever they no longer describe
+// a.files: other pages replace the list (clearing it after locking, the hidden-part
+// page), and they know nothing about the maps.
+func (a *app) fileKeysSync() {
+	if a.fileKeys != nil && a.fileKeysN == len(a.files) {
+		return
+	}
+	a.fileKeys = make(map[string]struct{}, len(a.files)+8)
+	keep := make(map[string]string, len(a.files)+8)
 	for _, f := range a.files {
-		if strings.EqualFold(f, p) {
-			return
+		a.fileKeys[strings.ToLower(f)] = struct{}{}
+		if l, ok := a.fileLabel[f]; ok {
+			keep[f] = l // the labels of paths that are gone are dropped with the rest
 		}
 	}
-	a.files = append(a.files, p)
+	a.fileLabel = keep
+	a.fileKeysN = len(a.files)
+}
+
+// fileListLabel is one line of the «Κλείδωμα» list: folders are marked.
+func fileListLabel(f string) string {
+	if st, err := os.Stat(f); err == nil && st.IsDir() {
+		return T("[φάκελος]") + "  " + f
+	}
+	return f
 }
 
 func (a *app) refresh() {
+	a.fileKeysSync()
 	items := make([]string, len(a.files))
 	for i, f := range a.files {
-		if st, err := os.Stat(f); err == nil && st.IsDir() {
-			items[i] = "[φάκελος]  " + f
-		} else {
-			items[i] = f
+		l, ok := a.fileLabel[f]
+		if !ok {
+			l = fileListLabel(f)
+			a.fileLabel[f] = l
 		}
+		items[i] = l
 	}
 	a.lbFiles.SetModel(items)
 	if a.shareFilesLbl != nil {
-		a.shareFilesLbl.SetText(fmt.Sprintf("Αρχεία προς μοίρασμα: %d (τα ίδια με την καρτέλα «Κλείδωμα»).", len(a.files)))
+		a.shareFilesLbl.SetText(Tf("Αρχεία προς μοίρασμα: %d (τα ίδια με την καρτέλα «Κλείδωμα»).", len(a.files)))
 	}
-	a.setStatus(fmt.Sprintf("%d στοιχεία στη λίστα.", len(a.files)))
+	a.setStatus(Tn(len(a.files), "%d στοιχείο στη λίστα.", "%d στοιχεία στη λίστα."))
 }
 
 func (a *app) addFiles() {
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Επιλογή αρχείων", Filter: "Όλα τα αρχεία (*.*)|*.*"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Επιλογή αρχείων"), Filter: T("Όλα τα αρχεία (*.*)|*.*")}
 	if ok, _ := dlg.ShowOpenMultiple(a.mw); ok {
 		for _, f := range dlg.FilePaths {
 			a.addPath(f)
@@ -1183,7 +1396,7 @@ func (a *app) addFiles() {
 }
 
 func (a *app) addFolder() {
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Επιλογή φακέλου"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Επιλογή φακέλου")}
 	if ok, _ := dlg.ShowBrowseFolder(a.mw); ok {
 		a.addPath(dlg.FilePath)
 		a.refresh()
@@ -1219,7 +1432,7 @@ func (a *app) generate(show *walk.CheckBox) {
 	a.pw2.SetText(p)
 	show.SetChecked(true)
 	a.updateStrength()
-	a.setStatus("Νέος τυχαίος κωδικός 20 χαρακτήρων. Πάτα «Αντιγραφή» και φύλαξέ τον στο password manager.")
+	a.setStatus(T("Νέος τυχαίος κωδικός 20 χαρακτήρων. Πάτα «Αντιγραφή» και φύλαξέ τον στο password manager."))
 }
 
 func (a *app) copyPassword() {
@@ -1230,7 +1443,7 @@ func (a *app) copyPassword() {
 		a.fail(err)
 		return
 	}
-	a.setStatus("Αντιγράφηκε (δεν μπαίνει στο ιστορικό Win+V/cloud). Το πρόχειρο καθαρίζει σε 30 δευτερόλεπτα.")
+	a.setStatus(T("Αντιγράφηκε (δεν μπαίνει στο ιστορικό Win+V/cloud). Το πρόχειρο καθαρίζει σε 30 δευτερόλεπτα."))
 }
 
 func (a *app) updateStrength() {
@@ -1238,27 +1451,27 @@ func (a *app) updateStrength() {
 	n := core.PasswordLen(p1)
 	switch {
 	case n == 0:
-		a.strength.SetText("Γράψε κωδικό ή πάτα «Τυχαίος».")
+		a.strength.SetText(T("Γράψε κωδικό ή πάτα «Τυχαίος»."))
 	case n < core.MinPasswordLen:
-		a.strength.SetText(fmt.Sprintf("Πολύ μικρός: %d/%d χαρακτήρες", n, core.MinPasswordLen))
+		a.strength.SetText(Tf("Πολύ μικρός: %d/%d χαρακτήρες", n, core.MinPasswordLen))
 	case p2 != "" && p1 != p2:
-		a.strength.SetText("Οι δύο κωδικοί δεν ταιριάζουν")
+		a.strength.SetText(T("Οι δύο κωδικοί δεν ταιριάζουν"))
 	default:
 		bits := core.StrengthBits(p1)
-		label := "αδύναμος (θα απορριφθεί)"
+		label := T("αδύναμος (θα απορριφθεί)")
 		switch {
 		case bits >= 100:
-			label = "πολύ ισχυρός"
+			label = T("πολύ ισχυρός")
 		case bits >= 75:
-			label = "ισχυρός"
+			label = T("ισχυρός")
 		case bits >= core.MinStrengthBits:
-			label = "αποδεκτός"
+			label = T("αποδεκτός")
 		}
 		match := ""
 		if p1 == p2 {
-			match = " · ταιριάζουν"
+			match = " · " + T("ταιριάζουν")
 		}
-		a.strength.SetText(fmt.Sprintf("%d χαρακτήρες · ~%.0f bit · %s%s", n, bits, label, match))
+		a.strength.SetText(Tf("%d χαρακτήρες · ~%.0f bit · %s%s", n, bits, label, match))
 	}
 	v := 0.0
 	if n > 0 {
@@ -1277,7 +1490,7 @@ func (a *app) create() {
 		return
 	}
 	if len(a.files) == 0 {
-		a.warn("Πρόσθεσε πρώτα αρχεία ή φακέλους.")
+		a.warn(T("Πρόσθεσε πρώτα αρχεία ή φακέλους."))
 		return
 	}
 	p1, p2 := a.pw1.Text(), a.pw2.Text()
@@ -1285,13 +1498,12 @@ func (a *app) create() {
 		return
 	}
 	if p1 != p2 {
-		a.warn("Ο κωδικός και η επιβεβαίωση δεν ταιριάζουν.")
+		a.warn(T("Ο κωδικός και η επιβεβαίωση δεν ταιριάζουν."))
 		return
 	}
 	for _, f := range a.files {
 		if c, ok := insideCloud(f, a.clouds); ok {
-			msg := fmt.Sprintf("Προσοχή: το «%s» βρίσκεται ήδη μέσα στο %s, άρα έχει ήδη ανέβει ΑΚΡΥΠΤΟΓΡΑΦΗΤΟ στο cloud.\n\n"+
-				"Μετά τη δημιουργία του .zzip, σβήσε τα πρωτότυπα από το %s και άδειασε τον κάδο του στο web.\n\nΣυνέχεια;", filepath.Base(f), c.Name, c.Name)
+			msg := Tf(cloudOriginalWarn, filepath.Base(f), c.Name, c.Name)
 			if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning) != walk.DlgCmdYes {
 				return
 			}
@@ -1321,10 +1533,10 @@ func (a *app) create() {
 	}
 	base := strings.TrimSuffix(filepath.Base(a.files[0]), filepath.Ext(a.files[0]))
 	if len(a.files) > 1 {
-		base = "Αρχείο"
+		base = T("Αρχείο")
 	}
 	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT,
-		Title:          "Αποθήκευση κρυπτογραφημένου αρχείου",
+		Title:          T("Αποθήκευση κρυπτογραφημένου αρχείου"),
 		Filter:         "Zzip (*.zzip)|*.zzip",
 		FilePath:       base + ext,
 		InitialDirPath: filepath.Dir(a.files[0]),
@@ -1338,7 +1550,7 @@ func (a *app) create() {
 		out += ext
 	}
 	if _, err := os.Stat(out); err == nil {
-		if walk.MsgBox(a.mw, appName, "Το αρχείο υπάρχει ήδη. Αντικατάσταση;\n"+out, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
+		if walk.MsgBox(a.mw, appName, Tf("Το αρχείο υπάρχει ήδη. Αντικατάσταση;\n%s", out), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 			return
 		}
 	}
@@ -1348,7 +1560,7 @@ func (a *app) create() {
 func (a *app) startCreate(out string, files []string, pw, cloud string) {
 	var skipped []string
 	shred := a.cbShred.Checked()
-	a.runThen("Παραγωγή κλειδιού (Argon2id, μερικά δευτερόλεπτα)…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Παραγωγή κλειδιού (Argon2id, μερικά δευτερόλεπτα)…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		start := time.Now()
 		res, err := core.Create(ctx, out, files, pw, lockParams(), prog)
 		if err != nil {
@@ -1357,12 +1569,12 @@ func (a *app) startCreate(out string, files []string, pw, cloud string) {
 		actRecord(actLock, areaArchive)
 		defer func() { skipped = res.Skipped }()
 		st, _ := os.Stat(out)
-		msg := fmt.Sprintf("Έτοιμο σε %s: %s (%s)", time.Since(start).Round(time.Second), filepath.Base(out), human(st.Size()))
+		msg := Tf("Έτοιμο σε %s: %s (%s)", time.Since(start).Round(time.Second), filepath.Base(out), human(st.Size()))
 		if shred {
 			msg += a.shredAfter(ctx, out, pw, files, prog)
 		}
 		if cloud != "" {
-			msg += "\n\nΑποθηκεύτηκε στο " + cloud + ". Η εφαρμογή του " + cloud + " θα το ανεβάσει μόλις υπάρχει σύνδεση."
+			msg += "\n\n" + Tf("Αποθηκεύτηκε στο %s. Η εφαρμογή του %s θα το ανεβάσει μόλις υπάρχει σύνδεση.", cloud, cloud)
 		}
 		return msg, nil
 	}, func() {
@@ -1381,11 +1593,13 @@ func (a *app) startCreate(out string, files []string, pw, cloud string) {
 		if len(skipped) > 0 {
 			list := strings.Join(skipped[:min(len(skipped), 10)], "\n")
 			if len(skipped) > 10 {
-				list += fmt.Sprintf("\n… και άλλα %d", len(skipped)-10)
+				list += "\n" + Tn(len(skipped)-10, "… και άλλο %d", "… και άλλα %d")
 			}
-			walk.MsgBox(a.mw, appName, fmt.Sprintf("Προσοχή: %d στοιχεία ΔΕΝ μπήκαν στο αρχείο (συντομεύσεις ή χωρίς δικαίωμα ανάγνωσης):\n\n%s", len(skipped), list), walk.MsgBoxIconWarning)
+			walk.MsgBox(a.mw, appName, Tf("%s:\n\n%s", Tn(len(skipped),
+				"Προσοχή: %d στοιχείο ΔΕΝ μπήκε στο αρχείο (συντόμευση ή χωρίς δικαίωμα ανάγνωσης)",
+				"Προσοχή: %d στοιχεία ΔΕΝ μπήκαν στο αρχείο (συντομεύσεις ή χωρίς δικαίωμα ανάγνωσης)"), list), walk.MsgBoxIconWarning)
 		}
-		if walk.MsgBox(a.mw, appName, "Άνοιγμα του φακέλου με το αρχείο;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
+		if walk.MsgBox(a.mw, appName, T("Άνοιγμα του φακέλου με το αρχείο;"), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
 			exec.Command(explorerExe(), "/select,", out).Start()
 		}
 	})
@@ -1411,7 +1625,7 @@ func (a *app) loadDestChoice() {
 }
 
 func (a *app) pickArchive() {
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Άνοιγμα αρχείου Zzip", Filter: "Zzip (*.zzip)|*.zzip|Όλα τα αρχεία (*.*)|*.*"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Άνοιγμα αρχείου Zzip"), Filter: T("Zzip (*.zzip)|*.zzip|Όλα τα αρχεία (*.*)|*.*")}
 	for _, c := range a.clouds {
 		if isDir(c.Dir()) {
 			dlg.InitialDirPath = c.Dir()
@@ -1426,7 +1640,7 @@ func (a *app) pickArchive() {
 func (a *app) checkExtractInputs() (string, string, bool) {
 	arc, pw := a.arcPath.Text(), a.pwX.Text()
 	if arc == "" {
-		a.warn("Διάλεξε πρώτα ένα αρχείο .zzip.")
+		a.warn(T("Διάλεξε πρώτα ένα αρχείο .zzip."))
 		return "", "", false
 	}
 	if info, err := core.Inspect(arc); err == nil && info.Shared {
@@ -1435,23 +1649,23 @@ func (a *app) checkExtractInputs() (string, string, bool) {
 		}
 		okKey := arc + "|" + string(info.Signer)
 		if !a.senderOK[okKey] {
-			from := "ΑΓΝΩΣΤΟ αποστολέα (δεν είναι στις επαφές σου)"
+			from := T("ΑΓΝΩΣΤΟ αποστολέα (δεν είναι στις επαφές σου)")
 			icon := walk.MsgBoxIconWarning
 			switch c := a.identity.ContactFor(info.Signer); {
 			case string(info.Signer) == string(a.identity.SignPublic()):
-				from, icon = "εσένα", walk.MsgBoxIconInformation
+				from, icon = T("εσένα"), walk.MsgBoxIconInformation
 			case c != nil && c.Verified:
-				from, icon = "«"+c.Name+"» ✓ επαληθευμένη επαφή", walk.MsgBoxIconInformation
+				from, icon = Tf("«%s» ✓ επαληθευμένη επαφή", c.Name), walk.MsgBoxIconInformation
 			case c != nil:
-				from = "«" + c.Name + "» (ΜΗ επαληθευμένη επαφή)"
+				from = Tf("«%s» (ΜΗ επαληθευμένη επαφή)", c.Name)
 			}
-			kind := "Κοινόχρηστο αρχείο"
+			kind := T("Κοινόχρηστο αρχείο")
 			if info.PQ {
-				kind = "Κοινόχρηστο αρχείο (κβαντικά ανθεκτικό)"
+				kind = T("Κοινόχρηστο αρχείο (κβαντικά ανθεκτικό)")
 			}
-			msg := kind + " υπογεγραμμένο από " + from + ".\n\nΠαραλήπτες (" + fmt.Sprint(len(info.Recipients)) + "): " +
-				strings.Join(recipientNames(info.Recipients, a.identity.Public(), a.identity.Contacts), ", ") +
-				".\n\nΗ υπογραφή ελέγχεται ολόκληρη κατά το άνοιγμα· αν το αρχείο αλλοιώθηκε, δεν θα ανοίξει.\n\nΣυνέχεια;"
+			msg := Tf("%s υπογεγραμμένο από %s.\n\nΠαραλήπτες (%d): %s.\n\nΗ υπογραφή ελέγχεται ολόκληρη κατά το άνοιγμα· αν το αρχείο αλλοιώθηκε, δεν θα ανοίξει.\n\nΣυνέχεια;",
+				kind, from, len(info.Recipients),
+				strings.Join(recipientNames(info.Recipients, a.identity.Public(), a.identity.Contacts), ", "))
 			if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|icon) != walk.DlgCmdYes {
 				return "", "", false
 			}
@@ -1472,7 +1686,7 @@ func (a *app) checkExtractInputs() (string, string, bool) {
 		return "", "", false
 	}
 	if pw == "" {
-		a.warn("Γράψε τον κωδικό.")
+		a.warn(T("Γράψε τον κωδικό."))
 		a.pwX.SetFocus()
 		return "", "", false
 	}
@@ -1491,8 +1705,12 @@ func (a *app) list() {
 		a.setArcState(arcTrying)
 	}
 	var single string // the one document in it, opened at once after a double-click
-	a.runThen("Έλεγχος κωδικού και ανάγνωση περιεχομένων…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Έλεγχος κωδικού και ανάγνωση περιεχομένων…"), func(ctx context.Context, prog core.Progress) (string, error) {
+		if err := a.pwGate(ctx, typed); err != nil { // wait earned by wrong passwords (defense.go)
+			return "", err
+		}
 		entries, err := core.List(arc, pw)
+		a.pwResult(typed, err)
 		if err != nil {
 			wrong := errors.Is(err, core.ErrWrongPassword)
 			if !typed && wrong { // the archive changed its password
@@ -1511,7 +1729,7 @@ func (a *app) list() {
 				if i, err := a.sessionAdd(pw); err == nil {
 					a.sess.known[pathKey(arc)] = i
 				} else {
-					a.setStatus("Ο κωδικός δεν κρατήθηκε στη συνεδρία: " + err.Error())
+					a.setStatus(Tf("Ο κωδικός δεν κρατήθηκε στη συνεδρία: %s", errText(err)))
 				}
 				a.keepPwCB.SetChecked(false)
 			})
@@ -1521,14 +1739,14 @@ func (a *app) list() {
 		var total int64
 		for _, e := range entries {
 			if e.IsDir {
-				items = append(items, "[φάκελος]  "+e.Name)
+				items = append(items, T("[φάκελος]")+"  "+e.Name)
 			} else {
 				items = append(items, fmt.Sprintf("%s   (%s)", e.Name, human(e.Size)))
 				total += e.Size
 			}
 		}
 		a.mw.Synchronize(func() { a.lbContents.SetModel(items) })
-		return quietPrefix + fmt.Sprintf("Σωστός κωδικός · %d στοιχεία · %s αποσυμπιεσμένα", len(entries), human(total)), nil
+		return quietPrefix + Tf("Σωστός κωδικός · %s · %s αποσυμπιεσμένα", Tn(len(entries), "%d στοιχείο", "%d στοιχεία"), human(total)), nil
 	}, func() {
 		a.setArcState(arcUnlocked)
 		if a.autoOpen != "" && strings.EqualFold(a.autoOpen, arc) && strings.EqualFold(a.arcPath.Text(), arc) {
@@ -1545,7 +1763,7 @@ func (a *app) extract() {
 	if !ok {
 		return
 	}
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Πού να γίνει η αποσυμπίεση;", InitialDirPath: localDefaultDir(filepath.Dir(arc), a.clouds)}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Πού να γίνει η αποσυμπίεση;"), InitialDirPath: localDefaultDir(filepath.Dir(arc), a.clouds)}
 	if ok, _ := dlg.ShowBrowseFolder(a.mw); !ok {
 		return
 	}
@@ -1558,7 +1776,7 @@ func (a *app) extract() {
 		dest = filepath.Join(dlg.FilePath, fmt.Sprintf("%s (%d)", name, i))
 	}
 	if c, ok := insideCloud(dest, a.clouds); ok {
-		msg := fmt.Sprintf("ΠΡΟΣΟΧΗ: ο φάκελος βρίσκεται μέσα στο %s.\n\nΤα ξεκλείδωτα αρχεία θα ανέβουν ΑΚΡΥΠΤΟΓΡΑΦΗΤΑ στο cloud.\n\nΝα συνεχίσω; (Προτείνεται «Όχι» και επιλογή τοπικού φακέλου, π.χ. στα Έγγραφα)", c.Name)
+		msg := Tf("ΠΡΟΣΟΧΗ: ο φάκελος βρίσκεται μέσα στο %s.\n\nΤα ξεκλείδωτα αρχεία θα ανέβουν ΑΚΡΥΠΤΟΓΡΑΦΗΤΑ στο cloud.\n\nΝα συνεχίσω; (Προτείνεται «Όχι» και επιλογή τοπικού φακέλου, π.χ. στα Έγγραφα)", c.Name)
 		if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return
 		}
@@ -1568,11 +1786,17 @@ func (a *app) extract() {
 	if a.trackingOn() { // relocked when the session ends
 		tr = a.sess.tracker
 	}
+	foreign := sharedFromOther(arc, a.identity) // shared by someone else: mark its files
 	var files []core.ExtractedFile
-	a.runThen("Παραγωγή κλειδιού και αποκρυπτογράφηση…", func(ctx context.Context, prog core.Progress) (string, error) {
+	typed := a.pwX.Text() != ""
+	a.runThen(T("Παραγωγή κλειδιού και αποκρυπτογράφηση…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		id, _ := core.HeaderID(arc)
 		var err error
+		if err = a.pwGate(ctx, typed); err != nil {
+			return "", err
+		}
 		files, err = core.ExtractList(ctx, arc, pw, dest, prog) // exactly what was written
+		a.pwResult(typed, err)
 		if err != nil {
 			return "", err
 		}
@@ -1584,7 +1808,10 @@ func (a *app) extract() {
 		}
 		actRecord(actUnlock, areaArchive)
 		copyMOTW(arc, dest)
-		return "Αποσυμπιέστηκε στο: " + dest + tracked, nil
+		if foreign { // files from someone else's archive always get the Mark of the Web
+			markTreeFromInternet(dest)
+		}
+		return Tf("Αποσυμπιέστηκε στο: %s", dest) + tracked, nil
 	}, func() {
 		a.pwX.SetText("")
 		if gen == a.lockGen && hasImages(files) {
@@ -1621,10 +1848,11 @@ func (a *app) runThen(msg string, job func(context.Context, core.Progress) (stri
 		a.mw.Synchronize(func() {
 			a.marquee = false
 			a.prog.set(float64(v) / 1000)
-			a.status.SetText("Επεξεργασία… " + strings.Replace(fmt.Sprintf("%.1f%%", float64(v)/10), ".", ",", 1))
+			a.status.SetText(Tf("Επεξεργασία… %s", strings.Replace(fmt.Sprintf("%.1f%%", float64(v)/10), ".", ",", 1)))
 		})
 	}
-	safeGoJob(&userJobs, "job", func() { // the session end waits for it (userJobs)
+	// the session end waits for it (userJobs) and names it if it is the one blocking
+	safeGoJob(&userJobs, jobDisplayName(msg), func() {
 		finished := false
 		defer func() {
 			if !finished { // the job panicked (safeGo relocks everything): the UI is freed
@@ -1704,12 +1932,12 @@ func (a *app) warn(s string) { walk.MsgBox(a.mw, appName, s, walk.MsgBoxIconWarn
 func (a *app) fail(err error) {
 	switch {
 	case os.IsPermission(err):
-		err = fmt.Errorf("Δεν υπάρχει άδεια πρόσβασης: %v", err)
+		err = errors.New(Tf("Δεν υπάρχει άδεια πρόσβασης: %v", err))
 	case os.IsNotExist(err):
-		err = fmt.Errorf("Δεν βρέθηκε το αρχείο ή ο φάκελος: %v", err)
+		err = errors.New(Tf("Δεν βρέθηκε το αρχείο ή ο φάκελος: %v", err))
 	}
-	a.setStatus("Σφάλμα: " + err.Error())
-	walk.MsgBox(a.mw, appName, err.Error(), walk.MsgBoxIconError)
+	a.setStatus(Tf("Σφάλμα: %s", errText(err)))
+	walk.MsgBox(a.mw, appName, errText(err), walk.MsgBoxIconError)
 }
 
 // localDefaultDir suggests where to extract: never inside a cloud-synced folder.
@@ -1737,18 +1965,28 @@ func settingFloat(name string, def float64) float64 {
 	return def
 }
 
-// setFontScale makes all text bigger or smaller (100%–175%) and remembers it.
+// setFontScale makes all text bigger or smaller (100%–175%) and remembers it. It walks
+// the whole widget tree and makes six fonts, so it does nothing at all when the scale
+// is already v: «A+» at 175% used to make six more HFONTs (and relayout everything) on
+// every click, against the 10 000 GDI objects a process gets.
 func (a *app) setFontScale(v float64) {
 	v = math.Max(1, math.Min(1.75, v))
+	if v == a.fontScale && a.fTitle != nil && a.fRegular != nil {
+		return
+	}
 	a.fontScale = v
 	setSetting("FontScale", fmt.Sprintf("%.2f", v))
 	size := func(pt float64) int { return int(math.Round(pt * v)) }
+	// the fonts of the previous scale: disposed at the end, once every widget that
+	// had one has been given its replacement (dashFonts does the same)
+	old := []*walk.Font{a.fTitle, a.fSub, a.fSeg, a.fBtn, a.fRegular, a.fSemi}
 	a.fTitle = mustFont(fontSemibold, size(20), 0)
 	a.fSub = mustFont(fontRegular, size(9), 0)
 	a.fSeg = mustFont(fontSemibold, size(10.5), 0)
 	a.fBtn = mustFont(fontSemibold, size(11), 0)
-	regular := mustFont(fontRegular, size(10), 0)
-	semi := mustFont(fontSemibold, size(11), 0)
+	a.fRegular = mustFont(fontRegular, size(10), 0)
+	a.fSemi = mustFont(fontSemibold, size(11), 0)
+	regular, semi := a.fRegular, a.fSemi
 	var visit func(w walk.Window)
 	visit = func(w walk.Window) {
 		if f := w.Font(); f != nil && strings.Contains(strings.ToLower(f.Family()), "semibold") {
@@ -1770,16 +2008,37 @@ func (a *app) setFontScale(v float64) {
 		f.cw.Invalidate()
 	}
 	a.dashRelayout()
+	for _, f := range old { // nothing points at them any more: back to GDI
+		if f != nil {
+			f.Dispose()
+		}
+	}
+}
+
+// redrawForLang repaints what the UI builds fresh on every draw, after the language
+// changed. The declarative labels created once with the window keep their old text
+// until Zzip starts again, which is what the dialog tells the user.
+func (a *app) redrawForLang() {
+	a.mw.SetSuspended(true)
+	for _, f := range []*fx{a.header, a.segment} {
+		if f != nil && f.cw != nil && !f.cw.IsDisposed() {
+			f.bmpSig = nil // the cached bitmap holds the old language
+			f.cw.Invalidate()
+		}
+	}
+	a.mw.SetSuspended(false)
+	a.dashRelayout()
+	a.showPage(a.page)
 }
 
 // strongEnough refuses passwords that are long but guessable (words, keyboard walks…).
 func (a *app) strongEnough(pw string) bool {
 	if core.PasswordLen(pw) < core.MinPasswordLen {
-		a.warn(core.ErrShortPassword.Error() + ".")
+		a.warn(errText(core.ErrShortPassword) + ".")
 		return false
 	}
 	if core.StrengthBits(pw) < core.MinStrengthBits {
-		a.warn("Ο κωδικός είναι μακρύς αλλά εύκολος να μαντευτεί (λέξεις, ονόματα, σειρές πλήκτρων ή επαναλήψεις).\n\nΠάτα «Τυχαίος κωδικός» ή πρόσθεσε τυχαίους χαρακτήρες.")
+		a.warn(T("Ο κωδικός είναι μακρύς αλλά εύκολος να μαντευτεί (λέξεις, ονόματα, σειρές πλήκτρων ή επαναλήψεις).\n\nΠάτα «Τυχαίος κωδικός» ή πρόσθεσε τυχαίους χαρακτήρες."))
 		return false
 	}
 	return true

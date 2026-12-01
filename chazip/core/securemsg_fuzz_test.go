@@ -34,7 +34,7 @@ func FuzzMsgDecode(f *testing.F) {
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if h, err := ParseMsgHeader(data); err == nil {
-			if h.Params.Check() != nil || len(data) != msgHeaderLen+h.CTLen || MsgPaddedSize(h.CTLen-msgTagLen) != h.CTLen-msgTagLen {
+			if h.Params.CheckFor(h.Flags) != nil || len(data) != msgHeaderLen+h.CTLen || MsgPaddedSize(h.CTLen-msgTagLen) != h.CTLen-msgTagLen {
 				t.Fatalf("inconsistent header accepted: %+v", h)
 			}
 		}

@@ -148,10 +148,10 @@ values ('zzip-send', 'zzip-send', false, 52428800, array['application/octet-stre
 
 | Call | Result |
 | --- | --- |
-| `POST /create {size, expiresIn, maxDownloads}` | `{id, uploadUrl, deleteToken, expiresAt}`; 413 too big, 429 rate (20/h per IP hash), 507 global quota (800 MiB live) |
+| `POST /create {size, expiresIn, maxDownloads}` | `{id, uploadUrl, deleteToken, expiresAt}`; 413 too big, 429 rate (20/h per IP hash), 507 `quota` global (800 MiB live) or 507 `ipquota` (150 MiB live per IP hash, 2.8). Above 10 MiB the expiry is capped to 2 days (2.8; `expiresAt` tells the real one) |
 | `PUT uploadUrl` (Storage, signed, `upsert=false`: one upload only) | — |
-| `GET /meta?id=` | `{size, expiresAt, remaining, ready}` or 404 |
-| `GET /download?id=` | counts one download atomically → `{url (signed, 120 s), size, expiresAt, remaining}`; 409 not uploaded yet; 404 gone. If the stored object's size differs from the declared size it is deleted. |
+| `POST /meta {id}` (2.8; old form `GET /meta?id=` kept) | `{size, expiresAt, remaining, ready}` or 404 |
+| `POST /download {id}` (2.8; old form `GET /download?id=` kept) | counts one download atomically → `{url (signed, 120 s), size, expiresAt, remaining}`; 409 not uploaded yet; 404 gone. If the stored object's size differs from the declared size it is deleted. |
 | `POST /delete {id, deleteToken}` | removes the object, expires the row; 403 wrong token |
 | `POST /purge` (header `x-zzip-purge`) | 403 without the secret; kills links whose object has the wrong size, removes objects with no live row, forgets rows after created + 2 h 15 min and expiry + 1 h |
 
@@ -162,12 +162,16 @@ values ('zzip-send', 'zzip-send', false, 52428800, array['application/octet-stre
   IP from `cf-connecting-ip` (IPv6 counted per /64) — see «Hardening / M8».
 * The delete token is stored only as SHA-256; it stays in the sender's dialog
   memory (closing the dialog forgets it — then the link just expires).
-* CORS: `meta`/`download` answer `PAGE_ORIGINS` (constant in `index.ts`;
-  empty = `*`, which leaks nothing without the key). `create`/`delete`/`purge`
-  send no CORS headers (Zzip is not a browser).
+* CORS: `meta`/`download` answer `PAGE_ORIGINS` (constant in `index.ts`,
+  since 2.8 `["https://prantalosz-alt.github.io"]`); a request with any other
+  `Origin` gets 403 before anything is counted; requests without `Origin`
+  (Zzip, curl) are unaffected. `create`/`delete`/`purge` send no CORS headers
+  (Zzip is not a browser).
 * Requests carry the **publishable** key `sb_publishable_…` as `apikey`
   (public by design). The function does its own validation (strict regexes for
-  id and token, allow-listed expiry/download values, 4 KB JSON bodies).
+  id and token, allow-listed expiry/download values, 4 KB JSON bodies — since 2.8 a larger
+  `Content-Length` is refused before reading and a body without one is read as a
+  stream and cut at 4097 bytes).
 * Zzip only PUTs/GETs to signed URLs that are HTTPS on the same project host
   and under `/storage/v1/object/{upload/sign,sign}/zzip-send/<id>`.
 
@@ -187,7 +191,7 @@ that Storage returns HTML files as plain text "for security". So
 `web/send/index.html` is ready for **GitHub Pages** (or any static host);
 `sendPageURL` in `sendui_windows.go` is a constant
 (`https://prantalosz-alt.github.io/zzip-send/` — placeholder until hosted).
-After hosting, put the page origin into `PAGE_ORIGINS` and redeploy.
+`PAGE_ORIGINS` holds that origin since 2.8; change it there if the host changes.
 
 The page: no external resources, no analytics; CSP (meta tag)
 `default-src 'none'; script-src 'sha256-…'; style-src 'sha256-…';
@@ -234,8 +238,10 @@ payload for Zzip's own buffers.
   logs still record requests).
 * A download is counted when the signed URL is issued; if the recipient's
   transfer then fails, that download is used up.
-* Anyone can call `/create` (rate limit + global quota bound the abuse; free
-  storage is 1 GB).
+* Anyone can call `/create` (rate limit, 150 MiB live per IP hash, 2-day
+  cap above 10 MiB and the global quota bound the abuse; free storage is 1 GB).
+  Someone with many addresses can still fill the global quota (≈6 addresses ×
+  150 MiB); that is the remaining limit of an anonymous service.
 * The page is code delivered by its host each time: whoever controls the host
   (GitHub account) could serve a page that leaks the key. Zzip's own
   «Άνοιγμα link» doesn't depend on the page.
@@ -355,3 +361,35 @@ wrong header → 403, the cron's header → 200.
 
 **L5 / L6**: see «Format» (names) and «Recipient page» (Zone.Identifier first,
 then content, then rename; FAT/exFAT warning).
+
+## 2.8 hardening (local; migration not applied)
+
+Code in `server/zzip-send/index.ts`, SQL in `server/zzip-send/migration-2.8.sql`
+(adds `zzip_send_create_v3`; the old `zzip_send_create` stays until the new
+function version is deployed, then is dropped). Rollout: migration → deploy →
+drop old function.
+
+* **Per-IP bytes.** `create` refuses (507 `ipquota`) when the caller's IP hash
+  already holds 150 MiB of live links (declared sizes; a mismatched object kills
+  its link, see M6). The IP hash changes every UTC day, so the function sends
+  the hashes of today and the previous 7 days (`IP_DAYS` = longest expiry + 1)
+  and SQL sums `ip_hash = any(...)`. Only today's hash is stored, as before;
+  nothing new is kept about the IP. Zzip ≤ 2.7 shows its "space is full, try
+  later" text for the 507.
+* **Large links live shorter.** Above 10 MiB (ciphertext) a 7-day request is
+  capped to 2 days (no new value for the app; the returned `expiresAt` is the
+  real one, and Zzip already shows that). SQL refuses an over-long expiry too.
+* **Body size.** `Content-Length` > 4096 → 400 before reading; otherwise the
+  body is streamed and cut at 4097 bytes; invalid UTF-8 → 400.
+* **CORS / Origin.** Default `PAGE_ORIGINS = ["https://prantalosz-alt.github.io"]`;
+  foreign `Origin` → 403 on `meta`/`download` (also for OPTIONS), so a foreign
+  page cannot even burn a download with a simple GET. No `Origin` → allowed.
+* **id out of URLs.** `POST /meta` and `POST /download` with `{"id": "…"}`.
+  The GET forms stay for old Zzip versions and old pages, but they put the id
+  into Supabase's request logs. **The pages (`web/send/index.html`,
+  `web/msg/index.html`) must switch to POST** — `fetch(API + "/" + route,
+  {method: "POST", headers: {apikey, "content-type": "application/json"},
+  body: JSON.stringify({id}), …})`; the preflight is allowed for the page origin.
+  Zzip itself (`core/linksend.go` `SendMetaInfo`/`SendReceive`,
+  `core/securemsg.go`) should move to `postJSON` too in a later version; after
+  old clients have aged out, the GET forms can be removed.

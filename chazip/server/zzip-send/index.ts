@@ -6,8 +6,10 @@
 // for the private bucket "zzip-send" and counts downloads.
 //
 //   POST /create   {size, expiresIn, maxDownloads} -> {id, uploadUrl, deleteToken, expiresAt}
-//   GET  /meta?id=                                 -> {size, expiresAt, remaining, ready}
-//   GET  /download?id=                             -> {url, size, expiresAt, remaining}
+//   POST /meta     {id}                            -> {size, expiresAt, remaining, ready}
+//   POST /download {id}                            -> {url, size, expiresAt, remaining}
+//   GET  /meta?id=, GET /download?id=  (old form, kept for Zzip ≤ 2.7 and old pages;
+//                                       the id ends up in request logs, so prefer POST)
 //   POST /delete   {id, deleteToken}               -> {ok}
 //   POST /purge  (header x-zzip-purge: secret)     -> {removed}   (pg_cron, every 15 min)
 //
@@ -25,13 +27,26 @@ const BUCKET = "zzip-send";
 // core.SendMaxCipher together (e.g. to 100 MiB + overhead).
 const MAX_SIZE = 50 * 1024 * 1024;
 const QUOTA = 800 * 1024 * 1024; // all live links together (free plan: 1 GB Storage)
+// One IP hash may hold at most this many declared bytes in live links, so a few
+// addresses cannot fill QUOTA for everyone (2.8).
+const IP_QUOTA = 150 * 1024 * 1024;
+// Large links live shorter: above LARGE_SIZE the expiry is capped to
+// LARGE_MAX_EXPIRES (a 7-day request becomes 2 days; the reply's expiresAt says so).
+const LARGE_SIZE = 10 * 1024 * 1024;
+const LARGE_MAX_EXPIRES = 2 * 86400;
+const MAX_BODY = 4096; // bytes of a JSON request body
 const RATE_PER_HOUR = 20; // creates per IP hash per hour
 const EXPIRES = [3600, 86400, 7 * 86400];
+// The IP hash changes every UTC day, so the per-IP sum looks at the hashes of
+// every day a live link can have been made on (today + the longest expiry).
+const IP_DAYS = Math.ceil(Math.max(...EXPIRES) / 86400) + 1;
 const DOWNLOADS = [1, 3, 10];
 const DOWNLOAD_URL_TTL = 120; // seconds a signed download URL stays valid
-// Origins of the recipient page (e.g. "https://user.github.io"). Empty: GET
-// meta/download answer any origin (they reveal nothing without the key).
-const PAGE_ORIGINS: string[] = [];
+// Origins of the recipient pages (web/send, web/msg on GitHub Pages). meta and
+// download refuse (403) any request whose Origin header is not listed; requests
+// without Origin (Zzip itself, curl) are not affected. An empty list would mean
+// "any origin" (old behaviour) and is not meant for production.
+const PAGE_ORIGINS: string[] = ["https://prantalosz-alt.github.io"];
 
 const ID_RE = /^[A-Za-z0-9_-]{16}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -45,18 +60,27 @@ const rand = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 const sha256 = async (s: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
 
-function cors(req: Request, publicGet: boolean): Record<string, string> {
+function cors(req: Request, publicRoute: boolean): Record<string, string> {
+  if (!publicRoute) return {};
   const origin = req.headers.get("origin") ?? "";
   const h: Record<string, string> = {
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "apikey, content-type, x-client-info, authorization",
     "Access-Control-Max-Age": "600",
     "Vary": "Origin",
   };
-  if (!publicGet) return {};
   if (PAGE_ORIGINS.length === 0) h["Access-Control-Allow-Origin"] = "*";
   else if (PAGE_ORIGINS.includes(origin)) h["Access-Control-Allow-Origin"] = origin;
   return h;
+}
+
+// originAllowed: no Origin header (Zzip, server-to-server) or a listed page origin.
+// A foreign site's page cannot read the answers anyway (CORS), but a "simple" GET
+// would still be sent and could use up a download; this refuses it before that.
+function originAllowed(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (origin === null) return true;
+  return PAGE_ORIGINS.length === 0 || PAGE_ORIGINS.includes(origin);
 }
 
 function json(status: number, body: unknown, extra: Record<string, string> = {}) {
@@ -94,11 +118,19 @@ function clientIP(req: Request): string {
   return parts.slice(0, 4).map((x) => x.toLowerCase().replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
-// ipHash: the client's IP is never stored; only a salted hash that changes daily.
-async function ipHash(req: Request): Promise<string> {
-  const day = new Date().toISOString().slice(0, 10);
+// ipHashes: the client's IP is never stored; only a salted hash that changes
+// daily. [0] is today's hash (stored with a new link); the rest are the hashes
+// the same IP had on the previous IP_DAYS-1 days (only used to sum its live bytes).
+async function ipHashes(req: Request): Promise<string[]> {
   const salt = await sha256("zzip-send ip " + Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"));
-  return (await sha256(salt + "|" + day + "|" + clientIP(req))).slice(0, 32);
+  const ip = clientIP(req);
+  const now = Date.now();
+  const out: string[] = [];
+  for (let i = 0; i < IP_DAYS; i++) {
+    const day = new Date(now - i * 86400_000).toISOString().slice(0, 10);
+    out.push((await sha256(salt + "|" + day + "|" + ip)).slice(0, 32));
+  }
+  return out;
 }
 
 // sameHex compares two hex digests in constant time.
@@ -109,9 +141,32 @@ function sameHex(a: string, b: string): boolean {
   return d === 0;
 }
 
+// readBody reads at most MAX_BODY bytes: a declared Content-Length above it is
+// refused before reading, and a body without one is read as a stream and cut
+// off at MAX_BODY + 1 bytes.
 async function readBody(req: Request): Promise<Record<string, unknown>> {
-  const t = await req.text();
-  if (t.length > 4096) throw new Error("body");
+  const cl = req.headers.get("content-length");
+  if (cl !== null && (!/^\d{1,10}$/.test(cl.trim()) || Number(cl) > MAX_BODY)) throw new Error("body");
+  if (!req.body) throw new Error("body");
+  const reader = req.body.getReader();
+  const buf = new Uint8Array(MAX_BODY + 1);
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (n + value.length > MAX_BODY) {
+      reader.cancel().catch(() => {});
+      throw new Error("body");
+    }
+    buf.set(value, n);
+    n += value.length;
+  }
+  let t: string;
+  try {
+    t = new TextDecoder("utf-8", { fatal: true }).decode(buf.subarray(0, n));
+  } catch {
+    throw new Error("body"); // not UTF-8
+  }
   const v = JSON.parse(t);
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("body");
   return v;
@@ -151,27 +206,37 @@ async function uploaded(id: string): Promise<number> {
 
 async function create(req: Request) {
   const b = await readBody(req);
-  const size = Number(b.size), expiresIn = Number(b.expiresIn), maxDownloads = Number(b.maxDownloads);
+  const size = Number(b.size), maxDownloads = Number(b.maxDownloads);
+  let expiresIn = Number(b.expiresIn);
   if (!Number.isInteger(size) || size < 32 || size > MAX_SIZE) return json(413, { error: "size" });
   if (!EXPIRES.includes(expiresIn) || !DOWNLOADS.includes(maxDownloads)) return json(400, { error: "params" });
+  if (size > LARGE_SIZE && expiresIn > LARGE_MAX_EXPIRES) expiresIn = LARGE_MAX_EXPIRES;
 
   purge(20).catch(() => {}); // lazy clean-up besides pg_cron
 
   const id = b64url(rand(12));
   const deleteToken = b64url(rand(32));
-  const { data: res, error } = await sb.rpc("zzip_send_create", {
+  const hashes = await ipHashes(req);
+  // SQL in server/zzip-send/migration-2.8.sql (zzip_send_create_v3).
+  const { data: res, error } = await sb.rpc("zzip_send_create_v3", {
     p_id: id,
     p_expires_in: expiresIn,
     p_max: maxDownloads,
     p_size: size,
     p_token_hash: await sha256(deleteToken),
-    p_ip_hash: await ipHash(req),
+    p_ip_hash: hashes[0],
+    p_ip_hashes: hashes,
     p_rate: RATE_PER_HOUR,
     p_quota: QUOTA,
+    p_ip_quota: IP_QUOTA,
+    p_large_size: LARGE_SIZE,
+    p_large_max_expires: LARGE_MAX_EXPIRES,
   });
   if (error) throw error;
   if (res === "rate") return json(429, { error: "rate" });
   if (res === "quota") return json(507, { error: "quota" });
+  // 507 too, so Zzip ≤ 2.7 shows "space is full, try later" (it is, for this sender).
+  if (res === "ipquota") return json(507, { error: "ipquota" });
   if (res !== "ok") throw new Error("create: " + res);
 
   const { data: up, error: e2 } = await sb.storage.from(BUCKET).createSignedUploadUrl(id);
@@ -235,11 +300,15 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
   const route = url.pathname.split("/").pop() ?? "";
   try {
+    const pub = route === "meta" || route === "download";
+    if (pub && !originAllowed(req)) return json(403, { error: "origin" });
     if (req.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: cors(req, route === "meta" || route === "download") });
+      return new Response(null, { status: 204, headers: cors(req, pub) });
     }
-    if (req.method === "GET" && (route === "meta" || route === "download")) {
-      const id = url.searchParams.get("id") ?? "";
+    if (pub && (req.method === "GET" || req.method === "POST")) {
+      // POST {id} keeps the id out of URLs (and so out of request logs);
+      // GET ?id= stays for old clients and pages.
+      const id = req.method === "POST" ? String((await readBody(req)).id ?? "") : url.searchParams.get("id") ?? "";
       if (!ID_RE.test(id)) return json(400, { error: "id" }, cors(req, true));
       return route === "meta" ? await meta(req, id) : await download(req, id);
     }

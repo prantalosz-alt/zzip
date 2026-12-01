@@ -36,7 +36,7 @@ func qaArchiveTree(t *testing.T, n int, nameOf func(i int) string) (arc, dest st
 	journal = filepath.Join(dir, "state", "relock.journal")
 	tr, _ = OpenTracker(journal, xorProt{})
 	_ = err
-	if err := tr.Track(files...); err != nil {
+	if err := tr.Track(context.Background(), files...); err != nil {
 		t.Fatal(err)
 	}
 	return
@@ -290,7 +290,7 @@ func TestRelockQARelockDiskFull(t *testing.T) {
 	}
 	files := TrackedFromExtract(got0, arc, dest, id)
 	tr, _ := OpenTracker(filepath.Join(t.TempDir(), "j"), xorProt{})
-	tr.Track(files...)
+	tr.Track(context.Background(), files...)
 	p := filepath.Join(dest, "big.bin")
 	os.WriteFile(p, lfRand(3<<20), 0o600) // changed, incompressible
 	want, _ := os.ReadFile(p)

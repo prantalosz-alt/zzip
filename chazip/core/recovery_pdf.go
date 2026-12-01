@@ -173,11 +173,11 @@ func RenderRecoveryKit(pw pageWriter, kit KitInfo) {
 	width := right - left
 	isShare := kit.Share != ""
 	y := 72.0
-	title := "Κιτ ανάκτησης Zzip"
-	sub := "Ανοίγει τα κρυπτογραφημένα σου αν ξεχάσεις τον κύριο κωδικό. Όποιος έχει αυτό το χαρτί, τα ανοίγει κι αυτός."
+	title := msg("Κιτ ανάκτησης Zzip")
+	sub := msg("Ανοίγει τα κρυπτογραφημένα σου αν ξεχάσεις τον κύριο κωδικό. Όποιος έχει αυτό το χαρτί, τα ανοίγει κι αυτός.")
 	if isShare {
-		title = "Μερίδιο ανάκτησης Zzip"
-		sub = fmt.Sprintf("Ένα κομμάτι του κλειδιού ανάκτησης. Μόνο του δεν ανοίγει τίποτα: χρειάζονται %d μερίδια μαζί.", kit.ShareK)
+		title = msg("Μερίδιο ανάκτησης Zzip")
+		sub = msgf("Ένα κομμάτι του κλειδιού ανάκτησης. Μόνο του δεν ανοίγει τίποτα: χρειάζονται %d μερίδια μαζί.", kit.ShareK)
 	}
 	pw.Text(left, y, 24, true, title)
 	y += 22
@@ -191,14 +191,14 @@ func RenderRecoveryKit(pw pageWriter, kit KitInfo) {
 
 	// details
 	rows := [][2]string{
-		{"Ημερομηνία:", kit.Created.Local().Format("02/01/2006 15:04")},
-		{"Υπολογιστής:", kit.Computer},
+		{msg("Ημερομηνία:"), kit.Created.Local().Format("02/01/2006 15:04")},
+		{msg("Υπολογιστής:"), kit.Computer},
 	}
 	if len(kit.Stores) > 0 {
-		rows = append(rows, [2]string{"Ανοίγει:", strings.Join(kit.Stores, ", ")})
+		rows = append(rows, [2]string{msg("Ανοίγει:"), strings.Join(kit.Stores, ", ")})
 	}
 	if isShare {
-		rows = append(rows, [2]string{"Μερίδιο:", kit.Share})
+		rows = append(rows, [2]string{msg("Μερίδιο:"), kit.Share})
 	}
 	for _, r := range rows {
 		// long values (a long computer name, many stores) wrap; at most 3 lines, so
@@ -224,9 +224,9 @@ func RenderRecoveryKit(pw pageWriter, kit KitInfo) {
 		}
 		y += 16
 	}
-	pw.Text(left, y, 10, true, "Αποτύπωμα κιτ:")
+	pw.Text(left, y, 10, true, msg("Αποτύπωμα κιτ:"))
 	pw.Mono(left+92, y, 11, FormatFingerprint(kit.FP))
-	pw.Text(left+92+textWidth(false, 11, "0000-00000"), y, 9, false, "(το Zzip δείχνει ποιο κιτ ισχύει τώρα)")
+	pw.Text(left+92+textWidth(false, 11, "0000-00000"), y, 9, false, msg("(το Zzip δείχνει ποιο κιτ ισχύει τώρα)"))
 	y += 18
 
 	// the key
@@ -238,9 +238,9 @@ func RenderRecoveryKit(pw pageWriter, kit KitInfo) {
 	boxTop := y
 	boxH := 30 + float64(nrows)*38
 	pw.Rect(left, boxTop, width, boxH, false)
-	label := "ΚΛΕΙΔΙ ΑΝΑΚΤΗΣΗΣ"
+	label := msg("ΚΛΕΙΔΙ ΑΝΑΚΤΗΣΗΣ")
 	if isShare {
-		label = "ΜΕΡΙΔΙΟ ΚΛΕΙΔΙΟΥ ΑΝΑΚΤΗΣΗΣ"
+		label = msg("ΜΕΡΙΔΙΟ ΚΛΕΙΔΙΟΥ ΑΝΑΚΤΗΣΗΣ")
 	}
 	pw.Text(left+12, boxTop+18, 9, true, label)
 	slot := (width - 24) / float64(perRow)
@@ -261,13 +261,13 @@ func RenderRecoveryKit(pw pageWriter, kit KitInfo) {
 		pw.Image1bit(left+8, y+8, qrSize-16, qrSize-16, kit.QR)
 		pw.Rect(left, y, qrSize, qrSize, false)
 	}
-	capLines := wrapText(false, 8, qrSize, "Αντί να το πληκτρολογήσεις: φωτογραφία του QR → «Ξέχασα τον κωδικό» → «Από εικόνα…».")
+	capLines := wrapText(false, 8, qrSize, msg("Αντί να το πληκτρολογήσεις: φωτογραφία του QR → «Ξέχασα τον κωδικό» → «Από εικόνα…»."))
 	for i, l := range capLines {
 		pw.Text(left, y+qrSize+12+float64(i)*10, 8, false, l)
 	}
 	nx := left + qrSize + 24
 	nw := right - nx
-	pw.Text(nx, y+10, 11, true, "Σημειώσεις με το χέρι (προαιρετικά)")
+	pw.Text(nx, y+10, 11, true, msg("Σημειώσεις με το χέρι (προαιρετικά)"))
 	ny := y + 34
 	lineAt := func(lbl string) {
 		pw.Text(nx, ny, 10, false, lbl)
@@ -276,15 +276,15 @@ func RenderRecoveryKit(pw pageWriter, kit KitInfo) {
 		ny += 24
 	}
 	if !isShare {
-		lineAt("Κύριος κωδικός:")
-		for i, l := range wrapText(false, 7.5, nw, "Μόνο αν θες. Αν τον γράψεις, το χαρτί ανοίγει τα πάντα χωρίς το κλειδί: φύλαξέ το ακόμα καλύτερα. Το Zzip δεν τυπώνει ποτέ τον κωδικό σου.") {
+		lineAt(msg("Κύριος κωδικός:"))
+		for i, l := range wrapText(false, 7.5, nw, msg("Μόνο αν θες. Αν τον γράψεις, το χαρτί ανοίγει τα πάντα χωρίς το κλειδί: φύλαξέ το ακόμα καλύτερα. Το Zzip δεν τυπώνει ποτέ τον κωδικό σου.")) {
 			pw.Text(nx, ny-12+float64(i)*9, 7.5, false, l)
 		}
 		ny += 14
 	}
-	lineAt("Λογαριασμός / email:")
-	lineAt("Πού είναι τα αρχεία:")
-	lineAt("Άλλο:")
+	lineAt(msg("Λογαριασμός / email:"))
+	lineAt(msg("Πού είναι τα αρχεία:"))
+	lineAt(msg("Άλλο:"))
 	y += qrSize + 12 + float64(len(capLines))*10 + 22
 
 	// how to use, how to keep
@@ -306,28 +306,28 @@ func RenderRecoveryKit(pw pageWriter, kit KitInfo) {
 		y += 8
 	}
 	if isShare {
-		section("Πώς χρησιμοποιείται", []string{
-			fmt.Sprintf("Μαζέψτε %d μερίδια του ίδιου κιτ (ίδιο αποτύπωμα %s).", kit.ShareK, FormatFingerprint(kit.FP)),
-			"Στον υπολογιστή με τα αρχεία: Zzip → οθόνη ξεκλειδώματος → «Ξέχασα τον κωδικό».",
-			"Πληκτρολογήστε τα μερίδια ένα-ένα (κεφαλαία ή πεζά· παύλες και κενά δεν μετράνε). Αν γραφτεί κάτι λάθος, το Zzip λέει σε ποια ομάδα.",
-			"Ορίστε νέο κύριο κωδικό. Μετά φτιάξτε νέο κιτ και νέα μερίδια.",
+		section(msg("Πώς χρησιμοποιείται"), []string{
+			msgf("Μαζέψτε %d μερίδια του ίδιου κιτ (ίδιο αποτύπωμα %s).", kit.ShareK, FormatFingerprint(kit.FP)),
+			msg("Στον υπολογιστή με τα αρχεία: Zzip → οθόνη ξεκλειδώματος → «Ξέχασα τον κωδικό»."),
+			msg("Πληκτρολογήστε τα μερίδια ένα-ένα (κεφαλαία ή πεζά· παύλες και κενά δεν μετράνε). Αν γραφτεί κάτι λάθος, το Zzip λέει σε ποια ομάδα."),
+			msg("Ορίστε νέο κύριο κωδικό. Μετά φτιάξτε νέο κιτ και νέα μερίδια."),
 		}, true)
 	} else {
-		section("Πώς το χρησιμοποιώ", []string{
-			"Στον υπολογιστή με τα αρχεία σου (ή σε άλλον, με αντίγραφό τους μαζί με τα αρχεία .zzrk που είναι δίπλα τους): Zzip → οθόνη ξεκλειδώματος → «Ξέχασα τον κωδικό».",
-			"Πληκτρολόγησε το κλειδί (κεφαλαία ή πεζά· παύλες και κενά δεν μετράνε). Αν γράψεις κάτι λάθος, το Zzip σου λέει σε ποια ομάδα.",
-			"Διάλεξε νέο κύριο κωδικό. Μετά φτιάξε νέο κιτ: αυτό εδώ έχει πια χρησιμοποιηθεί.",
+		section(msg("Πώς το χρησιμοποιώ"), []string{
+			msg("Στον υπολογιστή με τα αρχεία σου (ή σε άλλον, με αντίγραφό τους μαζί με τα αρχεία .zzrk που είναι δίπλα τους): Zzip → οθόνη ξεκλειδώματος → «Ξέχασα τον κωδικό»."),
+			msg("Πληκτρολόγησε το κλειδί (κεφαλαία ή πεζά· παύλες και κενά δεν μετράνε). Αν γράψεις κάτι λάθος, το Zzip σου λέει σε ποια ομάδα."),
+			msg("Διάλεξε νέο κύριο κωδικό. Μετά φτιάξε νέο κιτ: αυτό εδώ έχει πια χρησιμοποιηθεί."),
 		}, true)
 	}
-	section("Πώς το φυλάω", []string{
-		"Τύπωσέ το, βάλ' το σε φάκελο, σφράγισέ τον και φύλαξέ τον σε ασφαλές μέρος (π.χ. χρηματοκιβώτιο ή σε άνθρωπο που εμπιστεύεσαι).",
-		"ΜΗΝ το φωτογραφίζεις, μην το σκανάρεις, μην το στέλνεις με email ή μήνυμα και μην το κρατάς στο cloud ή στο κινητό. Σβήσε και το PDF αφού το τυπώσεις.",
-		"Μην το φυλάς μαζί με τον υπολογιστή ή το στικάκι με τα αρχεία.",
-		"Αν φτιάξεις νέο κιτ, αυτό παύει να ισχύει: καταστρέψέ το. Αν χαθεί ή το δει κάποιος, φτιάξε αμέσως νέο κιτ.",
+	section(msg("Πώς το φυλάω"), []string{
+		msg("Τύπωσέ το, βάλ' το σε φάκελο, σφράγισέ τον και φύλαξέ τον σε ασφαλές μέρος (π.χ. χρηματοκιβώτιο ή σε άνθρωπο που εμπιστεύεσαι)."),
+		msg("ΜΗΝ το φωτογραφίζεις, μην το σκανάρεις, μην το στέλνεις με email ή μήνυμα και μην το κρατάς στο cloud ή στο κινητό. Σβήσε και το PDF αφού το τυπώσεις."),
+		msg("Μην το φυλάς μαζί με τον υπολογιστή ή το στικάκι με τα αρχεία."),
+		msg("Αν φτιάξεις νέο κιτ, αυτό παύει να ισχύει: καταστρέψέ το. Αν χαθεί ή το δει κάποιος, φτιάξε αμέσως νέο κιτ."),
 	}, false)
 
 	pw.Rect(left, pageH-46, width, 0.5, true)
-	pw.Text(left, pageH-34, 8, false, fmt.Sprintf("Zzip · κιτ %s · %s", FormatFingerprint(kit.FP), kit.Created.Local().Format("02/01/2006")))
+	pw.Text(left, pageH-34, 8, false, msgf("Zzip · κιτ %s · %s", FormatFingerprint(kit.FP), kit.Created.Local().Format("02/01/2006")))
 }
 
 // ---------- a minimal PDF writer ----------
@@ -411,7 +411,7 @@ func RecoveryKitPDF(kit KitInfo) ([]byte, error) {
 	p := &kitPDF{}
 	p.buf.WriteString("0.8 w 0 g 0 G\n")
 	RenderRecoveryKit(p, kit)
-	return p.finish("Κιτ ανάκτησης Zzip"), nil
+	return p.finish(msg("Κιτ ανάκτησης Zzip")), nil
 }
 
 func (p *kitPDF) finish(title string) []byte {

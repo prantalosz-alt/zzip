@@ -483,8 +483,11 @@ func sameName(a, b string) bool {
 //     never changes; an unsigned one from a v3 code is a Conflict too, ErrKEMUnsigned);
 //   - no key in common but the same name: KeyRotation (to be confirmed);
 //   - a rename onto the name of ANOTHER contact: Conflict (names stay unique);
+//   - a key of the invite equal to ANY key (any slot, ML-KEM included) of a contact whose
+//     X25519 + Ed25519 keys it does not both carry: Conflict;
 //   - a rename by a pre-v5 code (unsigned name) of a contact whose name came from a v5
-//     code (signed): Conflict;
+//     code (signed): Conflict; of any other contact: the name is ignored (no rename);
+//   - a pre-v5 code (v2–v4: unsigned name) for a NEW contact: Conflict;
 //   - no key in common and a name that only LOOKS like a contact's (lookAlike: «Βob»
 //     with a Greek Beta, «Вob» with a Cyrillic Ve, «Nίκος» with a Latin N): Conflict,
 //     never a KeyRotation. Decision (docs/pq-design.md): a look-alike is the classic
@@ -500,26 +503,40 @@ func ClassifyInvite(existing []Contact, inv Contact) InviteClass {
 		case mp && ms:
 			same = i
 		case mp:
-			return Conflict{Index: i, Reason: "Η πρόσκληση έχει το κλειδί κρυπτογράφησης της επαφής «" + c.Name + "» με ΑΛΛΟ κλειδί υπογραφής. Δεν την πρόσθεσα: κάποιος ίσως προσπαθεί να εμφανίζεται ως αυτή η επαφή. Ζήτα νέα πρόσκληση από την ίδια και σύγκρινε τον αριθμό ασφαλείας."}
+			return Conflict{Index: i, Reason: msgf("Η πρόσκληση έχει το κλειδί κρυπτογράφησης της επαφής «%s» με ΑΛΛΟ κλειδί υπογραφής. Δεν την πρόσθεσα: κάποιος ίσως προσπαθεί να εμφανίζεται ως αυτή η επαφή. Ζήτα νέα πρόσκληση από την ίδια και σύγκρινε τον αριθμό ασφαλείας.", c.Name)}
 		case ms:
-			return Conflict{Index: i, Reason: "Η πρόσκληση χρησιμοποιεί το κλειδί υπογραφής της επαφής «" + c.Name + "» με ΑΛΛΟ κλειδί κρυπτογράφησης. Δεν την πρόσθεσα: κάποιος ίσως προσπαθεί να εμφανίζεται ως άλλος."}
+			return Conflict{Index: i, Reason: msgf("Η πρόσκληση χρησιμοποιεί το κλειδί υπογραφής της επαφής «%s» με ΑΛΛΟ κλειδί κρυπτογράφησης. Δεν την πρόσθεσα: κάποιος ίσως προσπαθεί να εμφανίζεται ως άλλος.", c.Name)}
 		}
-		if !mp && !ms && eq(c.KEM, inv.KEM) {
-			return Conflict{Index: i, Reason: "Η πρόσκληση έχει το μετακβαντικό κλειδί της επαφής «" + c.Name + "» με άλλα κλειδιά. Δεν την πρόσθεσα."}
+		if mp && ms {
+			continue
+		}
+		// no X25519/Ed25519 match with this contact: none of the invite's keys (ML-KEM
+		// included) may be one of ITS keys, in any slot (a key is never shared by two
+		// people; a reused one means a forged or mixed-up invite)
+		if eq(c.KEM, inv.KEM) {
+			return Conflict{Index: i, Reason: msgf("Η πρόσκληση έχει το μετακβαντικό κλειδί της επαφής «%s» με άλλα κλειδιά. Δεν την πρόσθεσα.", c.Name)}
+		}
+		if sharesKey(c, inv) {
+			return Conflict{Index: i, Reason: msgf("Η πρόσκληση επαναχρησιμοποιεί κλειδί της επαφής «%s» με άλλα κλειδιά. Δεν την πρόσθεσα: κάποιος ίσως προσπαθεί να εμφανίζεται ως άλλος.", c.Name)}
 		}
 	}
 	if same >= 0 {
 		c := existing[same]
+		if inv.Name != c.Name && c.SignedName && inv.InviteVersion < 5 {
+			return Conflict{Index: same, Reason: msgf("Το όνομα της επαφής «%s» ήρθε από υπογεγραμμένη πρόσκληση (νέας μορφής)· μια παλιότερη πρόσκληση, χωρίς υπογραφή στο όνομα, δεν μπορεί να το αλλάξει. Ζήτα νέα πρόσκληση από την επαφή.", c.Name)}
+		}
+		if inv.InviteVersion < 5 {
+			// a pre-v5 code's name is not signed: it never renames a contact (its signed
+			// ML-KEM key may still upgrade one), so the stored name stays
+			inv.Name = c.Name
+		}
 		for i, o := range existing {
 			if i != same && sameName(o.Name, inv.Name) {
-				return Conflict{Index: i, Reason: "Υπάρχει ήδη άλλη επαφή με το όνομα «" + o.Name + "». Δεν μετονόμασα την «" + c.Name + "»."}
+				return Conflict{Index: i, Reason: msgf("Υπάρχει ήδη άλλη επαφή με το όνομα «%s». Δεν μετονόμασα την «%s».", o.Name, c.Name)}
 			}
 			if i != same && lookAlike(o.Name, inv.Name) {
-				return Conflict{Index: i, Reason: lookAlikeReason(o.Name) + " Δεν μετονόμασα την «" + c.Name + "»."}
+				return Conflict{Index: i, Reason: lookAlikeReason(o.Name) + msgf(" Δεν μετονόμασα την «%s».", c.Name)}
 			}
-		}
-		if inv.Name != c.Name && c.SignedName && inv.InviteVersion < 5 {
-			return Conflict{Index: same, Reason: "Το όνομα της επαφής «" + c.Name + "» ήρθε από υπογεγραμμένη πρόσκληση (νέας μορφής)· μια παλιότερη πρόσκληση, χωρίς υπογραφή στο όνομα, δεν μπορεί να το αλλάξει. Ζήτα νέα πρόσκληση από την επαφή."}
 		}
 		up := c
 		up.KEM, up.KEMSig = append([]byte(nil), c.KEM...), append([]byte(nil), c.KEMSig...)
@@ -532,7 +549,7 @@ func ClassifyInvite(existing []Contact, inv Contact) InviteClass {
 			case !signed.KEMSigned(): // a v3 code with another key, or one signed by someone else
 				return Conflict{Index: same, Reason: ErrKEMUnsigned.Error()}
 			case c.KEMSigned():
-				return Conflict{Index: same, Reason: "Η πρόσκληση έχει άλλο μετακβαντικό κλειδί για την ίδια ταυτότητα (αυτό δεν αλλάζει ποτέ στο Zzip). Δεν την πρόσθεσα."}
+				return Conflict{Index: same, Reason: msg("Η πρόσκληση έχει άλλο μετακβαντικό κλειδί για την ίδια ταυτότητα (αυτό δεν αλλάζει ποτέ στο Zzip). Δεν την πρόσθεσα.")}
 			default:
 				up.KEM, up.KEMSig = append([]byte(nil), inv.KEM...), append([]byte(nil), inv.KEMSig...) // always both
 				r.KEMUpgraded = true
@@ -557,20 +574,41 @@ func ClassifyInvite(existing []Contact, inv Contact) InviteClass {
 	nc.KEM, nc.KEMSig = append([]byte(nil), inv.KEM...), append([]byte(nil), inv.KEMSig...)
 	for i, c := range existing {
 		if sameName(c.Name, inv.Name) {
+			if inv.InviteVersion < 5 {
+				// an unsigned name must not be able to replace a contact's keys
+				return Conflict{Index: i, Reason: msg("Η πρόσκληση είναι παλιάς μορφής (το όνομα δεν είναι υπογεγραμμένο) και δεν προστίθεται ως νέα επαφή. Ζήτα από την επαφή νέα πρόσκληση από ενημερωμένο Zzip.")}
+			}
 			return KeyRotation{Index: i, Old: c, New: nc}
 		}
 	}
 	for i, c := range existing {
 		if lookAlike(c.Name, inv.Name) {
-			return Conflict{Index: i, Reason: lookAlikeReason(c.Name) + " Δεν την πρόσθεσα: κάποιος ίσως προσπαθεί να εμφανίζεται ως αυτή η επαφή. Αν είναι άλλο πρόσωπο, ζήτα του πρόσκληση με όνομα που ξεχωρίζει."}
+			return Conflict{Index: i, Reason: lookAlikeReason(c.Name) + msg(" Δεν την πρόσθεσα: κάποιος ίσως προσπαθεί να εμφανίζεται ως αυτή η επαφή. Αν είναι άλλο πρόσωπο, ζήτα του πρόσκληση με όνομα που ξεχωρίζει.")}
 		}
+	}
+	if inv.InviteVersion < 5 {
+		// v2–v4 codes do not sign the name: a NEW contact is only taken from a v5 code
+		return Conflict{Index: -1, Reason: msg("Η πρόσκληση είναι παλιάς μορφής (το όνομα δεν είναι υπογεγραμμένο) και δεν προστίθεται ως νέα επαφή. Ζήτα από την επαφή νέα πρόσκληση από ενημερωμένο Zzip.")}
 	}
 	return NewContact{Contact: nc}
 }
 
+// sharesKey reports whether a and b have a key in common, in any slot (X25519, Ed25519,
+// ML-KEM): a key reused across slots is as suspect as one reused in the same slot.
+func sharesKey(a, b Contact) bool {
+	for _, x := range [][]byte{a.Pub, a.SignPub, a.KEM} {
+		for _, y := range [][]byte{b.Pub, b.SignPub, b.KEM} {
+			if len(x) > 0 && bytes.Equal(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // lookAlikeReason starts the Conflict text for a name that only looks like contact name.
 func lookAlikeReason(name string) string {
-	return "Το όνομα μοιάζει με την επαφή «" + name + "» αλλά είναι γραμμένο με άλλους χαρακτήρες (π.χ. ελληνικά ή κυριλλικά γράμματα που μοιάζουν με λατινικά) και έχει άλλα κλειδιά."
+	return msgf("Το όνομα μοιάζει με την επαφή «%s» αλλά είναι γραμμένο με άλλους χαρακτήρες (π.χ. ελληνικά ή κυριλλικά γράμματα που μοιάζουν με λατινικά) και έχει άλλα κλειδιά.", name)
 }
 
 // ClassifyInvite is ClassifyInvite for the identity's own contacts; an invite with one of
@@ -578,7 +616,7 @@ func lookAlikeReason(name string) string {
 func (id *Identity) ClassifyInvite(inv Contact) InviteClass {
 	if bytes.Equal(inv.Pub, id.Public()) || bytes.Equal(inv.SignPub, id.SignPublic()) ||
 		(len(inv.KEM) > 0 && bytes.Equal(inv.KEM, id.KEMPublic())) {
-		return Conflict{Index: -1, Reason: "Αυτή είναι η δική σου πρόσκληση (ή περιέχει το δικό σου κλειδί)."}
+		return Conflict{Index: -1, Reason: msg("Αυτή είναι η δική σου πρόσκληση (ή περιέχει το δικό σου κλειδί).")}
 	}
 	return ClassifyInvite(id.Contacts, inv)
 }
@@ -843,7 +881,7 @@ type RecipientKeyChangedError struct {
 }
 
 func (e *RecipientKeyChangedError) Error() string {
-	return fmt.Sprintf("Το μετακβαντικό κλειδί του/της %s μέσα στο αρχείο διαφέρει από αυτό που έχεις αποθηκευμένο. Δεν αποθήκευσα: έλεγξε τον αριθμό ασφαλείας της επαφής.", e.Name)
+	return msgf("Το μετακβαντικό κλειδί του/της %s μέσα στο αρχείο διαφέρει από αυτό που έχεις αποθηκευμένο. Δεν αποθήκευσα: έλεγξε τον αριθμό ασφαλείας της επαφής.", e.Name)
 }
 
 // reencryptWriter writes an edited shared file for the same people as h, signed by the
@@ -951,13 +989,13 @@ func newWriterV4(w io.Writer, recipients, eks [][]byte, sender *Identity) (io.Wr
 	for i, pub := range recipients {
 		ek, err := mlkem.NewEncapsulationKey768(eks[i])
 		if err != nil {
-			return nil, fmt.Errorf("μη έγκυρο μετακβαντικό κλειδί επαφής: %w", err)
+			return nil, fmt.Errorf("%s: %w", msg("μη έγκυρο μετακβαντικό κλειδί επαφής"), err)
 		}
 		kShared, ct := ek.Encapsulate()
 		xShared, err := curve25519.X25519(ephPriv, pub)
 		if err != nil {
 			clear(kShared)
-			return nil, fmt.Errorf("μη έγκυρο κλειδί επαφής: %w", err)
+			return nil, fmt.Errorf("%s: %w", msg("μη έγκυρο κλειδί επαφής"), err)
 		}
 		wk, err := hybridWrapKey(xShared, kShared, eph, signer, pub, eks[i], ct)
 		clear(xShared)
@@ -1013,7 +1051,7 @@ func newWriterV3(w io.Writer, recipients [][]byte, sender *Identity) (io.WriteCl
 	for _, pub := range recipients {
 		shared, err := curve25519.X25519(ephPriv, pub)
 		if err != nil {
-			return nil, fmt.Errorf("μη έγκυρο κλειδί επαφής: %w", err)
+			return nil, fmt.Errorf("%s: %w", msg("μη έγκυρο κλειδί επαφής"), err)
 		}
 		wk, err := wrapKey(shared, eph, pub)
 		clear(shared)

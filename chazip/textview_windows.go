@@ -59,7 +59,34 @@ type textViewer struct {
 	onSaved        func(err error) // closing Zzip waits for this save (exitSave)
 }
 
+// maxTextView is the largest text this window takes. A Win32 edit control keeps the
+// text as UTF-16 (twice the bytes) plus its own line table, lays the whole buffer out
+// on every change and is addressed with 32-bit character offsets: handed core's
+// MaxMemText (50 MB → 100 MB of UTF-16 and a line table over several million lines) it
+// takes minutes to open a file, or fails to show it at all. A few MB is what it holds
+// while staying usable; bigger files are better opened with a real editor.
+const maxTextView = 4 << 20
+
+// textTooBigMsg: %d MB of text, %d MB limit.
+const textTooBigMsg = `Το κείμενο είναι πολύ μεγάλο για τον επεξεργαστή του Zzip: %d MB, όριο %d MB.
+
+Άνοιξέ το με «Άνοιγμα με πρόγραμμα» (προσωρινό αντίγραφο στον ιδιωτικό φάκελο του Zzip, που ξανακλειδώνεται και σβήνεται οριστικά μόλις κλείσεις το πρόγραμμα) ή με «Ξεκλείδωμα σε φάκελο…» και τον δικό σου επεξεργαστή.`
+
+// textViewTooBig: the message for a text that this window cannot hold (nil = it can).
+// Zzip never writes the text to disk itself, so the way out is «Άνοιγμα με πρόγραμμα»
+// (a protected temporary copy, shredded and relocked when the program closes) or
+// unlocking into a folder — never a half-loaded editor window.
+func textViewTooBig(n int) error {
+	if n <= maxTextView {
+		return nil
+	}
+	return errors.New(Tf(textTooBigMsg, n>>20, maxTextView>>20))
+}
+
 func (a *app) openTextViewer(arc, pw, name string, data, id []byte) error {
+	if err := textViewTooBig(len(data)); err != nil {
+		return err // the caller zeroes data and shows the message
+	}
 	d, err := decodeText(data)
 	core.Zero(data) // only the editor holds the text from now on
 	if err != nil {
@@ -67,14 +94,14 @@ func (a *app) openTextViewer(arc, pw, name string, data, id []byte) error {
 	}
 	v := &textViewer{a: a, arc: arc, pw: pw, name: name, id: id, enc: d.enc, crlf: d.crlf, mixed: d.mixed}
 	v.ctx, v.cancel = context.WithCancel(context.Background())
-	note := "Το κείμενο υπάρχει μόνο στη μνήμη. Ctrl+S: αποθήκευση μέσα στο .zzip."
+	note := T("Το κείμενο υπάρχει μόνο στη μνήμη. Ctrl+S: αποθήκευση μέσα στο .zzip.")
 	switch {
 	case arc == "": // no archive: the Recycle Bin preview
-		v.readOnly, note = true, "Προβολή μόνο για ανάγνωση (από τον Κάδο)"
+		v.readOnly, note = true, T("Προβολή μόνο για ανάγνωση (από τον Κάδο)")
 	case d.readOnly != "":
 		v.readOnly, note = true, d.readOnly
 	case !archiveWritable(arc):
-		v.readOnly, note = true, "Μόνο ανάγνωση: το αρχείο .zzip δεν μπορεί να αλλάξει (μόνο για ανάγνωση ή φάκελος χωρίς άδεια εγγραφής)."
+		v.readOnly, note = true, T("Μόνο ανάγνωση: το αρχείο .zzip δεν μπορεί να αλλάξει (μόνο για ανάγνωση ή φάκελος χωρίς άδεια εγγραφής).")
 	}
 	var mono *walk.CheckBox
 	err = MainWindow{
@@ -91,7 +118,7 @@ func (a *app) openTextViewer(arc, pw, name string, data, id []byte) error {
 				OnTextChanged: func() {
 					if !v.loading && !v.dirty && !v.gone {
 						v.dirty = true
-						v.showState("Υπάρχουν αλλαγές που δεν αποθηκεύτηκαν.")
+						v.showState(T("Υπάρχουν αλλαγές που δεν αποθηκεύτηκαν."))
 					}
 				},
 				OnKeyDown: func(key walk.Key) {
@@ -107,7 +134,7 @@ func (a *app) openTextViewer(arc, pw, name string, data, id []byte) error {
 			asCard(Composite{ // the toolbar
 				Layout: HBox{Margins: Margins{Left: 16, Top: 8, Right: 10, Bottom: 8}, Spacing: 8},
 				Children: []Widget{
-					CheckBox{AssignTo: &mono, Text: "Σταθερό πλάτος", Checked: true, OnCheckedChanged: func() {
+					CheckBox{AssignTo: &mono, Text: T("Σταθερό πλάτος"), Checked: true, OnCheckedChanged: func() {
 						fam := fontRegular
 						if mono.Checked() {
 							fam = "Consolas"
@@ -118,8 +145,8 @@ func (a *app) openTextViewer(arc, pw, name string, data, id []byte) error {
 					}},
 					Label{AssignTo: &v.status, TextColor: gdiColor(cMuted), EllipsisMode: EllipsisEnd, MinSize: Size{Width: 200}},
 					HSpacer{},
-					primary(PushButton{AssignTo: &v.saveBtn, Text: "Αποθήκευση", Enabled: !v.readOnly, OnClicked: func() { safely(func() { v.save(false) }) }}),
-					PushButton{Text: "Κλείσιμο", OnClicked: func() { v.mw.Close() }},
+					primary(PushButton{AssignTo: &v.saveBtn, Text: T("Αποθήκευση"), Enabled: !v.readOnly, OnClicked: func() { safely(func() { v.save(false) }) }}),
+					PushButton{Text: T("Κλείσιμο"), OnClicked: func() { v.mw.Close() }},
 				},
 			}),
 		},
@@ -132,7 +159,7 @@ func (a *app) openTextViewer(arc, pw, name string, data, id []byte) error {
 		v.mw.SetIcon(icon)
 	}
 	excludeFromCapture(v.mw)
-	v.te.SetMaxLength(0x7FFFFFFE)
+	v.te.SetMaxLength(maxTextView) // not 0x7FFFFFFE: see maxTextView
 	v.loading = true
 	v.te.SetText(d.text)
 	v.loading = false
@@ -209,13 +236,13 @@ func (v *textViewer) copySelection(cut bool) {
 		return
 	}
 	if err := secureCopy(v.mw, string(utf16.Decode(u[start:end])), 2*time.Minute); err != nil {
-		v.showState("Η αντιγραφή απέτυχε.")
+		v.showState(T("Η αντιγραφή απέτυχε."))
 		return
 	}
 	if cut {
 		v.te.ReplaceSelectedText("", true)
 	}
-	v.showState("Αντιγράφηκε (χωρίς ιστορικό Win+V/cloud). Το πρόχειρο καθαρίζει σε 2 λεπτά.")
+	v.showState(T("Αντιγράφηκε (χωρίς ιστορικό Win+V/cloud). Το πρόχειρο καθαρίζει σε 2 λεπτά."))
 }
 
 // ---- saving ----
@@ -230,7 +257,7 @@ func (v *textViewer) saveWith(closeAfter, auto bool) bool {
 		return false
 	}
 	if v.saving {
-		v.showState("Αποθηκεύεται ήδη…")
+		v.showState(T("Αποθηκεύεται ήδη…"))
 		return false
 	}
 	data, fits := encodeText(v.te.Text(), v.enc, v.crlf)
@@ -248,7 +275,7 @@ func (v *textViewer) saveWith(closeAfter, auto bool) bool {
 	}
 	core.Zero(data)
 	if v.mixed {
-		if walk.MsgBox(v.mw, appName, "Το αρχείο έχει ανάμεικτες αλλαγές γραμμής (Windows και Unix). Με την αποθήκευση γίνονται όλες τύπου Windows (CRLF).\n\nΑποθήκευση;",
+		if walk.MsgBox(v.mw, appName, T("Το αρχείο έχει ανάμεικτες αλλαγές γραμμής (Windows και Unix). Με την αποθήκευση γίνονται όλες τύπου Windows (CRLF).\n\nΑποθήκευση;"),
 			walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return false
 		}
@@ -257,7 +284,7 @@ func (v *textViewer) saveWith(closeAfter, auto bool) bool {
 	data, ok := encodeText(v.te.Text(), v.enc, v.crlf)
 	if !ok { // the old Greek encoding cannot hold the new text
 		core.Zero(data)
-		if walk.MsgBox(v.mw, appName, "Το κείμενο έχει πλέον χαρακτήρες που δεν χωρούν στην παλιά ελληνική κωδικοποίηση (Windows-1253) του αρχείου.\n\nΝα αποθηκευτεί ως UTF-8; Παλιά προγράμματα ίσως το δείχνουν με λάθος χαρακτήρες.",
+		if walk.MsgBox(v.mw, appName, T("Το κείμενο έχει πλέον χαρακτήρες που δεν χωρούν στην παλιά ελληνική κωδικοποίηση (Windows-1253) του αρχείου.\n\nΝα αποθηκευτεί ως UTF-8; Παλιά προγράμματα ίσως το δείχνουν με λάθος χαρακτήρες."),
 			walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return false
 		}
@@ -272,7 +299,7 @@ func (v *textViewer) startSave(data []byte, closeAfter bool) bool {
 	v.saving, v.closeAfterSave = true, closeAfter
 	v.dirty = false // edits made while saving mark it dirty again
 	v.saveBtn.SetEnabled(false)
-	v.showState("Αποθηκεύεται μέσα στο .zzip…")
+	v.showState(T("Αποθηκεύεται μέσα στο .zzip…"))
 	ctx, arc, pw, name, id := v.ctx, v.arc, v.pw, v.name, v.id
 	viewerSaves.Add(1)
 	safeGo("text viewer save", func() {
@@ -303,15 +330,15 @@ func (v *textViewer) saved(newID []byte, err error) {
 	v.saveBtn.SetEnabled(true)
 	if err != nil {
 		v.dirty, v.closeAfterSave = true, false
-		msg := "Οι αλλαγές ΔΕΝ αποθηκεύτηκαν: " + saveErrText(err)
+		msg := Tf("Οι αλλαγές ΔΕΝ αποθηκεύτηκαν: %s", saveErrText(err))
 		if errors.Is(err, core.ErrArchiveSwapped) {
-			msg += "\n\nΑντίγραψε το κείμενο αλλού αν το χρειάζεσαι πριν κλείσεις το παράθυρο."
+			msg += "\n\n" + T("Αντίγραψε το κείμενο αλλού αν το χρειάζεσαι πριν κλείσεις το παράθυρο.")
 		}
 		var elsewhere *core.ErrEntrySavedElsewhere
 		if errors.As(err, &elsewhere) {
-			v.showState("ΔΕΝ αποθηκεύτηκε: το ίδιο αρχείο αποθηκεύτηκε από άλλο παράθυρο του Zzip.")
+			v.showState(T("ΔΕΝ αποθηκεύτηκε: το ίδιο αρχείο αποθηκεύτηκε από άλλο παράθυρο του Zzip."))
 		} else {
-			v.showState("Οι αλλαγές ΔΕΝ αποθηκεύτηκαν.")
+			v.showState(T("Οι αλλαγές ΔΕΝ αποθηκεύτηκαν."))
 		}
 		if cb != nil { // closing Zzip: it reports (and keeps this window open)
 			cb(err)
@@ -325,7 +352,7 @@ func (v *textViewer) saved(newID []byte, err error) {
 	}
 	propagateArchiveID(v, v.id, newID)
 	v.id = newID
-	v.showState("Αποθηκεύτηκε " + time.Now().Format("15:04") + ".")
+	v.showState(Tf("Αποθηκεύτηκε %s.", time.Now().Format("15:04")))
 	if v.closeAfterSave && !v.dirty {
 		v.finish()
 	}
@@ -380,11 +407,11 @@ func (v *textViewer) exitSave(done func(err error)) bool {
 // without saving; Άκυρο = stay.
 func (v *textViewer) ask() bool {
 	if v.saving {
-		walk.MsgBox(v.mw, appName, "Περίμενε να τελειώσει η αποθήκευση.", walk.MsgBoxIconInformation)
+		walk.MsgBox(v.mw, appName, T("Περίμενε να τελειώσει η αποθήκευση."), walk.MsgBoxIconInformation)
 		return false
 	}
 	if v.dirty && !v.readOnly {
-		switch walk.MsgBox(v.mw, appName, "Αποθήκευση των αλλαγών στο «"+filepath.Base(v.name)+"» μέσα στο .zzip;",
+		switch walk.MsgBox(v.mw, appName, Tf("Αποθήκευση των αλλαγών στο «%s» μέσα στο .zzip;", filepath.Base(v.name)),
 			walk.MsgBoxYesNoCancel|walk.MsgBoxIconQuestion) {
 		case walk.DlgCmdYes:
 			v.save(true) // closes when saved

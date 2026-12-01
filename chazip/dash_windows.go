@@ -354,7 +354,7 @@ func (a *app) dashClick(id string) {
 			if n.ID == arg {
 				dash.sn.snooze(n.ID, n.Count, time.Now())
 				setSetting(snoozeSetting, dash.sn.String())
-				a.setStatus("«" + n.Title + "»: θα το ξαναδείς σε 7 ημέρες (ή νωρίτερα, αν χειροτερέψει).")
+				a.setStatus(Tf("«%s»: θα το ξαναδείς σε 7 ημέρες (ή νωρίτερα, αν χειροτερέψει).", n.Title))
 				a.dashRefresh(true)
 			}
 		}
@@ -429,14 +429,14 @@ func (a *app) dashGo(t dashTarget, arg string) {
 // and start the new exe, which waits for this one to go.
 func (a *app) restartForUpdate() {
 	if a.busy || a.chrome != nil {
-		a.warn("Περίμενε να τελειώσει η εργασία και κλείσε το κλειδωμένο browser· μετά ξαναπάτα «Επανεκκίνηση».")
+		a.warn(T("Περίμενε να τελειώσει η εργασία και κλείσε το κλειδωμένο browser· μετά ξαναπάτα «Επανεκκίνηση»."))
 		return
 	}
 	exe := exePath()
 	if exe == "" {
 		return
 	}
-	if walk.MsgBox(a.mw, appName, "Το Zzip θα κλείσει, κλειδώνοντας ό,τι είναι ανοιχτό, και θα ανοίξει η νέα έκδοση.\n\nΣυνέχεια;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
+	if walk.MsgBox(a.mw, appName, T("Το Zzip θα κλείσει, κλειδώνοντας ό,τι είναι ανοιχτό, και θα ανοίξει η νέα έκδοση.\n\nΣυνέχεια;"), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 		return
 	}
 	if err := exec.Command(exe, "--updated").Start(); err != nil {

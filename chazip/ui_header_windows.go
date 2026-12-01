@@ -50,7 +50,7 @@ func (a *app) headerFit() {
 			}
 		}
 	}
-	need := int(b.tw(dfTitle, plainLabel(pageNames[a.page])) + 160*sc + float64(actsW))
+	need := int(b.tw(dfTitle, plainLabel(T(pageNames[a.page]))) + 160*sc + float64(actsW))
 	mode := headerMode(a.hdrRow.ClientBoundsPixels().Width, need, actsW, a.hdrWide)
 	maxW := 0 // stacked: the pills keep their own width instead of filling the row
 	if mode == 2 && actsW > 0 {

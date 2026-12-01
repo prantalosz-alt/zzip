@@ -70,9 +70,9 @@ func (m WipeMethod) Passes() []WipePass {
 // Name is the method's name as shown on screen.
 func (m WipeMethod) Name() string {
 	if m == WipeGutmann35 {
-		return "35 περάσματα · Gutmann"
+		return msg("35 περάσματα · Gutmann")
 	}
-	return "7 περάσματα · DoD 5220.22-M ECE"
+	return msg("7 περάσματα · DoD 5220.22-M ECE")
 }
 
 // Key is the method's name in settings and on the command line ("dod7", "gutmann").
@@ -213,7 +213,7 @@ func runPasses(ctx context.Context, t wipeTarget, passes []WipePass, prog func(n
 	size := t.size
 	if t.align > 0 {
 		if t.align > bufAlignBytes || bufAlignBytes%t.align != 0 {
-			return fmt.Errorf("μη υποστηριζόμενο μέγεθος τομέα %d", t.align)
+			return errors.New(msgf("μη υποστηριζόμενο μέγεθος τομέα %d", t.align))
 		}
 		size -= size % int64(t.align) // a raw disk is a whole number of sectors
 	}
@@ -232,7 +232,7 @@ func runPasses(ctx context.Context, t wipeTarget, passes []WipePass, prog func(n
 			b := buf[:end-off]
 			g.fill(b, off)
 			if _, err := t.w.WriteAt(b, off); err != nil {
-				return fmt.Errorf("η αντικατάσταση απέτυχε: %w", err)
+				return fmt.Errorf("%s: %w", msg("η αντικατάσταση απέτυχε"), err)
 			}
 			if prog != nil {
 				prog(int64(len(b)))
@@ -241,7 +241,7 @@ func runPasses(ctx context.Context, t wipeTarget, passes []WipePass, prog func(n
 		}
 		if t.sync != nil && (!t.syncOnce || i == len(passes)-1) {
 			if err := t.sync(); err != nil { // each pass reaches the disk before the next one
-				return fmt.Errorf("η αντικατάσταση απέτυχε: %w", err)
+				return fmt.Errorf("%s: %w", msg("η αντικατάσταση απέτυχε"), err)
 			}
 		}
 		if t.afterPass != nil {
@@ -279,7 +279,7 @@ func verifyAll(ctx context.Context, r io.ReaderAt, size int64, g *passGen, buf [
 		}
 		g.fill(want[:n], off)
 		if !bytes.Equal(buf[:n], want[:n]) {
-			return fmt.Errorf("%w (στη θέση %d)", ErrWipeVerify, off)
+			return fmt.Errorf("%w %s", ErrWipeVerify, msgf("(στη θέση %d)", off))
 		}
 		if prog != nil {
 			prog(n)

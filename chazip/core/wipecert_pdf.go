@@ -269,7 +269,7 @@ func (d *pdfDoc) para(f *pdfFont, size, x, w float64, s string, gray float64) {
 func (d *pdfDoc) heading(s string) {
 	d.need(40)
 	d.y += 14
-	d.para(d.bold, 12.5, pdfMargin, pdfBodyWidth, s, 0.1)
+	d.para(d.bold, 12.5, pdfMargin, pdfBodyWidth, msg(s), 0.1)
 	d.line(pdfMargin, d.y+3, pdfMargin+pdfBodyWidth, d.y+3, 0.6, 0.6)
 	d.y += 8
 }
@@ -350,10 +350,10 @@ func (d *pdfDoc) kv(pairs [][2]string) {
 	for _, p := range pairs {
 		lines := wrap(d.reg, size, pdfBodyWidth-lw, p[1])
 		d.need(float64(min(len(lines), 3)) * lead) // keep the label with a few lines
-		d.text(d.bold, size, pdfMargin, d.y+size+1, p[0], 0.3)
+		d.text(d.bold, size, pdfMargin, d.y+size+1, msg(p[0]), 0.3)
 		for _, l := range lines { // a value longer than the page continues on the next
 			if d.need(lead) {
-				d.text(d.bold, size, pdfMargin, d.y+size+1, p[0]+" (συν.)", 0.5)
+				d.text(d.bold, size, pdfMargin, d.y+size+1, msgf("%s (συν.)", msg(p[0])), 0.5)
 			}
 			d.text(d.reg, size, pdfMargin+lw, d.y+size+1, l, 0.1)
 			d.y += lead
@@ -479,7 +479,7 @@ func (d *pdfDoc) finish() []byte {
 		d.text(d.reg, 8, pdfMargin, 34, d.headerTxt, 0.45)
 		d.line(pdfMargin, 40, pdfW-pdfMargin, 40, 0.5, 0.75)
 		d.line(pdfMargin, pdfBottom+14, pdfW-pdfMargin, pdfBottom+14, 0.5, 0.75)
-		foot := fmt.Sprintf("Σελίδα %d / %d", i+1, n)
+		foot := msgf("Σελίδα %d / %d", i+1, n)
 		d.text(d.reg, 8, pdfW-pdfMargin-d.reg.width(foot, 8), pdfBottom+28, foot, 0.45)
 		d.text(d.reg, 8, pdfMargin, pdfBottom+28, "Zzip · "+d.title, 0.45)
 	}
@@ -500,7 +500,7 @@ func (d *pdfDoc) finish() []byte {
 		ef, spec := w.reserve(), w.reserve()
 		w.stream(ef, fmt.Sprintf("/Type /EmbeddedFile /Subtype /application#2Fjson /Params << /Size %d >>", len(d.attach)), d.attach)
 		w.obj(spec, fmt.Sprintf("<< /Type /Filespec /F %s /UF %s /Desc %s /AFRelationship /Data /EF << /F %d 0 R /UF %d 0 R >> >>",
-			pdfTextString(d.attachName), pdfTextString(d.attachName), pdfTextString("Υπογεγραμμένο πιστοποιητικό (JSON)"), ef, ef))
+			pdfTextString(d.attachName), pdfTextString(d.attachName), pdfTextString(msg("Υπογεγραμμένο πιστοποιητικό (JSON)")), ef, ef))
 		names = fmt.Sprintf(" /Names << /EmbeddedFiles << /Names [%s %d 0 R] >> >> /AF [%d 0 R]", pdfTextString(d.attachName), spec, spec)
 	}
 	w.obj(catalog, fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R%s >>", pages, names))
@@ -542,7 +542,7 @@ var certTargetNames = map[string]string{
 // CertTargetName is the Greek name of a target kind.
 func CertTargetName(t string) string {
 	if n, ok := certTargetNames[t]; ok {
-		return n
+		return msg(n)
 	}
 	return t
 }
@@ -550,15 +550,15 @@ func CertTargetName(t string) string {
 func certResultName(r string) string {
 	switch r {
 	case ResOverwritten:
-		return "Αντικαταστάθηκε και διαγράφηκε"
+		return msg("Αντικαταστάθηκε και διαγράφηκε")
 	case ResDeletedOnly:
-		return "Μόνο διαγράφηκε (χωρίς αντικατάσταση)"
+		return msg("Μόνο διαγράφηκε (χωρίς αντικατάσταση)")
 	case ResSkipped:
-		return "Παραλείφθηκε"
+		return msg("Παραλείφθηκε")
 	case ResDone:
-		return "Ολοκληρώθηκε"
+		return msg("Ολοκληρώθηκε")
 	}
-	return "Απέτυχε"
+	return msg("Απέτυχε")
 }
 
 func certDate(t time.Time) string {
@@ -578,7 +578,8 @@ func certSize(n int64) string {
 	for f /= u; f >= u && i < len(units)-1; f /= u {
 		i++
 	}
-	return strings.Replace(fmt.Sprintf("%.1f %s", f, units[i]), ".", ",", 1)
+	whole, frac, _ := strings.Cut(fmt.Sprintf("%.1f", f), ".")
+	return msgf("%s,%s %s", whole, frac, units[i])
 }
 
 func certDuration(d time.Duration) string {
@@ -587,12 +588,12 @@ func certDuration(d time.Duration) string {
 	}
 	h, m, s := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
 	if h > 0 {
-		return fmt.Sprintf("%d ώρ. %d λεπ. %d δευτ.", h, m, s)
+		return msgf("%d ώρ. %d λεπ. %d δευτ.", h, m, s)
 	}
 	if m > 0 {
-		return fmt.Sprintf("%d λεπ. %d δευτ.", m, s)
+		return msgf("%d λεπ. %d δευτ.", m, s)
 	}
-	return fmt.Sprintf("%d δευτ.", s)
+	return msgf("%d δευτ.", s)
 }
 
 // certStatus is the one-line verdict.
@@ -600,18 +601,18 @@ func certStatus(c *WipeCertificate) string {
 	t := c.Totals
 	switch {
 	case c.Cancelled:
-		return "ΔΙΑΚΟΠΗΚΕ από τον χρήστη: καταγράφεται μόνο ό,τι έγινε μέχρι τη διακοπή"
+		return msg("ΔΙΑΚΟΠΗΚΕ από τον χρήστη: καταγράφεται μόνο ό,τι έγινε μέχρι τη διακοπή")
 	case t.Failed > 0 || len(c.Errors) > 0:
-		return "ΟΛΟΚΛΗΡΩΘΗΚΕ ΜΕ ΣΦΑΛΜΑΤΑ: δες τα στοιχεία που απέτυχαν"
+		return msg("ΟΛΟΚΛΗΡΩΘΗΚΕ ΜΕ ΣΦΑΛΜΑΤΑ: δες τα στοιχεία που απέτυχαν")
 	case t.DeletedOnly > 0 || t.Skipped > 0:
-		return "ΟΛΟΚΛΗΡΩΘΗΚΕ ΜΕ ΕΞΑΙΡΕΣΕΙΣ: κάποια στοιχεία δεν αντικαταστάθηκαν (δες τον πίνακα)"
+		return msg("ΟΛΟΚΛΗΡΩΘΗΚΕ ΜΕ ΕΞΑΙΡΕΣΕΙΣ: κάποια στοιχεία δεν αντικαταστάθηκαν (δες τον πίνακα)")
 	}
-	return "ΟΛΟΚΛΗΡΩΘΗΚΕ ΕΠΙΤΥΧΩΣ"
+	return msg("ΟΛΟΚΛΗΡΩΘΗΚΕ ΕΠΙΤΥΧΩΣ")
 }
 
 func patternName(p string) string {
 	if p == "random" {
-		return "τυχαία δεδομένα"
+		return msg("τυχαία δεδομένα")
 	}
 	return "0x" + p
 }
@@ -629,16 +630,16 @@ func RenderCertificatePDF(s *SignedCertificate, jsonName string) ([]byte, error)
 	}
 	const title = "Πιστοποιητικό οριστικής διαγραφής"
 	d.title = title
-	d.headerTxt = "Πιστοποιητικό " + c.ID
+	d.headerTxt = msgf("Πιστοποιητικό %s", c.ID)
 	d.created = c.Created
 	d.attachName = jsonName
 	d.attach = s.JSON()
 
 	// title block
 	d.y = 58
-	d.text(d.bold, 21, pdfMargin, d.y+21, title, 0.08)
+	d.text(d.bold, 21, pdfMargin, d.y+21, msg(title), 0.08)
 	d.y += 34
-	d.text(d.reg, 10.5, pdfMargin, d.y+10, CertTargetName(c.Target)+" · Αρ. "+c.ID, 0.3)
+	d.text(d.reg, 10.5, pdfMargin, d.y+10, msgf("%s · Αρ. %s", CertTargetName(c.Target), c.ID), 0.3)
 	d.y += 22
 	st := certStatus(c)
 	shade := 0.93
@@ -648,15 +649,16 @@ func RenderCertificatePDF(s *SignedCertificate, jsonName string) ([]byte, error)
 
 	// summary
 	d.heading("Σύνοψη")
-	verify := "Με δείγματα (ανάγνωση και σύγκριση τμημάτων μετά το τελευταίο πέρασμα)"
+	// verifyShort is the same choice in the middle of a sentence («… με δείγματα»).
+	verify, verifyShort := msg("Με δείγματα (ανάγνωση και σύγκριση τμημάτων μετά το τελευταίο πέρασμα)"), msg("με δείγματα")
 	if c.Verify == "full" {
-		verify = "Πλήρης (ανάγνωση και σύγκριση όλων των δεδομένων μετά το τελευταίο πέρασμα)"
+		verify, verifyShort = msg("Πλήρης (ανάγνωση και σύγκριση όλων των δεδομένων μετά το τελευταίο πέρασμα)"), msg("πλήρης")
 	}
-	names := "Εμφανίζονται"
+	names := msg("Εμφανίζονται")
 	if c.NamesHidden {
-		names = "Χωρίς ονόματα, με αποτύπωμα: για κάθε αρχείο υπάρχει μόνο ένα αποτύπωμα της διαδρομής του (HMAC-SHA256 με τυχαίο κλειδί γραμμένο σε αυτό το πιστοποιητικό)· μπορεί να επιβεβαιωθεί αν κάποιος μαντέψει τη διαδρομή («Έλεγχος αρχείου…» στο Zzip)"
+		names = msg("Χωρίς ονόματα, με αποτύπωμα: για κάθε αρχείο υπάρχει μόνο ένα αποτύπωμα της διαδρομής του (HMAC-SHA256 με τυχαίο κλειδί γραμμένο σε αυτό το πιστοποιητικό)· μπορεί να επιβεβαιωθεί αν κάποιος μαντέψει τη διαδρομή («Έλεγχος αρχείου…» στο Zzip)")
 		if c.NameSalt == "" {
-			names = "Κρυμμένα: για κάθε αρχείο υπάρχει μόνο το SHA-256 της διαδρομής του"
+			names = msg("Κρυμμένα: για κάθε αρχείο υπάρχει μόνο το SHA-256 της διαδρομής του")
 		}
 	}
 	t := c.Totals
@@ -670,12 +672,12 @@ func RenderCertificatePDF(s *SignedCertificate, jsonName string) ([]byte, error)
 		{"Υπολογιστής", orDash(c.Computer)},
 		{"Χρήστης", orDash(c.User)},
 		{"Έκδοση Zzip", orDash(c.ZzipVersion)},
-		{"Μέθοδος", fmt.Sprintf("%s (%d περάσματα)", c.Method.Name, c.Method.Passes)},
+		{"Μέθοδος", msgf("%s (%d περάσματα)", msg(c.Method.Name), c.Method.Passes)},
 		{"Επαλήθευση", verify},
 		{"Έναρξη", certDate(c.Started)},
 		{"Λήξη", certDate(c.Finished)},
 		{"Διάρκεια", certDuration(c.Finished.Sub(c.Started))},
-		{"Στοιχεία", fmt.Sprintf("%d συνολικά · %d αντικαταστάθηκαν · %d μόνο διαγράφηκαν · %d παραλείφθηκαν · %d απέτυχαν", t.Items, t.Overwritten+t.Done, t.DeletedOnly, t.Skipped, t.Failed)},
+		{"Στοιχεία", msgf("%d συνολικά · %d αντικαταστάθηκαν · %d μόνο διαγράφηκαν · %d παραλείφθηκαν · %d απέτυχαν", t.Items, t.Overwritten+t.Done, t.DeletedOnly, t.Skipped, t.Failed)},
 		{"Όγκος δεδομένων", certSize(t.Bytes)},
 		{"Ονόματα αρχείων", names},
 		{"Εκδόθηκε", certDate(c.Created)},
@@ -687,18 +689,18 @@ func RenderCertificatePDF(s *SignedCertificate, jsonName string) ([]byte, error)
 		d.kv([][2]string{
 			{"Μοντέλο", orDash(c.Disk.Model)},
 			{"Σειριακός αριθμός", orDash(c.Disk.Serial)},
-			{"Χωρητικότητα", fmt.Sprintf("%s (%d bytes)", certSize(c.Disk.Size), c.Disk.Size)},
+			{"Χωρητικότητα", msgf("%s (%d bytes)", certSize(c.Disk.Size), c.Disk.Size)},
 			{"Σύνδεση", orDash(c.Disk.Bus)},
 		})
 	}
 
 	// items
 	d.heading("Στοιχεία")
-	nameTitle := "Στοιχείο"
+	nameTitle := msg("Στοιχείο")
 	if c.NamesHidden {
-		nameTitle = "Στοιχείο (αποτύπωμα διαδρομής για αρχεία)"
+		nameTitle = msg("Στοιχείο (αποτύπωμα διαδρομής για αρχεία)")
 	}
-	cols := []pdfCol{{"#", 30, true}, {nameTitle, 255, false}, {"Μέγεθος", 60, true}, {"Αποτέλεσμα", pdfBodyWidth - 345, false}}
+	cols := []pdfCol{{"#", 30, true}, {nameTitle, 255, false}, {msg("Μέγεθος"), 60, true}, {msg("Αποτέλεσμα"), pdfBodyWidth - 345, false}}
 	rows := make([][]string, 0, len(c.Items))
 	for i, it := range c.Items {
 		name := it.Name
@@ -718,13 +720,13 @@ func RenderCertificatePDF(s *SignedCertificate, jsonName string) ([]byte, error)
 		rows = append(rows, []string{strconv.Itoa(i + 1), name, size, res})
 	}
 	if len(rows) == 0 {
-		d.para(d.reg, 9.5, pdfMargin, pdfBodyWidth, "Δεν υπήρχε τίποτα για διαγραφή.", 0.3)
+		d.para(d.reg, 9.5, pdfMargin, pdfBodyWidth, msg("Δεν υπήρχε τίποτα για διαγραφή."), 0.3)
 	} else {
 		d.table(cols, rows, true)
 	}
 	if t.Omitted > 0 {
 		d.y += 4
-		d.para(d.reg, 9, pdfMargin, pdfBodyWidth, fmt.Sprintf("Ακόμα %d στοιχεία δεν εμφανίζονται ένα ένα· μετριούνται στα σύνολα της σύνοψης.", t.Omitted), 0.3)
+		d.para(d.reg, 9, pdfMargin, pdfBodyWidth, msgf("Ακόμα %d στοιχεία δεν εμφανίζονται ένα ένα· μετριούνται στα σύνολα της σύνοψης.", t.Omitted), 0.3)
 	}
 	if len(c.Errors) > 0 {
 		d.heading("Σφάλματα")
@@ -748,24 +750,24 @@ func RenderCertificatePDF(s *SignedCertificate, jsonName string) ([]byte, error)
 	var expl string
 	switch c.Target {
 	case CertDisk:
-		expl = fmt.Sprintf("Ολόκληρος ο δίσκος, από τον πρώτο ως τον τελευταίο τομέα, γράφτηκε από πάνω %d φορές· ο πίνακας διαμερισμάτων σβήστηκε μαζί.", c.Method.Passes)
+		expl = msgf("Ολόκληρος ο δίσκος, από τον πρώτο ως τον τελευταίο τομέα, γράφτηκε από πάνω %d φορές· ο πίνακας διαμερισμάτων σβήστηκε μαζί.", c.Method.Passes)
 	case CertFreeSpace:
-		expl = fmt.Sprintf("Ο ελεύθερος χώρος του δίσκου γέμισε με αρχεία γεμίσματος, που γράφτηκαν από πάνω %d φορές και μετά σβήστηκαν· τα υπάρχοντα αρχεία δεν πειράχτηκαν.", c.Method.Passes)
+		expl = msgf("Ο ελεύθερος χώρος του δίσκου γέμισε με αρχεία γεμίσματος, που γράφτηκαν από πάνω %d φορές και μετά σβήστηκαν· τα υπάρχοντα αρχεία δεν πειράχτηκαν.", c.Method.Passes)
 	default:
-		expl = fmt.Sprintf("Κάθε αρχείο γράφτηκε από πάνω %d φορές, σε όλο τον χώρο που του είχε δοθεί στον δίσκο, και μετά διαγράφηκε: πρώτα πήρε τυχαίο όνομα και ημερομηνίες 2000-01-01, ώστε να μη μείνει το όνομά του στον πίνακα αρχείων.", c.Method.Passes)
+		expl = msgf("Κάθε αρχείο γράφτηκε από πάνω %d φορές, σε όλο τον χώρο που του είχε δοθεί στον δίσκο, και μετά διαγράφηκε: πρώτα πήρε τυχαίο όνομα και ημερομηνίες 2000-01-01, ώστε να μη μείνει το όνομά του στον πίνακα αρχείων.", c.Method.Passes)
 	}
-	expl += " Περάσματα: " + strings.Join(pl, ", ") + "."
+	expl += msgf(" Περάσματα: %s.", strings.Join(pl, ", "))
 	if c.Method.Shuffled {
-		expl += " Τα 27 σταθερά μοτίβα της μεθόδου Gutmann (περάσματα 5–31) χρησιμοποιούνται σε νέα τυχαία σειρά κάθε φορά."
+		expl += msg(" Τα 27 σταθερά μοτίβα της μεθόδου Gutmann (περάσματα 5–31) χρησιμοποιούνται σε νέα τυχαία σειρά κάθε φορά.")
 	}
-	expl += " Μετά το τελευταίο πέρασμα τα δεδομένα διαβάστηκαν ξανά από τον δίσκο και συγκρίθηκαν με ό,τι γράφτηκε (" + strings.ToLower(verify[:strings.Index(verify, " (")]) + ")."
+	expl += msgf(" Μετά το τελευταίο πέρασμα τα δεδομένα διαβάστηκαν ξανά από τον δίσκο και συγκρίθηκαν με ό,τι γράφτηκε (%s).", verifyShort)
 	d.para(d.reg, 9.5, pdfMargin, pdfBodyWidth, expl, 0.12)
 	d.y += 4
-	d.para(d.reg, 9, pdfMargin, pdfBodyWidth, "Όρια: η αντικατάσταση φτάνει μόνο τη θέση των δεδομένων σε αυτόν τον δίσκο. Αντίγραφα αλλού (Προηγούμενες εκδόσεις, cloud, αντίγραφα ασφαλείας) δεν καλύπτονται. Σε SSD και στικάκια ο ελεγκτής κρατά εφεδρικά κελιά που η αντικατάσταση δεν φτάνει με βεβαιότητα· εκεί η πλήρης λύση είναι το Secure Erase του κατασκευαστή ή η κρυπτογράφηση (BitLocker) από την αρχή. «Μόνο διαγράφηκε» σημαίνει ότι το αρχείο αφαιρέθηκε, αλλά τα δεδομένα του δεν γράφτηκαν από πάνω στη θέση τους (συμπιεσμένα, αραιά, αρχεία cloud, hard links).", 0.35)
+	d.para(d.reg, 9, pdfMargin, pdfBodyWidth, msg("Όρια: η αντικατάσταση φτάνει μόνο τη θέση των δεδομένων σε αυτόν τον δίσκο. Αντίγραφα αλλού (Προηγούμενες εκδόσεις, cloud, αντίγραφα ασφαλείας) δεν καλύπτονται. Σε SSD και στικάκια ο ελεγκτής κρατά εφεδρικά κελιά που η αντικατάσταση δεν φτάνει με βεβαιότητα· εκεί η πλήρης λύση είναι το Secure Erase του κατασκευαστή ή η κρυπτογράφηση (BitLocker) από την αρχή. «Μόνο διαγράφηκε» σημαίνει ότι το αρχείο αφαιρέθηκε, αλλά τα δεδομένα του δεν γράφτηκαν από πάνω στη θέση τους (συμπιεσμένα, αραιά, αρχεία cloud, hard links)."), 0.35)
 
 	// verification
 	d.heading("Επαλήθευση γνησιότητας")
-	d.para(d.reg, 9.5, pdfMargin, pdfBodyWidth, "Το πιστοποιητικό υπογράφηκε ψηφιακά (Ed25519) με το κλειδί αυτής της εγκατάστασης του Zzip. Το υπογεγραμμένο κείμενο (JSON) είναι το αρχείο «"+jsonName+"» δίπλα σε αυτό το PDF και είναι επίσης συνημμένο μέσα στο PDF. Οποιαδήποτε αλλαγή στο JSON ακυρώνει την υπογραφή. Το Zzip το ελέγχει από την κάρτα «Οριστική διαγραφή» → «Πιστοποιητικό τελευταίας διαγραφής…» → «Έλεγχος πιστοποιητικού…». Η υπογραφή αποδεικνύει ότι το κείμενο δεν άλλαξε και ποια εγκατάσταση το εξέδωσε (σύγκρινε το αποτύπωμα του κλειδιού)· δεν είναι πιστοποίηση από τρίτο φορέα.", 0.12)
+	d.para(d.reg, 9.5, pdfMargin, pdfBodyWidth, msgf("Το πιστοποιητικό υπογράφηκε ψηφιακά (Ed25519) με το κλειδί αυτής της εγκατάστασης του Zzip. Το υπογεγραμμένο κείμενο (JSON) είναι το αρχείο «%s» δίπλα σε αυτό το PDF και είναι επίσης συνημμένο μέσα στο PDF. Οποιαδήποτε αλλαγή στο JSON ακυρώνει την υπογραφή. Το Zzip το ελέγχει από την κάρτα «Οριστική διαγραφή» → «Πιστοποιητικό τελευταίας διαγραφής…» → «Έλεγχος πιστοποιητικού…». Η υπογραφή αποδεικνύει ότι το κείμενο δεν άλλαξε και ποια εγκατάσταση το εξέδωσε (σύγκρινε το αποτύπωμα του κλειδιού)· δεν είναι πιστοποίηση από τρίτο φορέα.", jsonName), 0.12)
 	d.y += 6
 	d.kv([][2]string{
 		{"Αποτύπωμα κλειδιού", s.Fingerprint},
@@ -773,12 +775,12 @@ func RenderCertificatePDF(s *SignedCertificate, jsonName string) ([]byte, error)
 	})
 	d.y += 2
 	d.need(40)
-	d.text(d.bold, 9.5, pdfMargin, d.y+10, "Δημόσιο κλειδί (Ed25519, base64)", 0.3)
+	d.text(d.bold, 9.5, pdfMargin, d.y+10, msg("Δημόσιο κλειδί (Ed25519, base64)"), 0.3)
 	d.y += 13
 	d.para(d.mono, 8.5, pdfMargin, pdfBodyWidth, s.PublicKey, 0.1)
 	d.y += 4
 	d.need(40)
-	d.text(d.bold, 9.5, pdfMargin, d.y+10, "Υπογραφή (base64)", 0.3)
+	d.text(d.bold, 9.5, pdfMargin, d.y+10, msg("Υπογραφή (base64)"), 0.3)
 	d.y += 13
 	d.para(d.mono, 8.5, pdfMargin, pdfBodyWidth, s.Signature, 0.1)
 
@@ -786,11 +788,11 @@ func RenderCertificatePDF(s *SignedCertificate, jsonName string) ([]byte, error)
 	d.newPage()
 	d.heading("Παράρτημα: το υπογεγραμμένο κείμενο (JSON)")
 	if len(s.Certificate) <= 48<<10 {
-		d.para(d.reg, 8.5, pdfMargin, pdfBodyWidth, "Η υπογραφή καλύπτει τη γραμμή «"+certFormat+"» και, στην επόμενη γραμμή, το παρακάτω κείμενο σε συμπαγή μορφή (χωρίς κενά εκτός κειμένων).", 0.35)
+		d.para(d.reg, 8.5, pdfMargin, pdfBodyWidth, msgf("Η υπογραφή καλύπτει τη γραμμή «%s» και, στην επόμενη γραμμή, το παρακάτω κείμενο σε συμπαγή μορφή (χωρίς κενά εκτός κειμένων).", certFormat), 0.35)
 		d.y += 4
 		d.para(d.mono, 7, pdfMargin, pdfBodyWidth, string(s.Certificate), 0.1)
 	} else {
-		d.para(d.reg, 9.5, pdfMargin, pdfBodyWidth, fmt.Sprintf("Το κείμενο είναι μεγάλο (%s) και δεν τυπώνεται εδώ: βρίσκεται στο «%s» και στο συνημμένο του PDF.", certSize(int64(len(s.Certificate))), jsonName), 0.2)
+		d.para(d.reg, 9.5, pdfMargin, pdfBodyWidth, msgf("Το κείμενο είναι μεγάλο (%s) και δεν τυπώνεται εδώ: βρίσκεται στο «%s» και στο συνημμένο του PDF.", certSize(int64(len(s.Certificate))), jsonName), 0.2)
 	}
 	return d.finish(), nil
 }

@@ -35,21 +35,25 @@ func applyWipeMethod() {
 // verifyLine names the verification for the confirmations.
 func verifyLine() string {
 	if core.VerifyFull {
-		return "με πλήρη επαλήθευση"
+		return T("με πλήρη επαλήθευση")
 	}
-	return "με επαλήθευση δειγμάτων"
+	return T("με επαλήθευση δειγμάτων")
 }
 
 // verifiedLine is verifyLine for the results.
 func verifiedLine() string {
 	if core.VerifyFull {
-		return "επαληθεύτηκε πλήρως"
+		return T("επαληθεύτηκε πλήρως")
 	}
-	return "επαληθεύτηκε με δείγματα"
+	return T("επαληθεύτηκε με δείγματα")
 }
 
+// wipeMethodName is core's name of an overwrite method in the UI language (core speaks
+// Greek, so its name is the catalogue key, exactly as with errText).
+func wipeMethodName(m core.WipeMethod) string { return T(m.Name()) }
+
 // methodLine names the current method for the confirmations (the name has the passes).
-func methodLine() string { return "«" + core.Method.Name() + "»" }
+func methodLine() string { return "«" + wipeMethodName(core.Method) + "»" }
 
 // wipeCard is the «Οριστική διαγραφή» card of the «Έλεγχος & διαγραφή» page.
 func (a *app) wipeCard(section Font, muted walk.Color) Composite {
@@ -57,7 +61,7 @@ func (a *app) wipeCard(section Font, muted walk.Color) Composite {
 	names := make([]string, len(wipeMethods))
 	cur := 0
 	for i, m := range wipeMethods {
-		names[i] = m.Name()
+		names[i] = wipeMethodName(m)
 		if m == core.Method {
 			cur = i
 		}
@@ -68,11 +72,11 @@ func (a *app) wipeCard(section Font, muted walk.Color) Composite {
 		Background: bgBrush{Color: gdiColor(cCard)},
 		Layout:     VBox{Margins: Margins{Left: 20, Top: 18, Right: 20, Bottom: 18}, Spacing: 8},
 		Children: []Widget{
-			secLabel("Οριστική διαγραφή"),
+			secLabel(T("Οριστική διαγραφή")),
 			Composite{
 				Layout: HBox{MarginsZero: true, Spacing: 8},
 				Children: []Widget{
-					Label{Text: "Μέθοδος", TextColor: muted},
+					Label{Text: T("Μέθοδος"), TextColor: muted},
 					ComboBox{AssignTo: &cb, Model: names, CurrentIndex: cur, MinSize: Size{Width: 200}, OnCurrentIndexChanged: func() {
 						if cb == nil {
 							return
@@ -87,7 +91,7 @@ func (a *app) wipeCard(section Font, muted walk.Color) Composite {
 									cb.SetCurrentIndex(j)
 								}
 							}
-							a.warn("Η μέθοδος αλλάζει όταν τελειώσει η τρέχουσα εργασία.")
+							a.warn(T("Η μέθοδος αλλάζει όταν τελειώσει η τρέχουσα εργασία."))
 							return
 						}
 						core.Method = wipeMethods[i]
@@ -95,13 +99,13 @@ func (a *app) wipeCard(section Font, muted walk.Color) Composite {
 					}},
 				},
 			},
-			CheckBox{AssignTo: &verify, Alignment: AlignHNearVCenter, Text: "Πλήρης επαλήθευση (διπλάσιος χρόνος)", Checked: core.VerifyFull, OnCheckedChanged: func() {
+			CheckBox{AssignTo: &verify, Alignment: AlignHNearVCenter, Text: T("Πλήρης επαλήθευση (διπλάσιος χρόνος)"), Checked: core.VerifyFull, OnCheckedChanged: func() {
 				if verify == nil || verify.Checked() == core.VerifyFull {
 					return
 				}
 				if a.busy { // a running job keeps what it started with
 					verify.SetChecked(core.VerifyFull)
-					a.warn("Η επαλήθευση αλλάζει όταν τελειώσει η τρέχουσα εργασία.")
+					a.warn(T("Η επαλήθευση αλλάζει όταν τελειώσει η τρέχουσα εργασία."))
 					return
 				}
 				core.VerifyFull = verify.Checked()
@@ -111,11 +115,11 @@ func (a *app) wipeCard(section Font, muted walk.Color) Composite {
 					setSetting("WipeVerify", "sample")
 				}
 			}},
-			TextLabel{Text: honestNoteShort, TextColor: muted, MinSize: Size{Width: 500}},
+			TextLabel{Text: T(honestNoteShort), TextColor: muted, MinSize: Size{Width: 500}},
 			newFlowGrid(3, func(sc, fs float64) float64 { // the actions as cards: 3, 2 or 1 columns
 				var titles, ctas []string
 				for _, w := range wipeActions {
-					titles, ctas = append(titles, w.title), append(ctas, w.cta)
+					titles, ctas = append(titles, T(w.title)), append(ctas, T(w.cta))
 				}
 				return actionNeed(titles, ctas, sc, fs, uiM())
 			}).widget(wipeActionCards(a)),
@@ -128,7 +132,7 @@ func wipeActionCards(a *app) []Widget {
 		func() { showScheduleDialog(a.mw) }, a.showLastCert, func() { a.showPage(pageRecycleBin) }, func() { a.showPage(pageBackup) }}
 	var out []Widget
 	for i, w := range wipeActions {
-		out = append(out, actionCard(w.icon, w.tone, w.sub, w.cta, PushButton{Text: w.title, OnClicked: do[i]}))
+		out = append(out, actionCard(w.icon, w.tone, T(w.sub), T(w.cta), PushButton{Text: T(w.title), OnClicked: do[i]}))
 	}
 	return out
 }
@@ -142,7 +146,7 @@ const honestNoteShort = "Γράφεται από πάνω σε αυτόν τον
 // idle is false (with a message) while another job runs: one job at a time.
 func (a *app) idle() bool {
 	if a.busy {
-		a.warn("Περίμενε να τελειώσει η τρέχουσα εργασία ή πάτα «Ακύρωση».")
+		a.warn(T("Περίμενε να τελειώσει η τρέχουσα εργασία ή πάτα «Ακύρωση»."))
 		return false
 	}
 	return true
@@ -283,29 +287,29 @@ func (g *wipeGuard) check(p string) string {
 	}
 	vol := filepath.VolumeName(c)
 	if strings.HasPrefix(c, `\\`) || len(vol) != 2 || vol[1] != ':' {
-		return "Σβήνονται μόνο αρχεία σε τοπικό δίσκο ή στικάκι (όχι σε δίκτυο)."
+		return T("Σβήνονται μόνο αρχεία σε τοπικό δίσκο ή στικάκι (όχι σε δίκτυο).")
 	}
 	root, _ := windows.UTF16PtrFromString(vol + `\`)
 	if t := windows.GetDriveType(root); t != windows.DRIVE_FIXED && t != windows.DRIVE_REMOVABLE {
-		return "Σβήνονται μόνο αρχεία σε τοπικό δίσκο ή στικάκι (όχι σε δίκτυο)."
+		return T("Σβήνονται μόνο αρχεία σε τοπικό δίσκο ή στικάκι (όχι σε δίκτυο).")
 	}
 	if c == vol+`\` {
-		return "Είναι ολόκληρος δίσκος. Για αυτό υπάρχουν το «Σβήσιμο ολόκληρου δίσκου» και ο «Καθαρισμός ελεύθερου χώρου»."
+		return T("Είναι ολόκληρος δίσκος. Για αυτό υπάρχουν το «Σβήσιμο ολόκληρου δίσκου» και ο «Καθαρισμός ελεύθερου χώρου».")
 	}
 	if c == g.exe {
-		return "Είναι το ίδιο το Zzip."
+		return T("Είναι το ίδιο το Zzip.")
 	}
 	for _, r := range g.system {
 		if underPath(c, r) || underPath(r, c) {
-			return "Είναι φάκελος των Windows, των προγραμμάτων ή του Zzip (κωδικοί, ταυτότητες) και δεν σβήνεται από εδώ."
+			return T("Είναι φάκελος των Windows, των προγραμμάτων ή του Zzip (κωδικοί, ταυτότητες) και δεν σβήνεται από εδώ.")
 		}
 	}
 	if g.exe != "" && underPath(g.exe, c) {
-		return "Περιέχει το ίδιο το Zzip."
+		return T("Περιέχει το ίδιο το Zzip.")
 	}
 	for _, r := range g.user {
 		if underPath(r, c) {
-			return "Είναι βασικός φάκελος του λογαριασμού σου. Διάλεξε τα αρχεία ή τους φακέλους μέσα του."
+			return T("Είναι βασικός φάκελος του λογαριασμού σου. Διάλεξε τα αρχεία ή τους φακέλους μέσα του.")
 		}
 	}
 	return ""
@@ -328,7 +332,7 @@ func (a *app) shredPicked() {
 		items := make([]string, len(picked))
 		for i, p := range picked {
 			if isDir[p] {
-				items[i] = "[φάκελος]  " + p
+				items[i] = Tf("[φάκελος]  %s", p)
 			} else {
 				items[i] = p
 			}
@@ -351,11 +355,11 @@ func (a *app) shredPicked() {
 			}
 			st, err := os.Lstat(p)
 			if err != nil {
-				refused = append(refused, filepath.Base(p)+": δεν βρέθηκε")
+				refused = append(refused, Tf("%s: δεν βρέθηκε", filepath.Base(p)))
 				continue
 			}
 			if isReparseDir(st) {
-				refused = append(refused, filepath.Base(p)+": είναι σύνδεσμος προς άλλον φάκελο (junction) και δεν ακολουθείται")
+				refused = append(refused, Tf("%s: είναι σύνδεσμος προς άλλον φάκελο (junction) και δεν ακολουθείται", filepath.Base(p)))
 				continue
 			}
 			if why := guard.check(p); why != "" {
@@ -367,35 +371,35 @@ func (a *app) shredPicked() {
 		}
 		refresh()
 		if len(refused) > 0 {
-			walk.MsgBox(dlg, appName, "Δεν προστέθηκαν:\n\n"+strings.Join(refused, "\n"), walk.MsgBoxIconWarning)
+			walk.MsgBox(dlg, appName, Tf("Δεν προστέθηκαν:\n\n%s", strings.Join(refused, "\n")), walk.MsgBoxIconWarning)
 		}
 	}
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:        "Zzip — οριστική διαγραφή αρχείων",
+		Title:        T("Zzip — οριστική διαγραφή αρχείων"),
 		CancelButton: &cancel,
 		MinSize:      Size{Width: 600, Height: 380},
 		Layout:       VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
-			Label{Text: "Τι να σβηστεί οριστικά;", Font: Font{Family: fontSemibold, PointSize: 12}},
-			Label{Text: "Πρόσθεσε αρχεία ή φακέλους. Ένας φάκελος σβήνεται με όλα τα περιεχόμενά του.", TextColor: gdiColor(cMuted)},
+			Label{Text: T("Τι να σβηστεί οριστικά;"), Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("Πρόσθεσε αρχεία ή φακέλους. Ένας φάκελος σβήνεται με όλα τα περιεχόμενά του."), TextColor: gdiColor(cMuted)},
 			ListBox{AssignTo: &lb, MultiSelection: true, MinSize: Size{Height: 150}},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
-					PushButton{Text: "+ Αρχεία…", OnClicked: func() {
-						fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Ποια αρχεία να σβηστούν οριστικά;"}
+					PushButton{Text: T("+ Αρχεία…"), OnClicked: func() {
+						fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Ποια αρχεία να σβηστούν οριστικά;")}
 						if ok, _ := fd.ShowOpenMultiple(dlg); ok {
 							add(fd.FilePaths...)
 						}
 					}},
-					PushButton{Text: "+ Φάκελος…", OnClicked: func() {
-						fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Ποιος φάκελος να σβηστεί οριστικά (με όλα τα περιεχόμενα);"}
+					PushButton{Text: T("+ Φάκελος…"), OnClicked: func() {
+						fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Ποιος φάκελος να σβηστεί οριστικά (με όλα τα περιεχόμενα);")}
 						if ok, _ := fd.ShowBrowseFolder(dlg); ok {
 							add(fd.FilePath)
 						}
 					}},
-					PushButton{Text: "Αφαίρεση", OnClicked: func() {
+					PushButton{Text: T("Αφαίρεση"), OnClicked: func() {
 						drop := map[int]bool{}
 						for _, i := range lb.SelectedIndexes() {
 							drop[i] = true
@@ -412,13 +416,13 @@ func (a *app) shredPicked() {
 					HSpacer{},
 				},
 			},
-			Label{Text: "Μέθοδος: " + methodLine() + ". Δεν πάνε στον Κάδο ανακύκλωσης.", TextColor: gdiColor(cMuted)},
+			Label{Text: Tf("Μέθοδος: %s. Δεν πάνε στον Κάδο ανακύκλωσης.", methodLine()), TextColor: gdiColor(cMuted)},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
 					HSpacer{},
-					PushButton{AssignTo: &goBtn, Text: "Οριστική διαγραφή…", Enabled: false, OnClicked: func() { dlg.Accept() }},
-					PushButton{AssignTo: &cancel, Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+					PushButton{AssignTo: &goBtn, Text: T("Οριστική διαγραφή…"), Enabled: false, OnClicked: func() { dlg.Accept() }},
+					PushButton{AssignTo: &cancel, Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 				},
 			},
 		},
@@ -437,26 +441,26 @@ func (a *app) confirmAndShred(picked []string, isDir map[string]bool, guard *wip
 	list := make([]string, 0, len(picked))
 	for _, p := range picked {
 		if isDir[p] {
-			list = append(list, displayPath(p)+"   (φάκελος, με όλα τα περιεχόμενα)")
+			list = append(list, Tf("%s   (φάκελος, με όλα τα περιεχόμενα)", displayPath(p)))
 		} else {
 			list = append(list, displayPath(p))
 		}
 	}
-	msg := "Μέθοδος: " + methodLine() + ", " + verifyLine() + ". Δεν πάνε στον Κάδο ανακύκλωσης.\n\n" + honestNote
+	msg := Tf("Μέθοδος: %s, %s. Δεν πάνε στον Κάδο ανακύκλωσης.\n\n%s", methodLine(), verifyLine(), T(honestNote))
 	if len(refused) > 0 {
 		safe := make([]string, len(refused))
 		for i, r := range refused {
 			safe[i] = displayPath(r)
 		}
-		msg += fmt.Sprintf("\n\nΔεν θα πειραχτούν (%d):\n%s", len(refused), strings.Join(safe, "\n"))
+		msg += Tf("\n\nΔεν θα πειραχτούν (%d):\n%s", len(refused), strings.Join(safe, "\n"))
 	}
 	for _, p := range picked {
 		if c, ok := insideCloud(p, a.clouds); ok {
-			msg += "\n\nΠροσοχή: κάποια είναι στο " + c.Name + ". Το " + c.Name + " κρατά παλιές εκδόσεις και κάδο στο web: σβήσ' τα κι από εκεί."
+			msg += Tf("\n\nΠροσοχή: κάποια είναι στο %[1]s. Το %[1]s κρατά παλιές εκδόσεις και κάδο στο web: σβήσ' τα κι από εκεί.", c.Name)
 			break
 		}
 	}
-	title := fmt.Sprintf("Θα σβηστούν ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά (%d):", len(picked))
+	title := Tn(len(picked), "Θα σβηστεί ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά (%d):", "Θα σβηστούν ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά (%d):")
 	if !a.askShred(title, list, msg) {
 		return
 	}
@@ -466,10 +470,10 @@ func (a *app) confirmAndShred(picked []string, isDir map[string]bool, guard *wip
 	method := core.Method // the box is locked while the job runs, so core uses this one
 	var others []string
 	a.keepPw = true
-	a.runThen("Οριστική διαγραφή…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Οριστική διαγραφή…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var msg string
 		cert := newCert(core.CertFiles, method)
-		msg, others = shredPaths(ctx, picked, guard, method.Name(), prog, cert)
+		msg, others = shredPaths(ctx, picked, guard, wipeMethodName(method), prog, cert)
 		return msg + a.keepCert(cert, ctx.Err() != nil), nil
 	}, func() { a.offerOtherNames(others, guard) })
 }
@@ -484,7 +488,7 @@ func (a *app) offerOtherNames(others []string, guard *wipeGuard) {
 	var ok, refused []string
 	for _, p := range others {
 		if why := guard.check(p); why != "" {
-			refused = append(refused, p+": "+why)
+			refused = append(refused, Tf("%s: %s", p, why))
 			continue
 		}
 		ok = append(ok, p)
@@ -493,7 +497,7 @@ func (a *app) offerOtherNames(others []string, guard *wipeGuard) {
 		return
 	}
 	a.beginShredQuestion() // no forwarded batch opens on top of this question
-	yes := walk.MsgBox(a.mw, appName, fmt.Sprintf("Τα ίδια δεδομένα έχουν κι άλλα ονόματα (hard links) στον δίσκο, από όπου διαβάζονται ακόμα (%d).\n\nΝα σβηστούν οριστικά κι αυτά; Ολόκληρη η λίστα θα φανεί στην επόμενη ερώτηση.", len(ok)),
+	yes := walk.MsgBox(a.mw, appName, Tf("Τα ίδια δεδομένα έχουν κι άλλα ονόματα (hard links) στον δίσκο, από όπου διαβάζονται ακόμα (%d).\n\nΝα σβηστούν οριστικά κι αυτά; Ολόκληρη η λίστα θα φανεί στην επόμενη ερώτηση.", len(ok)),
 		walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) == walk.DlgCmdYes
 	if yes {
 		a.confirmAndShred(ok, isDir, guard, refused)
@@ -541,13 +545,13 @@ func shredPaths(ctx context.Context, picked []string, guard *wipeGuard, method s
 	for _, root := range picked {
 		st, err := os.Lstat(root)
 		if err != nil {
-			failed = append(failed, filepath.Base(root)+": δεν βρέθηκε")
-			record(root, 0, core.ResFailed, "δεν βρέθηκε")
+			failed = append(failed, Tf("%s: δεν βρέθηκε", filepath.Base(root)))
+			record(root, 0, core.ResFailed, T("δεν βρέθηκε"))
 			continue
 		}
 		if isReparseDir(st) { // became a junction after it was picked
 			links++
-			record(root, 0, core.ResSkipped, "σύνδεσμος προς άλλον φάκελο (junction): δεν ακολουθήθηκε")
+			record(root, 0, core.ResSkipped, T("σύνδεσμος προς άλλον φάκελο (junction): δεν ακολουθήθηκε"))
 			continue
 		}
 		if !st.IsDir() {
@@ -570,7 +574,7 @@ func shredPaths(ctx context.Context, picked []string, guard *wipeGuard, method s
 			info, _ := d.Info()
 			if isReparseDir(info) { // a junction or a link to a folder: left alone
 				links++
-				record(p, 0, core.ResSkipped, "σύνδεσμος προς άλλον φάκελο (junction): δεν ακολουθήθηκε")
+				record(p, 0, core.ResSkipped, T("σύνδεσμος προς άλλον φάκελο (junction): δεν ακολουθήθηκε"))
 				if d.IsDir() {
 					return filepath.SkipDir
 				}
@@ -628,7 +632,7 @@ func shredPaths(ctx context.Context, picked []string, guard *wipeGuard, method s
 				plain++
 				why := o.Reason
 				if why == "" {
-					why = "διαγράφηκε χωρίς αντικατάσταση"
+					why = T("διαγράφηκε χωρίς αντικατάσταση")
 				}
 				plainList = append(plainList, filepath.Base(o.Path)+": "+why)
 				record(o.Path, size, core.ResDeletedOnly, why)
@@ -651,24 +655,26 @@ func shredPaths(ctx context.Context, picked []string, guard *wipeGuard, method s
 	}
 	var msg string
 	if ctx.Err() != nil {
-		msg = "Σταμάτησε με «Ακύρωση». Σβήστηκαν " + countGR(ok+plain, "αρχείο", "αρχεία") + "· τα υπόλοιπα έμειναν όπως ήταν."
+		msg = Tf("Σταμάτησε με «Ακύρωση». %s· τα υπόλοιπα έμειναν όπως ήταν.",
+			Tn(ok+plain, "Σβήστηκε %d αρχείο", "Σβήστηκαν %d αρχεία"))
 	} else {
-		msg = fmt.Sprintf("Σβήστηκαν οριστικά %d από %d αρχεία (μέθοδος «%s», %s).", ok+plain, len(files), method, verifiedLine())
+		msg = Tf("Σβήστηκαν οριστικά %d από %s (μέθοδος «%s», %s).", ok+plain,
+			Tn(len(files), "%d αρχείο", "%d αρχεία"), method, verifiedLine())
 		if removed > 0 && cert != nil {
-			cert.Notes = append(cert.Notes, fmt.Sprintf("Αφαιρέθηκαν %d άδειοι φάκελοι (με τυχαίο όνομα πρώτα).", removed))
+			cert.Notes = append(cert.Notes, Tn(removed, "Αφαιρέθηκε %d άδειος φάκελος (με τυχαίο όνομα πρώτα).",
+				"Αφαιρέθηκαν %d άδειοι φάκελοι (με τυχαίο όνομα πρώτα)."))
 		}
-		if removed == 1 {
-			msg += " Αφαιρέθηκε και 1 άδειος φάκελος."
-		} else if removed > 1 {
-			msg += fmt.Sprintf(" Αφαιρέθηκαν και %d άδειοι φάκελοι.", removed)
+		if removed > 0 {
+			msg += " " + Tn(removed, "Αφαιρέθηκε και %d άδειος φάκελος.", "Αφαιρέθηκαν και %d άδειοι φάκελοι.")
 		}
 	}
 	if plain > 0 {
-		msg += fmt.Sprintf("\n\nΔιαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud): %d", plain)
+		msg += Tf("\n\nΔιαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud): %d", plain)
 	}
-	msg += "\n\n" + honestNote
+	msg += "\n\n" + T(honestNote)
 	if links > 0 {
-		msg += fmt.Sprintf("\n\nΔεν πειράχτηκαν %s, για να μη σβηστεί τίποτα έξω από ό,τι διάλεξες.", countGR(links, "σύνδεσμος προς άλλον φάκελο (junction)", "σύνδεσμοι προς άλλους φακέλους (junctions)"))
+		msg += Tf("\n\nΔεν πειράχτηκαν %s, για να μη σβηστεί τίποτα έξω από ό,τι διάλεξες.",
+			Tn(links, "%d σύνδεσμος προς άλλον φάκελο (junction)", "%d σύνδεσμοι προς άλλους φακέλους (junctions)"))
 	}
 	list := func(title string, l []string) {
 		if len(l) == 0 {
@@ -677,15 +683,16 @@ func shredPaths(ctx context.Context, picked []string, guard *wipeGuard, method s
 		n := min(len(l), 8)
 		msg += fmt.Sprintf("\n\n%s (%d):\n%s", title, len(l), strings.Join(l[:n], "\n"))
 		if len(l) > n {
-			msg += fmt.Sprintf("\n… και άλλα %d", len(l)-n)
+			msg += "\n" + Tn(len(l)-n, "… και άλλο %d", "… και άλλα %d")
 		}
 	}
-	list("Δεν πειράχτηκαν, γιατί στην πραγματικότητα βρίσκονται σε προστατευμένο φάκελο", refused)
-	list("Δεν σβήστηκαν", failed)
-	list("Μόνο διαγράφηκαν (τα δεδομένα δεν γράφτηκαν από πάνω στη θέση τους)", plainList)
-	list("Σημειώσεις", notes)
+	list(T("Δεν πειράχτηκαν, γιατί στην πραγματικότητα βρίσκονται σε προστατευμένο φάκελο"), refused)
+	list(T("Δεν σβήστηκαν"), failed)
+	list(T("Μόνο διαγράφηκαν (τα δεδομένα δεν γράφτηκαν από πάνω στη θέση τους)"), plainList)
+	list(T("Σημειώσεις"), notes)
 	if len(others) > 0 {
-		msg += fmt.Sprintf("\n\n⚠ %s με κι άλλα ονόματα (hard links): τα δεδομένα διαβάζονται ακόμα από εκεί. Θα ερωτηθείς αν θέλεις να σβηστούν κι αυτά.", countGR(len(others), "αρχείο", "αρχεία"))
+		msg += Tf("\n\n⚠ %s με κι άλλα ονόματα (hard links): τα δεδομένα διαβάζονται ακόμα από εκεί. Θα ερωτηθείς αν θέλεις να σβηστούν κι αυτά.",
+			Tn(len(others), "%d αρχείο", "%d αρχεία"))
 	}
 	return msg, others
 }
@@ -698,19 +705,19 @@ func shredBusy(err error) bool {
 func shredErr(err error) string {
 	switch {
 	case errors.Is(err, core.ErrShredSwapped):
-		return core.ErrShredSwapped.Error()
+		return errText(core.ErrShredSwapped)
 	case errors.Is(err, core.ErrShredNameKept):
-		return core.ErrShredNameKept.Error()
+		return errText(core.ErrShredNameKept)
 	case errors.Is(err, core.ErrShredNoIdentity):
-		return core.ErrShredNoIdentity.Error()
+		return errText(core.ErrShredNoIdentity)
 	case shredBusy(err):
-		return "είναι ανοιχτό σε άλλο πρόγραμμα"
+		return T("είναι ανοιχτό σε άλλο πρόγραμμα")
 	case os.IsPermission(err):
-		return "δεν υπάρχει άδεια"
+		return T("δεν υπάρχει άδεια")
 	case os.IsNotExist(err):
-		return "δεν βρέθηκε"
+		return T("δεν βρέθηκε")
 	}
-	return err.Error()
+	return errText(err)
 }
 
 // ---------- Καθαρισμός ελεύθερου χώρου ----------
@@ -721,30 +728,30 @@ func (a *app) wipeFreeSpace() {
 	if !a.idle() {
 		return
 	}
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Διάλεξε τον δίσκο ή το στικάκι (οποιονδήποτε φάκελό του)"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Διάλεξε τον δίσκο ή το στικάκι (οποιονδήποτε φάκελό του)")}
 	if ok, _ := dlg.ShowBrowseFolder(a.mw); !ok {
 		return
 	}
 	vol := filepath.VolumeName(dlg.FilePath)
 	if len(vol) != 2 || vol[1] != ':' {
-		a.warn("Διάλεξε έναν τοπικό δίσκο ή στικάκι (όχι δικτυακό φάκελο).")
+		a.warn(T("Διάλεξε έναν τοπικό δίσκο ή στικάκι (όχι δικτυακό φάκελο)."))
 		return
 	}
 	root, _ := windows.UTF16PtrFromString(vol + `\`)
 	if t := windows.GetDriveType(root); t != windows.DRIVE_FIXED && t != windows.DRIVE_REMOVABLE {
-		a.warn("Ο " + vol + " δεν είναι τοπικός δίσκος ή στικάκι (π.χ. δικτυακός).")
+		a.warn(Tf("Ο %s δεν είναι τοπικός δίσκος ή στικάκι (π.χ. δικτυακός).", vol))
 		return
 	}
 	method := core.Method
 	passes := len(method.Passes())
 	system := strings.EqualFold(vol, os.Getenv("SystemDrive"))
-	msg := "Θα γραφτεί από πάνω ο ελεύθερος χώρος του " + vol + " με τη μέθοδο «" + method.Name() + "», " + verifyLine() + ". Έτσι αρχεία που σβήστηκαν παλιότερα με τον συνηθισμένο τρόπο δεν ανακτώνται από τον ελεύθερο χώρο αυτού του δίσκου.\n\n" +
-		fmt.Sprintf("Τα αρχεία σου δεν πειράζονται. Κρατά πολύ: %d φορές όσο χρειάζεται για να γεμίσει ο δίσκος (σε μεγάλο δίσκο, ώρες). Μπορείς να το σταματήσεις με «Ακύρωση».\n\n", passes) +
-		"Σε ΟΛΗ τη διάρκεια ο δίσκος θα είναι σχεδόν γεμάτος. Μετά το πρώτο πέρασμα το Zzip αφήνει ελεύθερα μόνο 64 MB για το σύστημα, οπότε άλλα προγράμματα ίσως δεν μπορούν να αποθηκεύσουν. Καλύτερα να το τρέξεις όταν δεν χρησιμοποιείς αλλιώς τον υπολογιστή.\n\n"
+	msg := Tf("Θα γραφτεί από πάνω ο ελεύθερος χώρος του %s με τη μέθοδο «%s», %s. Έτσι αρχεία που σβήστηκαν παλιότερα με τον συνηθισμένο τρόπο δεν ανακτώνται από τον ελεύθερο χώρο αυτού του δίσκου.\n\n", vol, wipeMethodName(method), verifyLine()) +
+		Tf("Τα αρχεία σου δεν πειράζονται. Κρατά πολύ: %d φορές όσο χρειάζεται για να γεμίσει ο δίσκος (σε μεγάλο δίσκο, ώρες). Μπορείς να το σταματήσεις με «Ακύρωση».\n\n", passes) +
+		T("Σε ΟΛΗ τη διάρκεια ο δίσκος θα είναι σχεδόν γεμάτος. Μετά το πρώτο πέρασμα το Zzip αφήνει ελεύθερα μόνο 64 MB για το σύστημα, οπότε άλλα προγράμματα ίσως δεν μπορούν να αποθηκεύσουν. Καλύτερα να το τρέξεις όταν δεν χρησιμοποιείς αλλιώς τον υπολογιστή.\n\n")
 	if system && method == core.WipeGutmann35 {
-		msg += "Ο " + vol + " είναι ο δίσκος των Windows: εδώ ΔΕΝ συνιστάται το Gutmann (35 περάσματα, πολλές ώρες με γεμάτο δίσκο). Προτίμησε τα 7 περάσματα.\n\n"
+		msg += Tf("Ο %s είναι ο δίσκος των Windows: εδώ ΔΕΝ συνιστάται το Gutmann (35 περάσματα, πολλές ώρες με γεμάτο δίσκο). Προτίμησε τα 7 περάσματα.\n\n", vol)
 	}
-	msg += "Σε SSD τα επιπλέον περάσματα δεν φτάνουν πάντα σε όλα τα κελιά· εκεί η πλήρης λύση είναι το BitLocker.\n\nΞεκινάω;"
+	msg += T("Σε SSD τα επιπλέον περάσματα δεν φτάνουν πάντα σε όλα τα κελιά· εκεί η πλήρης λύση είναι το BitLocker.\n\nΞεκινάω;")
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -758,23 +765,30 @@ func (a *app) wipeFreeSpace() {
 		return
 	}
 	a.keepPw = true
-	a.run(fmt.Sprintf("Καθαρισμός ελεύθερου χώρου του %s (%d περάσματα)…", vol, passes), func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(Tf("Καθαρισμός ελεύθερου χώρου του %s (%d περάσματα)…", vol, passes), func(ctx context.Context, prog core.Progress) (string, error) {
 		cert := newCert(core.CertFreeSpace, method)
 		cert.Description = vol
 		n, err := core.WipeFreeSpace(ctx, dir, prog)
 		if errors.Is(err, context.Canceled) {
-			return "Σταμάτησε με «Ακύρωση». Τα αρχεία γεμίσματος σβήστηκαν.", nil
+			return T("Σταμάτησε με «Ακύρωση». Τα αρχεία γεμίσματος σβήστηκαν."), nil
 		}
 		if err != nil {
 			return "", err
 		}
-		cert.Add(core.CertItem{Name: "Ελεύθερος χώρος του " + vol, Size: n, Result: core.ResDone})
-		return fmt.Sprintf("Ο ελεύθερος χώρος του %s (%s GB) γράφτηκε από πάνω %d φορές (μέθοδος «%s», %s).", vol, decGR(float64(n)/1e9), passes, method.Name(), verifiedLine()) + a.keepCert(cert, false), nil
+		cert.Add(core.CertItem{Name: Tf("Ελεύθερος χώρος του %s", vol), Size: n, Result: core.ResDone})
+		return Tf("Ο ελεύθερος χώρος του %s (%s GB) γράφτηκε από πάνω %d φορές (μέθοδος «%s», %s).", vol, decGR(float64(n)/1e9), passes, wipeMethodName(method), verifiedLine()) + a.keepCert(cert, false), nil
 	})
 }
 
-// decGR formats one decimal the Greek way: 12,5.
-func decGR(v float64) string { return strings.Replace(fmt.Sprintf("%.1f", v), ".", ",", 1) }
+// decGR formats one decimal the way the UI language writes it: 12,5 in Greek (and in
+// every other language Zzip ships), 12.5 in English.
+func decGR(v float64) string {
+	s := fmt.Sprintf("%.1f", v)
+	if curLang() == langEN {
+		return s
+	}
+	return strings.Replace(s, ".", ",", 1)
+}
 
 // sizeGR is a human-readable size with a Greek decimal comma: 3,4 MB.
 
@@ -791,17 +805,17 @@ func (a *app) cleanTraces() {
 	var cats []core.TraceCategory
 	stopped := false
 	a.keepPw = true
-	a.runThen("Αναζήτηση ιχνών των Windows…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Αναζήτηση ιχνών των Windows…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var err error
 		cats, err = core.ScanTraces(ctx)
 		if errors.Is(err, context.Canceled) {
 			stopped = true
-			return quietPrefix + "Ο έλεγχος για ίχνη σταμάτησε με «Ακύρωση».", nil
+			return quietPrefix + T("Ο έλεγχος για ίχνη σταμάτησε με «Ακύρωση»."), nil
 		}
 		if err != nil {
 			return "", err
 		}
-		return quietPrefix + "Ο έλεγχος για ίχνη τελείωσε.", nil
+		return quietPrefix + T("Ο έλεγχος για ίχνη τελείωσε."), nil
 	}, func() {
 		if !stopped {
 			a.tracesDialog(cats)
@@ -812,29 +826,29 @@ func (a *app) cleanTraces() {
 func traceSummary(c core.TraceCategory) string {
 	switch c.ID {
 	case tracePagefile:
-		return "μόνο πληροφορία"
+		return T("μόνο πληροφορία")
 	case "clipboard":
-		return "αδειάζει το πρόχειρο"
+		return T("αδειάζει το πρόχειρο")
 	}
 	var parts []string
 	if len(c.Files) > 0 {
-		parts = append(parts, countGR(len(c.Files), "αρχείο", "αρχεία")+", "+sizeGR(c.Bytes))
+		parts = append(parts, Tf("%s, %s", Tn(len(c.Files), "%d αρχείο", "%d αρχεία"), sizeGR(c.Bytes)))
 	}
 	if len(c.Registry) > 0 {
-		parts = append(parts, countGR(len(c.Registry), "εγγραφή μητρώου", "εγγραφές μητρώου"))
+		parts = append(parts, Tn(len(c.Registry), "%d εγγραφή μητρώου", "%d εγγραφές μητρώου"))
 	}
 	if c.InUse > 0 {
-		parts = append(parts, fmt.Sprintf("%d σε χρήση (θα παραλειφθούν)", c.InUse))
+		parts = append(parts, Tn(c.InUse, "%d σε χρήση (θα παραλειφθεί)", "%d σε χρήση (θα παραλειφθούν)"))
 	}
 	if len(parts) == 0 {
-		return "τίποτα για σβήσιμο"
+		return T("τίποτα για σβήσιμο")
 	}
 	return strings.Join(parts, " · ")
 }
 
 func (a *app) tracesDialog(cats []core.TraceCategory) {
 	if len(cats) == 0 {
-		walk.MsgBox(a.mw, appName, "Δεν βρέθηκαν ίχνη για καθαρισμό.", walk.MsgBoxIconInformation)
+		walk.MsgBox(a.mw, appName, T("Δεν βρέθηκαν ίχνη για καθαρισμό."), walk.MsgBoxIconInformation)
 		return
 	}
 	muted := gdiColor(cMuted)
@@ -864,43 +878,43 @@ func (a *app) tracesDialog(cats []core.TraceCategory) {
 	restartExplorer := false
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:         "Zzip — καθαρισμός ιχνών των Windows",
+		Title:         T("Zzip — καθαρισμός ιχνών των Windows"),
 		DefaultButton: &okBtn,
 		CancelButton:  &cancel,
 		MinSize:       Size{Width: 660},
 		Layout:        VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
-			Label{Text: "Ίχνη που κρατούν τα Windows και τα προγράμματα", Font: Font{Family: fontSemibold, PointSize: 12}},
-			Label{Text: "Μόνο για τον δικό σου λογαριασμό. Ό,τι είναι ανοιχτό αυτή τη στιγμή παραλείπεται.", TextColor: muted},
+			Label{Text: T("Ίχνη που κρατούν τα Windows και τα προγράμματα"), Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("Μόνο για τον δικό σου λογαριασμό. Ό,τι είναι ανοιχτό αυτή τη στιγμή παραλείπεται."), TextColor: muted},
 			Composite{
 				Layout:   Grid{Columns: 2, MarginsZero: true, Spacing: 6},
 				Children: rows,
 			},
-			CheckBox{AssignTo: &thumbs, Alignment: AlignHNearVCenter, Text: "Και οι μικρογραφίες που κρατά ανοιχτές η Εξερεύνηση (κλείνει και ξανανοίγει για λίγο)"},
-			Label{Text: "Μέθοδος: " + methodLine() + ". Χωρίς επαναφορά.", TextColor: muted},
+			CheckBox{AssignTo: &thumbs, Alignment: AlignHNearVCenter, Text: T("Και οι μικρογραφίες που κρατά ανοιχτές η Εξερεύνηση (κλείνει και ξανανοίγει για λίγο)")},
+			Label{Text: Tf("Μέθοδος: %s. Χωρίς επαναφορά.", methodLine()), TextColor: muted},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
 					HSpacer{},
-					PushButton{AssignTo: &okBtn, Text: "Καθαρισμός", OnClicked: func() {
+					PushButton{AssignTo: &okBtn, Text: T("Καθαρισμός"), OnClicked: func() {
 						ids, chosen = nil, nil
 						for i, cb := range checks {
 							if cb != nil && cb.Checked() {
 								ids = append(ids, cats[i].ID)
-								chosen = append(chosen, cats[i].Name+"  ("+traceSummary(cats[i])+")")
+								chosen = append(chosen, fmt.Sprintf("%s  (%s)", cats[i].Name, traceSummary(cats[i])))
 							}
 						}
 						restartExplorer = thumbs.Checked()
 						if restartExplorer {
-							chosen = append(chosen, "Μικρογραφίες σε χρήση από την Εξερεύνηση (κλείνει και ξανανοίγει)")
+							chosen = append(chosen, T("Μικρογραφίες σε χρήση από την Εξερεύνηση (κλείνει και ξανανοίγει)"))
 						}
 						if len(ids) == 0 && !restartExplorer {
-							walk.MsgBox(dlg, appName, "Τσέκαρε τουλάχιστον μία κατηγορία.", walk.MsgBoxIconWarning)
+							walk.MsgBox(dlg, appName, T("Τσέκαρε τουλάχιστον μία κατηγορία."), walk.MsgBoxIconWarning)
 							return
 						}
 						dlg.Accept()
 					}},
-					PushButton{AssignTo: &cancel, Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+					PushButton{AssignTo: &cancel, Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 				},
 			},
 		},
@@ -908,8 +922,8 @@ func (a *app) tracesDialog(cats []core.TraceCategory) {
 	if err != nil || dlg.Result() != walk.DlgCmdOK || (len(ids) == 0 && !restartExplorer) {
 		return
 	}
-	msg := "Θα σβηστούν ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά:\n\n" + strings.Join(chosen, "\n") +
-		"\n\nΜέθοδος: " + methodLine() + ", " + verifyLine() + ".\n\n" + honestNote + "\n\nΣυνέχεια;"
+	msg := Tf("Θα σβηστούν ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά:\n\n%s\n\nΜέθοδος: %s, %s.\n\n%s", strings.Join(chosen, "\n"),
+		methodLine(), verifyLine(), T(honestNote)) + "\n\n" + T("Συνέχεια;")
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -926,7 +940,7 @@ func (a *app) tracesDialog(cats []core.TraceCategory) {
 		}
 	}
 	a.keepPw = true
-	a.run("Καθαρισμός ιχνών…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Καθαρισμός ιχνών…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		cert := newCert(core.CertTraces, method)
 		var res core.TraceResult
 		var err error
@@ -949,30 +963,28 @@ func (a *app) tracesDialog(cats []core.TraceCategory) {
 		if err != nil && !cancelled && res.Cleaned == 0 && len(res.Skipped) == 0 {
 			return "", err
 		}
-		done := countGR(res.Cleaned, "στοιχείο", "στοιχεία")
 		var msg string
 		switch {
 		case cancelled:
-			msg = "Σταμάτησε με «Ακύρωση». Καθαρίστηκαν " + done + "."
-			if res.Cleaned == 1 {
-				msg = "Σταμάτησε με «Ακύρωση». Καθαρίστηκε 1 στοιχείο."
-			}
-		case res.Cleaned == 1:
-			msg = "Καθαρίστηκε 1 στοιχείο (μέθοδος «" + method.Name() + "», " + verifiedLine() + ")."
+			msg = Tf("Σταμάτησε με «Ακύρωση». %s.",
+				Tn(res.Cleaned, "Καθαρίστηκε %d στοιχείο", "Καθαρίστηκαν %d στοιχεία"))
 		default:
-			msg = "Καθαρίστηκαν " + done + " (μέθοδος «" + method.Name() + "», " + verifiedLine() + ")."
+			msg = Tf("%s (μέθοδος «%s», %s).",
+				Tn(res.Cleaned, "Καθαρίστηκε %d στοιχείο", "Καθαρίστηκαν %d στοιχεία"), wipeMethodName(method), verifiedLine())
 		}
 		if err != nil && !cancelled {
-			msg += "\n\nΣταμάτησε: " + err.Error()
+			msg += Tf("\n\nΣταμάτησε: %s", errText(err))
 		}
 		if res.DeletedOnly > 0 {
-			msg += fmt.Sprintf("\n\nΔιαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud): %d", res.DeletedOnly)
+			msg += Tf("\n\nΔιαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud): %d", res.DeletedOnly)
 		}
 		if n := len(res.Skipped); n > 0 {
 			k := min(n, 10)
-			msg += fmt.Sprintf("\n\nΠαραλείφθηκαν %d (σε χρήση, σύνδεσμοι ή χωρίς άδεια):\n%s", n, strings.Join(res.Skipped[:k], "\n"))
+			msg += Tf("\n\n%s\n%s",
+				Tn(n, "Παραλείφθηκε %d (σε χρήση, σύνδεσμος ή χωρίς άδεια):", "Παραλείφθηκαν %d (σε χρήση, σύνδεσμοι ή χωρίς άδεια):"),
+				strings.Join(res.Skipped[:k], "\n"))
 			if n > k {
-				msg += fmt.Sprintf("\n… και άλλα %d", n-k)
+				msg += "\n" + Tn(n-k, "… και άλλο %d", "… και άλλα %d")
 			}
 		}
 		if !cancelled && err == nil { // per category: what was found and cleaned
@@ -989,37 +1001,34 @@ func traceCert(cert *core.WipeCertificate, picked []core.TraceCategory, thumbs b
 	for _, c := range picked {
 		var parts []string
 		if len(c.Files) > 0 {
-			parts = append(parts, countGR(len(c.Files), "αρχείο", "αρχεία"))
+			parts = append(parts, Tn(len(c.Files), "%d αρχείο", "%d αρχεία"))
 		}
 		if len(c.Registry) > 0 {
-			parts = append(parts, countGR(len(c.Registry), "εγγραφή μητρώου", "εγγραφές μητρώου"))
+			parts = append(parts, Tn(len(c.Registry), "%d εγγραφή μητρώου", "%d εγγραφές μητρώου"))
 		}
 		reason := ""
 		if len(parts) > 0 {
-			reason = "βρέθηκαν " + strings.Join(parts, ", ")
+			reason = Tf("βρέθηκαν %s", strings.Join(parts, ", "))
 		}
 		cert.Add(core.CertItem{Name: c.Name, Size: c.Bytes, Result: core.ResDone, Reason: reason})
 	}
 	if thumbs {
-		cert.Add(core.CertItem{Name: "Μικρογραφίες σε χρήση από την Εξερεύνηση", Result: core.ResDone})
+		cert.Add(core.CertItem{Name: T("Μικρογραφίες σε χρήση από την Εξερεύνηση"), Result: core.ResDone})
 	}
 	for _, p := range res.Skipped {
-		cert.Add(core.CertItem{Name: p, Result: core.ResSkipped, Reason: "σε χρήση, σύνδεσμος ή χωρίς άδεια", IsPath: true})
+		cert.Add(core.CertItem{Name: p, Result: core.ResSkipped, Reason: T("σε χρήση, σύνδεσμος ή χωρίς άδεια"), IsPath: true})
 	}
-	cert.Notes = append(cert.Notes, fmt.Sprintf("Καθαρίστηκαν συνολικά %d στοιχεία (αρχεία, εγγραφές μητρώου, πρόχειρο).", res.Cleaned))
+	cert.Notes = append(cert.Notes, Tn(res.Cleaned, "Καθαρίστηκε συνολικά %d στοιχείο (αρχεία, εγγραφές μητρώου, πρόχειρο).",
+		"Καθαρίστηκαν συνολικά %d στοιχεία (αρχεία, εγγραφές μητρώου, πρόχειρο)."))
 	if res.DeletedOnly > 0 {
-		cert.Notes = append(cert.Notes, fmt.Sprintf("Από αυτά %d αρχεία διαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud).", res.DeletedOnly))
+		cert.Notes = append(cert.Notes, Tn(res.DeletedOnly, "Από αυτά %d αρχείο διαγράφηκε χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud).",
+			"Από αυτά %d αρχεία διαγράφηκαν χωρίς αντικατάσταση (συνδεδεμένα, συμπιεσμένα ή αρχεία cloud)."))
 	}
 }
 
 // ---------- Σβήσιμο ολόκληρου δίσκου ----------
 
-const noDiskText = "Δεν βρέθηκε εξωτερικός δίσκος ή στικάκι για σβήσιμο.\n\n" +
-	"Από τα Windows σβήνονται ολόκληροι μόνο εξωτερικοί δίσκοι και USB. Ο δίσκος των Windows (και όποιος έχει το Zzip ή το αρχείο σελιδοποίησης) δεν σβήνεται όσο τα Windows δουλεύουν από αυτόν.\n\n" +
-	"Για να σβήσεις τον δίσκο του υπολογιστή:\n\n" +
-	"• ShredOS ή DBAN: γράψε το σε ένα στικάκι, ξεκίνα τον υπολογιστή από αυτό και διάλεξε τον δίσκο.\n\n" +
-	"• Σε SSD: το εργαλείο του κατασκευαστή (π.χ. Samsung Magician, Crucial Storage Executive) με «Secure Erase». Είναι ο πιο σίγουρος τρόπος για SSD.\n\n" +
-	"• Πριν δώσεις ή πουλήσεις τον υπολογιστή: Ρυθμίσεις → Αποκατάσταση → Επαναφορά του υπολογιστή → «Κατάργηση όλων» με «Καθαρισμός μονάδας»."
+const noDiskText = "Δεν βρέθηκε εξωτερικός δίσκος ή στικάκι για σβήσιμο.\n\nΑπό τα Windows σβήνονται ολόκληροι μόνο εξωτερικοί δίσκοι και USB. Ο δίσκος των Windows (και όποιος έχει το Zzip ή το αρχείο σελιδοποίησης) δεν σβήνεται όσο τα Windows δουλεύουν από αυτόν.\n\nΓια να σβήσεις τον δίσκο του υπολογιστή:\n\n• ShredOS ή DBAN: γράψε το σε ένα στικάκι, ξεκίνα τον υπολογιστή από αυτό και διάλεξε τον δίσκο.\n\n• Σε SSD: το εργαλείο του κατασκευαστή (π.χ. Samsung Magician, Crucial Storage Executive) με «Secure Erase». Είναι ο πιο σίγουρος τρόπος για SSD.\n\n• Πριν δώσεις ή πουλήσεις τον υπολογιστή: Ρυθμίσεις → Αποκατάσταση → Επαναφορά του υπολογιστή → «Κατάργηση όλων» με «Καθαρισμός μονάδας»."
 
 const ssdNote = "Σε SSD και στικάκια η αντικατάσταση δεν φτάνει σε όλα τα κελιά μνήμης (ο ελεγκτής κρατά εφεδρικά κελιά). Για πλήρες σβήσιμο SSD χρησιμοποίησε το «Secure Erase» του κατασκευαστή."
 
@@ -1027,12 +1036,17 @@ const ssdNote = "Σε SSD και στικάκια η αντικατάσταση 
 // (exit code 4, its run folder is not valid for that account).
 const otherAdminText = "Τα Windows ζήτησαν άλλον λογαριασμό διαχειριστή· το σβήσιμο δίσκου γίνεται μόνο όταν είσαι συνδεδεμένος με λογαριασμό διαχειριστή. Ο δίσκος δεν πειράχτηκε."
 
+// otherAdminMarker is matched in the Greek error the elevated helper writes through
+// core (core.Disk progress state): it is a protocol string, never shown, so it is NOT
+// translated — core keeps its Greek on both sides of the pipe.
+const otherAdminMarker = "άλλος λογαριασμός διαχειριστή"
+
 func diskGB(d core.Disk) int64 { return (d.Size + 500_000_000) / 1_000_000_000 }
 
 func diskSerial(d core.Disk) string { return strings.TrimSpace(d.Serial) }
 
 func diskLine(d core.Disk) string {
-	parts := []string{fmt.Sprintf("Δίσκος %d", d.Number)}
+	parts := []string{Tf("Δίσκος %d", d.Number)}
 	if m := strings.TrimSpace(d.Model); m != "" {
 		parts = append(parts, m)
 	}
@@ -1043,12 +1057,12 @@ func diskLine(d core.Disk) string {
 	if len(d.Letters) > 0 {
 		parts = append(parts, strings.Join(d.Letters, ", "))
 	} else {
-		parts = append(parts, "χωρίς γράμμα")
+		parts = append(parts, T("χωρίς γράμμα"))
 	}
 	if s := diskSerial(d); s != "" {
-		parts = append(parts, "σειριακός "+s)
+		parts = append(parts, Tf("σειριακός %s", s))
 	} else {
-		parts = append(parts, "χωρίς σειριακό")
+		parts = append(parts, T("χωρίς σειριακό"))
 	}
 	return strings.Join(parts, "  ·  ")
 }
@@ -1077,7 +1091,7 @@ func (a *app) wipeDisk() {
 	}
 	var disks, protected []core.Disk
 	a.keepPw = true
-	a.runThen("Αναζήτηση δίσκων…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Αναζήτηση δίσκων…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		all, err := core.ListDisks()
 		if err != nil {
 			return "", err
@@ -1089,10 +1103,7 @@ func (a *app) wipeDisk() {
 				disks = append(disks, d)
 			}
 		}
-		if len(disks) == 1 {
-			return quietPrefix + "Βρέθηκε 1 εξωτερικός δίσκος.", nil
-		}
-		return quietPrefix + fmt.Sprintf("Βρέθηκαν %d εξωτερικοί δίσκοι.", len(disks)), nil
+		return quietPrefix + Tn(len(disks), "Βρέθηκε %d εξωτερικός δίσκος.", "Βρέθηκαν %d εξωτερικοί δίσκοι."), nil
 	}, func() { a.diskDialog(disks, protected) })
 }
 
@@ -1108,12 +1119,12 @@ func protectedText(protected []core.Disk) string {
 			lines[i] += ": " + d.Reason
 		}
 	}
-	return "Προστατεύονται και δεν σβήνονται:\n" + strings.Join(lines, "\n")
+	return Tf("Προστατεύονται και δεν σβήνονται:\n%s", strings.Join(lines, "\n"))
 }
 
 func (a *app) diskDialog(disks, protected []core.Disk) {
 	if len(disks) == 0 {
-		msg := noDiskText
+		msg := T(noDiskText)
 		if p := protectedText(protected); p != "" {
 			msg += "\n\n" + p
 		}
@@ -1137,20 +1148,20 @@ func (a *app) diskDialog(disks, protected []core.Disk) {
 		}
 		i := lb.CurrentIndex()
 		if i < 0 || i >= len(disks) {
-			ask.SetText("Διάλεξε πρώτα έναν δίσκο από τη λίστα.")
+			ask.SetText(T("Διάλεξε πρώτα έναν δίσκο από τη λίστα."))
 			goBtn.SetEnabled(false)
 			return
 		}
 		if diskSerial(disks[i]) != "" {
-			ask.SetText("Για επιβεβαίωση γράψε τους 4 τελευταίους χαρακτήρες του σειριακού του:")
+			ask.SetText(T("Για επιβεβαίωση γράψε τους 4 τελευταίους χαρακτήρες του σειριακού του:"))
 		} else {
-			ask.SetText("Ο δίσκος δεν έχει σειριακό. Για επιβεβαίωση γράψε το μέγεθός του σε GB:")
+			ask.SetText(T("Ο δίσκος δεν έχει σειριακό. Για επιβεβαίωση γράψε το μέγεθός του σε GB:"))
 		}
 		goBtn.SetEnabled(diskCodeMatches(disks[i], code.Text()))
 	}
 	children := []Widget{
-		Label{Text: "Ποιον δίσκο να σβήσω ολόκληρο;", Font: Font{Family: fontSemibold, PointSize: 12}},
-		Label{Text: "Εμφανίζονται μόνο εξωτερικοί δίσκοι και USB. Ο δίσκος των Windows δεν εμφανίζεται.", TextColor: muted},
+		Label{Text: T("Ποιον δίσκο να σβήσω ολόκληρο;"), Font: Font{Family: fontSemibold, PointSize: 12}},
+		Label{Text: T("Εμφανίζονται μόνο εξωτερικοί δίσκοι και USB. Ο δίσκος των Windows δεν εμφανίζεται."), TextColor: muted},
 		ListBox{AssignTo: &lb, Model: items, MinSize: Size{Height: 100}, OnCurrentIndexChanged: func() {
 			if code != nil {
 				code.SetText("")
@@ -1162,15 +1173,15 @@ func (a *app) diskDialog(disks, protected []core.Disk) {
 		children = append(children, TextLabel{Text: p, TextColor: muted, MinSize: Size{Width: 600}})
 	}
 	children = append(children,
-		Label{AssignTo: &ask, Text: "Διάλεξε πρώτα έναν δίσκο από τη λίστα."},
+		Label{AssignTo: &ask, Text: T("Διάλεξε πρώτα έναν δίσκο από τη λίστα.")},
 		LineEdit{AssignTo: &code, MaxSize: Size{Width: 200}, OnTextChanged: update},
-		TextLabel{Text: "Σβήνονται ΟΛΑ: αρχεία, φάκελοι και διαμερίσματα. Δεν υπάρχει επαναφορά. Μέθοδος: " + methodLine() + ", " + verifyLine() + ".", MinSize: Size{Width: 600}},
-		TextLabel{Text: ssdNote, TextColor: muted, MinSize: Size{Width: 600}},
+		TextLabel{Text: Tf("Σβήνονται ΟΛΑ: αρχεία, φάκελοι και διαμερίσματα. Δεν υπάρχει επαναφορά. Μέθοδος: %s, %s.", methodLine(), verifyLine()), MinSize: Size{Width: 600}},
+		TextLabel{Text: T(ssdNote), TextColor: muted, MinSize: Size{Width: 600}},
 		Composite{
 			Layout: HBox{MarginsZero: true},
 			Children: []Widget{
 				HSpacer{},
-				PushButton{AssignTo: &goBtn, Text: "Σβήσιμο δίσκου…", Enabled: false, OnClicked: func() {
+				PushButton{AssignTo: &goBtn, Text: T("Σβήσιμο δίσκου…"), Enabled: false, OnClicked: func() {
 					i := lb.CurrentIndex()
 					if i < 0 || i >= len(disks) || !diskCodeMatches(disks[i], code.Text()) {
 						return
@@ -1178,13 +1189,13 @@ func (a *app) diskDialog(disks, protected []core.Disk) {
 					sel = i
 					dlg.Accept()
 				}},
-				PushButton{AssignTo: &cancel, Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				PushButton{AssignTo: &cancel, Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			},
 		},
 	)
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:        "Zzip — σβήσιμο ολόκληρου δίσκου",
+		Title:        T("Zzip — σβήσιμο ολόκληρου δίσκου"),
 		CancelButton: &cancel,
 		MinSize:      Size{Width: 680, Height: 420},
 		Layout:       VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
@@ -1198,9 +1209,8 @@ func (a *app) diskDialog(disks, protected []core.Disk) {
 		return
 	}
 	method := core.Method
-	msg := "Τελευταία ερώτηση.\n\nΘα σβηστεί ΟΛΟΚΛΗΡΟΣ ο δίσκος:\n\n" + diskLine(d) +
-		"\n\nΌλα τα αρχεία και τα διαμερίσματά του χάνονται για πάντα. Μέθοδος: «" + method.Name() + "», " + verifyLine() +
-		". Σε μεγάλο δίσκο κρατά πολλές ώρες. Μην αποσυνδέσεις τον δίσκο όσο σβήνεται.\n\nΘα ζητηθεί άδεια διαχειριστή.\n\nΝα σβηστεί;"
+	msg := Tf("Τελευταία ερώτηση.\n\nΘα σβηστεί ΟΛΟΚΛΗΡΟΣ ο δίσκος:\n\n%s\n\nΌλα τα αρχεία και τα διαμερίσματά του χάνονται για πάντα. Μέθοδος: «%s», %s. Σε μεγάλο δίσκο κρατά πολλές ώρες. Μην αποσυνδέσεις τον δίσκο όσο σβήνεται.\n\nΘα ζητηθεί άδεια διαχειριστή.\n\nΝα σβηστεί;",
+		diskLine(d), wipeMethodName(method), verifyLine())
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -1210,20 +1220,20 @@ func (a *app) diskDialog(disks, protected []core.Disk) {
 	run, err := startWipeDiskElevated(d, method)
 	if err != nil {
 		if errors.Is(err, windows.ERROR_CANCELLED) {
-			a.setStatus("Δεν δόθηκε άδεια διαχειριστή· ο δίσκος δεν πειράχτηκε.")
+			a.setStatus(T("Δεν δόθηκε άδεια διαχειριστή· ο δίσκος δεν πειράχτηκε."))
 			return
 		}
-		a.fail(fmt.Errorf("Το σβήσιμο δεν ξεκίνησε: %v", err))
+		a.fail(errors.New(Tf("Το σβήσιμο δεν ξεκίνησε: %s", errText(err))))
 		return
 	}
 	a.keepPw = true
-	a.run(fmt.Sprintf("Σβήσιμο του δίσκου %d…", d.Number), func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(Tf("Σβήσιμο του δίσκου %d…", d.Number), func(ctx context.Context, prog core.Progress) (string, error) {
 		cert := newCert(core.CertDisk, method)
 		cert.Description = diskLine(d)
 		cert.Disk = &core.CertDiskInfo{Model: strings.TrimSpace(d.Model), Serial: diskSerial(d), Size: d.Size, Bus: d.Bus}
 		msg, err := a.followDiskWipe(ctx, run, prog)
-		if err == nil && strings.HasPrefix(msg, diskDoneMsg) {
-			cert.Add(core.CertItem{Name: "Ολόκληρος ο δίσκος (όλοι οι τομείς, μαζί με τον πίνακα διαμερισμάτων)", Size: d.Size, Result: core.ResDone})
+		if err == nil && strings.HasPrefix(msg, T(diskDoneMsg)) {
+			cert.Add(core.CertItem{Name: T("Ολόκληρος ο δίσκος (όλοι οι τομείς, μαζί με τον πίνακα διαμερισμάτων)"), Size: d.Size, Result: core.ResDone})
 			msg += a.keepCert(cert, false)
 		}
 		return msg, err
@@ -1236,10 +1246,7 @@ const diskDoneMsg = "Ο δίσκος σβήστηκε. Είναι πλέον χ�
 // followDiskWipe follows the elevated helper once a second until it ends (Poll also
 // watches the process). «Ακύρωση» asks the helper to stop and waits for it.
 func (a *app) followDiskWipe(ctx context.Context, run *wipeRun, prog core.Progress) (string, error) {
-	const (
-		doneMsg = diskDoneMsg
-		stopMsg = "Σταμάτησε με «Ακύρωση». Ο δίσκος σβήστηκε μόνο εν μέρει και δεν έχει πια διαμέρισμα: σβήσ' τον ξανά ή διαμόρφωσέ τον από τη Διαχείριση δίσκων."
-	)
+	const stopMsg = "Σταμάτησε με «Ακύρωση». Ο δίσκος σβήστηκε μόνο εν μέρει και δεν έχει πια διαμέρισμα: σβήσ' τον ξανά ή διαμόρφωσέ τον από τη Διαχείριση δίσκων."
 	defer run.Close()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -1249,7 +1256,7 @@ func (a *app) followDiskWipe(ctx context.Context, run *wipeRun, prog core.Progre
 		case <-cancelled:
 			cancelled = nil // ask once, then keep following until the helper stops
 			run.Stop()
-			a.mw.Synchronize(func() { a.setStatus("Σταματάει… περίμενε να αφήσει τον δίσκο.") })
+			a.mw.Synchronize(func() { a.setStatus(T("Σταματάει… περίμενε να αφήσει τον δίσκο.")) })
 			continue
 		case <-tick.C:
 		}
@@ -1262,16 +1269,16 @@ func (a *app) followDiskWipe(ctx context.Context, run *wipeRun, prog core.Progre
 		}
 		switch state {
 		case "done":
-			return doneMsg + " (" + verifiedLine() + ")\n\n" + ssdNote, nil
+			return Tf("%s (%s)\n\n%s", T(diskDoneMsg), verifiedLine(), T(ssdNote)), nil
 		case "stopped":
-			return stopMsg, nil
+			return T(stopMsg), nil
 		}
-		if strings.Contains(errMsg, "άλλος λογαριασμός διαχειριστή") {
-			return "", errors.New(otherAdminText)
+		if strings.Contains(errMsg, otherAdminMarker) {
+			return "", errors.New(T(otherAdminText))
 		}
 		if errMsg == "" {
-			errMsg = "άγνωστο σφάλμα"
+			errMsg = T("άγνωστο σφάλμα")
 		}
-		return "", fmt.Errorf("Το σβήσιμο του δίσκου απέτυχε: %s", errMsg)
+		return "", errors.New(Tf("Το σβήσιμο του δίσκου απέτυχε: %s", errMsg))
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -204,33 +203,45 @@ func lfRelockOne(ctx context.Context, x LFExport, open func(root string) *Locked
 	if _, err := os.Lstat(x.Path); os.IsNotExist(err) {
 		return true, "" // moved away or deleted by the user
 	}
-	os.Chmod(x.Path, 0o666)
-	fh, err := openExclusive(x.Path) // no link followed for the name itself
+	same := func(h *os.File) bool {
+		vol, id, final, err := lfIdentity(h)
+		return err == nil && x.Final != "" && vol == x.Vol && id == x.ID && strings.EqualFold(final, x.Final)
+	}
+	// no link followed for the name itself, and a read-only file is made writable only
+	// through a handle already checked to be the exported file (never chmod by path)
+	fh, keep, err := openForShred(x.Path, same)
+	if errors.Is(err, errShredSwapped) {
+		return false, LFReasonMoved
+	}
 	if err != nil {
 		return false, LFReasonInUse
 	}
-	vol, id, final, err := lfIdentity(fh)
-	if err != nil || x.Final == "" || vol != x.Vol || id != x.ID || !strings.EqualFold(final, x.Final) {
+	if !same(fh) {
+		keep()
 		fh.Close() // the parents are checked by the final path: a junction on the way changes it
 		return false, LFReasonMoved
 	}
 	h := sha256.New()
 	n, err := io.Copy(h, fh)
 	if err != nil {
+		keep()
 		fh.Close()
 		return false, LFReasonInUse
 	}
 	if _, err := fh.Seek(0, io.SeekStart); err != nil {
+		keep()
 		fh.Close()
 		return false, LFReasonInUse
 	}
 	if n != x.Size || hex.EncodeToString(h.Sum(nil)) != x.SHA256 { // edited: back into the vault first
 		f := open(x.Root)
 		if f == nil {
+			keep()
 			fh.Close()
 			return false, "ο κλειδωμένος φάκελος δεν είναι ξεκλείδωτος"
 		}
 		if err := f.importOpen(ctx, fh, x.Entry); err != nil {
+			keep()
 			fh.Close()
 			return false, LFReasonNotVerified
 		}
@@ -256,7 +267,7 @@ func (f *LockedFolder) importOpen(ctx context.Context, fh *os.File, entry string
 	}
 	p, err := CVCleanPath(entry)
 	if err != nil || p == "" {
-		return fmt.Errorf("μη έγκυρο όνομα: %q", entry)
+		return errors.New(msgf("μη έγκυρο όνομα: %q", entry))
 	}
 	r, err := v.writeNew(ctx, v.uniquePath(p), false, st.Size(), st.ModTime(), fh, nil)
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -91,7 +90,7 @@ func (a *app) openSecureMsg(prefill, ticket string) {
 			m.ticket = ticket
 			m.btnGo.SetText(msgToMail)
 			if strings.TrimSpace(prefill) != "" {
-				if strings.TrimSpace(m.body.Text()) == "" || walk.MsgBox(m.mw, appName, "Να μπει το πρόχειρο του email στη θέση του κειμένου που γράφεις;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
+				if strings.TrimSpace(m.body.Text()) == "" || walk.MsgBox(m.mw, appName, T("Να μπει το πρόχειρο του email στη θέση του κειμένου που γράφεις;"), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
 					m.body.SetText(crlf(prefill))
 				}
 			}
@@ -142,7 +141,7 @@ func (m *msgComposer) create() error {
 				Layout:          VBox{Margins: Margins{Right: 2, Bottom: 2}, Spacing: 12},
 				Children: []Widget{
 					uiCardBox(nil,
-						secLabel("Ο παραλήπτης"),
+						secLabel(T("Ο παραλήπτης")),
 						Composite{Layout: HBox{MarginsZero: true, Spacing: 18}, Children: []Widget{
 							RadioButton{AssignTo: &m.rbB, Text: msgModeBText, OnClicked: m.modeChanged},
 							RadioButton{AssignTo: &m.rbA, Text: msgModeAText, OnClicked: m.modeChanged},
@@ -151,7 +150,7 @@ func (m *msgComposer) create() error {
 						Composite{AssignTo: &m.boxB, Layout: VBox{MarginsZero: true, Spacing: 6}, Children: []Widget{
 							Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 								LineEdit{AssignTo: &m.pw, ReadOnly: true, Font: Font{Family: "Consolas", PointSize: 11}, OnTextChanged: m.pwChanged},
-								PushButton{Text: "Νέος", OnClicked: m.newPassphrase},
+								PushButton{Text: T("Νέος"), OnClicked: m.newPassphrase},
 								PushButton{AssignTo: &m.btnPw, Text: msgCopyPw, OnClicked: m.copyPassword},
 							}},
 							Label{Text: msgPwHint, TextColor: walk.RGB(0xB4, 0x23, 0x18)},
@@ -160,39 +159,39 @@ func (m *msgComposer) create() error {
 							Label{AssignTo: &m.pwInfo, TextColor: muted},
 						}},
 						Composite{AssignTo: &m.boxA, Visible: false, Layout: VBox{MarginsZero: true, Spacing: 6}, Children: []Widget{
-							Label{Text: "Για (μία ή περισσότερες επαφές· Ctrl+κλικ):"},
+							Label{Text: T("Για (μία ή περισσότερες επαφές· Ctrl+κλικ):")},
 							ListBox{AssignTo: &m.lbTo, MultiSelection: true, MinSize: Size{Height: 84}, OnSelectedIndexesChanged: m.updateRoute},
 							Label{AssignTo: &m.toHint, TextColor: muted},
 						}},
 					),
 					uiCardBox(nil,
-						secLabel("Θέμα · κλειδώνεται κι αυτό"),
+						secLabel(T("Θέμα · κλειδώνεται κι αυτό")),
 						LineEdit{AssignTo: &m.subject, MaxLength: core.MsgMaxSubject},
-						secLabel("Μήνυμα"),
+						secLabel(T("Μήνυμα")),
 						TextEdit{AssignTo: &m.body, VScroll: true, MinSize: Size{Height: 190}, OnTextChanged: m.updateRoute},
 					),
 					uiCardBox(nil,
 						Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-							secLabel("Συνημμένα"),
+							secLabel(T("Συνημμένα")),
 							HSpacer{},
-							PushButton{Text: "+ Συνημμένα", OnClicked: m.addFiles},
-							PushButton{Text: "Αφαίρεση", OnClicked: m.removeFiles},
+							PushButton{Text: T("+ Συνημμένα"), OnClicked: m.addFiles},
+							PushButton{Text: T("Αφαίρεση"), OnClicked: m.removeFiles},
 						}},
 						ListBox{AssignTo: &m.lbAtt, MultiSelection: true, MinSize: Size{Height: 64}},
 						Label{AssignTo: &m.attInfo, TextColor: muted},
 					),
 					uiCardBox(nil,
-						secLabel("Αποστολή"),
+						secLabel(T("Αποστολή")),
 						Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-							Label{Text: "Λήξη:"},
+							Label{Text: T("Λήξη:")},
 							ComboBox{AssignTo: &m.cbExp, Model: sendExpiryLabels, CurrentIndex: 1},
-							CheckBox{AssignTo: &m.oneRead, Text: "Μία ανάγνωση"},
+							CheckBox{AssignTo: &m.oneRead, Text: T("Μία ανάγνωση")},
 							HSpacer{},
 						}},
 						Label{AssignTo: &m.route, TextColor: muted},
 						Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 							Label{Text: "Link:"},
-							LineEdit{AssignTo: &m.result, ReadOnly: true, CueBanner: "θα εμφανιστεί εδώ μετά την αντιγραφή"},
+							LineEdit{AssignTo: &m.result, ReadOnly: true, CueBanner: T("θα εμφανιστεί εδώ μετά την αντιγραφή")},
 						}},
 					),
 				},
@@ -201,10 +200,10 @@ func (m *msgComposer) create() error {
 			Label{AssignTo: &m.status, TextColor: muted, EllipsisMode: EllipsisEnd},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 				PushButton{Text: msgOpenReply, OnClicked: func() { a.showOpenMsgReply(m.mw) }},
-				PushButton{Text: "Ρυθμίσεις…", OnClicked: func() { a.showSecureMsgSettings(m.mw) }},
+				PushButton{Text: T("Ρυθμίσεις…"), OnClicked: func() { a.showSecureMsgSettings(m.mw) }},
 				HSpacer{},
 				primary(PushButton{AssignTo: &m.btnGo, Text: goText, OnClicked: func() { safely(m.send) }}),
-				PushButton{Text: "Κλείσιμο", OnClicked: func() { m.mw.Close() }},
+				PushButton{Text: T("Κλείσιμο"), OnClicked: func() { m.mw.Close() }},
 			}},
 		},
 	}.Create()
@@ -225,7 +224,7 @@ func (m *msgComposer) create() error {
 		if m.gone {
 			return
 		}
-		if m.busy && reason == walk.CloseReasonUnknown && walk.MsgBox(m.mw, appName, "Το μήνυμα ετοιμάζεται ακόμα. Να ακυρωθεί;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
+		if m.busy && reason == walk.CloseReasonUnknown && walk.MsgBox(m.mw, appName, T("Το μήνυμα ετοιμάζεται ακόμα. Να ακυρωθεί;"), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 			*canceled = true
 			return
 		}
@@ -286,7 +285,7 @@ func (m *msgComposer) refreshContacts() {
 		for _, c := range id.Contacts {
 			name := c.Name + " · " + core.ShortTag(c.Pub)
 			if c.Verified {
-				name += " · επαληθευμένη"
+				name += " · " + T("επαληθευμένη")
 			}
 			items = append(items, name)
 			m.contacts = append(m.contacts, c)
@@ -295,11 +294,11 @@ func (m *msgComposer) refreshContacts() {
 	m.lbTo.SetModel(items)
 	switch {
 	case m.a.identity == nil:
-		m.toHint.SetText("Ξεκλείδωσε την ταυτότητά σου στην «Κοινή χρήση» για να δεις τις επαφές σου.")
+		m.toHint.SetText(T("Ξεκλείδωσε την ταυτότητά σου στην «Κοινή χρήση» για να δεις τις επαφές σου."))
 	case len(items) == 0:
-		m.toHint.SetText("Δεν έχεις επαφές ακόμα: πρόσθεσέ τες στην «Κοινή χρήση».")
+		m.toHint.SetText(T("Δεν έχεις επαφές ακόμα: πρόσθεσέ τες στην «Κοινή χρήση»."))
 	default:
-		m.toHint.SetText("Το ανοίγουν μόνο αυτές οι επαφές (κι εσύ), στο Zzip, και βλέπουν ότι το έγραψες εσύ. Χωρίς κωδικό.")
+		m.toHint.SetText(T("Το ανοίγουν μόνο αυτές οι επαφές (κι εσύ), στο Zzip, και βλέπουν ότι το έγραψες εσύ. Χωρίς κωδικό."))
 	}
 }
 
@@ -324,10 +323,10 @@ func (m *msgComposer) pwChanged() {
 		return
 	}
 	if err := core.MsgPasswordOK(m.pw.Text(), true); err != nil {
-		m.pwInfo.SetText(fmt.Sprintf("~%.0f bit · αδύναμος (χρειάζονται %d)", core.StrengthBits(core.CanonMsgPassword(m.pw.Text())), core.MinStrengthBits))
+		m.pwInfo.SetText(Tf("~%.0f bit · αδύναμος (χρειάζονται %d)", core.StrengthBits(core.CanonMsgPassword(m.pw.Text())), core.MinStrengthBits))
 		return
 	}
-	m.pwInfo.SetText(fmt.Sprintf("~%.0f bit · αποδεκτός", core.StrengthBits(core.CanonMsgPassword(m.pw.Text()))))
+	m.pwInfo.SetText(Tf("~%.0f bit · αποδεκτός", core.StrengthBits(core.CanonMsgPassword(m.pw.Text()))))
 }
 
 func (m *msgComposer) ownClicked() {
@@ -351,11 +350,11 @@ func (m *msgComposer) copyPassword() {
 		m.a.fail(err)
 		return
 	}
-	m.status.SetText("Ο κωδικός αντιγράφηκε (χωρίς ιστορικό Win+V). Στείλ' τον με SMS ή πες τον στο τηλέφωνο· το πρόχειρο καθαρίζει σε 2 λεπτά.")
+	m.status.SetText(T("Ο κωδικός αντιγράφηκε (χωρίς ιστορικό Win+V). Στείλ' τον με SMS ή πες τον στο τηλέφωνο· το πρόχειρο καθαρίζει σε 2 λεπτά."))
 }
 
 func (m *msgComposer) addFiles() {
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Συνημμένα", Filter: "Όλα τα αρχεία (*.*)|*.*"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Συνημμένα"), Filter: T("Όλα τα αρχεία (*.*)|*.*")}
 	if ok, _ := dlg.ShowOpenMultiple(m.mw); !ok {
 		return
 	}
@@ -448,7 +447,7 @@ func (m *msgComposer) send() {
 	}
 	subject, body := strings.TrimSpace(m.subject.Text()), m.body.Text()
 	if strings.TrimSpace(body) == "" && len(m.files) == 0 {
-		a.warn("Γράψε πρώτα το μήνυμα.")
+		a.warn(T("Γράψε πρώτα το μήνυμα."))
 		return
 	}
 	expIdx := max(m.cbExp.CurrentIndex(), 0)
@@ -458,7 +457,7 @@ func (m *msgComposer) send() {
 	if m.modeA() {
 		me := a.identity
 		if me == nil {
-			a.warn("Ξεκλείδωσε πρώτα την ταυτότητά σου στην «Κοινή χρήση».")
+			a.warn(T("Ξεκλείδωσε πρώτα την ταυτότητά σου στην «Κοινή χρήση»."))
 			return
 		}
 		var to []core.Contact
@@ -468,11 +467,11 @@ func (m *msgComposer) send() {
 			}
 		}
 		if len(to) == 0 {
-			a.warn("Διάλεξε τουλάχιστον μία επαφή.")
+			a.warn(T("Διάλεξε τουλάχιστον μία επαφή."))
 			return
 		}
 		for _, c := range to {
-			if !c.Verified && walk.MsgBox(m.mw, appName, "Δεν έχετε συγκρίνει ακόμα τον «αριθμό ασφαλείας» με "+c.Name+".\r\n\r\nΑν κάποιος είχε βάλει ψεύτικο κλειδί στη θέση του, θα διάβαζε το μήνυμα. Να κλειδωθεί παρ' όλα αυτά;", walk.MsgBoxYesNo|walk.MsgBoxIconWarning) != walk.DlgCmdYes {
+			if !c.Verified && walk.MsgBox(m.mw, appName, Tf("Δεν έχετε συγκρίνει ακόμα τον «αριθμό ασφαλείας» με %s.\r\n\r\nΑν κάποιος είχε βάλει ψεύτικο κλειδί στη θέση του, θα διάβαζε το μήνυμα. Να κλειδωθεί παρ' όλα αυτά;", c.Name), walk.MsgBoxYesNo|walk.MsgBoxIconWarning) != walk.DlgCmdYes {
 				return
 			}
 		}
@@ -486,7 +485,7 @@ func (m *msgComposer) send() {
 			for _, t := range to {
 				keys = append(keys, t.Pub)
 			}
-			step("Κλείδωμα για τις επαφές…", 0, 0)
+			step(T("Κλείδωμα για τις επαφές…"), 0, 0)
 			block, err := core.SealMsgTo(c, keys, me)
 			if errors.Is(err, core.ErrMsgTextBig) && len(c.Attachments) > 0 {
 				c.Wipe()
@@ -503,7 +502,7 @@ func (m *msgComposer) send() {
 	} else {
 		pw, own := m.pw.Text(), m.own.Checked()
 		if err := core.MsgPasswordOK(pw, own); err != nil {
-			a.warn(err.Error())
+			a.warn(errText(err))
 			return
 		}
 		params, ownFlag := core.MsgSealParams(own)
@@ -514,7 +513,7 @@ func (m *msgComposer) send() {
 				return msgEmail{}, "", err
 			}
 			defer c.Wipe()
-			step("Κλείδωμα (Argon2id)…", 0, 0)
+			step(T("Κλείδωμα (Argon2id)…"), 0, 0)
 			inline, err := core.MsgFitsInline(c)
 			if err != nil {
 				return msgEmail{}, "", err
@@ -541,7 +540,7 @@ func (m *msgComposer) send() {
 			if err != nil {
 				return msgEmail{}, "", err
 			}
-			step("Ανέβασμα (μόνο κρυπτογραφημένο)…", 0, int64(len(blob)))
+			step(T("Ανέβασμα (μόνο κρυπτογραφημένο)…"), 0, int64(len(blob)))
 			l, err := core.DefaultSendClient().MsgUpload(ctx, blob, exp, opens, func(d, t int64) { step("", d, t) })
 			if err != nil {
 				return msgEmail{}, "", err
@@ -610,7 +609,7 @@ func (m *msgComposer) content(ctx context.Context, subject, body string, files [
 		}
 		return c, nil
 	}
-	step("Κρυπτογράφηση συνημμένων…", 0, 0)
+	step(T("Κρυπτογράφηση συνημμένων…"), 0, 0)
 	meta, plain, err := core.SendPack(ctx, files)
 	if err != nil {
 		return c, err
@@ -624,7 +623,7 @@ func (m *msgComposer) content(ctx context.Context, subject, body string, files [
 	if err := core.SendEncrypt(&ct, key, meta, bytes.NewReader(plain)); err != nil {
 		return c, err
 	}
-	step("Ανέβασμα συνημμένων (μόνο κρυπτογραφημένα)…", 0, int64(ct.Len()))
+	step(T("Ανέβασμα συνημμένων (μόνο κρυπτογραφημένα)…"), 0, int64(ct.Len()))
 	l, err := core.DefaultSendClient().SendUpload(ctx, ct.Bytes(), key, exp, 10, func(d, t int64) { step("", d, t) })
 	if err != nil {
 		return c, err
@@ -666,8 +665,8 @@ func (m *msgComposer) run(job func(ctx context.Context, step func(string, int64,
 			m.setBusy(false)
 			if err != nil {
 				m.bar.SetValue(0)
-				m.status.SetText("Σφάλμα: " + err.Error())
-				walk.MsgBox(m.mw, appName, err.Error(), walk.MsgBoxIconError)
+				m.status.SetText(Tf("Σφάλμα: %s", errText(err)))
+				walk.MsgBox(m.mw, appName, errText(err), walk.MsgBoxIconError)
 				return
 			}
 			m.bar.SetValue(1000)
@@ -676,16 +675,16 @@ func (m *msgComposer) run(job func(ctx context.Context, step func(string, int64,
 				msgTickets.finish(m.ticket, email.Plain, link, false)
 				m.ticket = ""
 				m.btnGo.SetText(msgCopyEmail)
-				m.status.SetText("Έτοιμο: γύρνα στο email και επιβεβαίωσε την αντικατάσταση του κειμένου.")
+				m.status.SetText(T("Έτοιμο: γύρνα στο email και επιβεβαίωσε την αντικατάσταση του κειμένου."))
 				return
 			}
 			if err := secureCopyRich(m.mw, email.Plain, email.HTML, 10*time.Minute); err != nil {
 				m.a.fail(err)
 				return
 			}
-			s := "Αντιγράφηκε: επικόλλησέ το στο email (Ctrl+V). Το πρόχειρο καθαρίζει σε 10 λεπτά."
+			s := T("Αντιγράφηκε: επικόλλησέ το στο email (Ctrl+V). Το πρόχειρο καθαρίζει σε 10 λεπτά.")
 			if !m.modeA() {
-				s += " Τον κωδικό στείλ' τον από άλλο κανάλι."
+				s += " " + T("Τον κωδικό στείλ' τον από άλλο κανάλι.")
 			}
 			m.status.SetText(s)
 		})
@@ -704,7 +703,7 @@ func secureCopyRich(owner walk.Form, plain, htmlFrag string, ttl time.Duration) 
 		}
 		raw := unsafe.Slice((*byte)(unsafe.Pointer(&u[0])), len(u)*2)
 		if win.SetClipboardData(win.CF_UNICODETEXT, globalBytes(raw)) == 0 {
-			return errors.New("Η αντιγραφή απέτυχε")
+			return errors.New(T("Η αντιγραφή απέτυχε"))
 		}
 		win.SetClipboardData(clipFormat("HTML Format"), globalBytes(append([]byte(cfHTML(htmlFrag)), 0)))
 		return nil
@@ -723,7 +722,7 @@ func (a *app) showOpenMsgReply(owner walk.Form) {
 	run := func() {
 		text, typed := te.Text(), pw.Text()
 		if strings.TrimSpace(text) == "" {
-			st.SetText("Επικόλλησε πρώτα το link ή ολόκληρο το email.")
+			st.SetText(T("Επικόλλησε πρώτα το link ή ολόκληρο το email."))
 			return
 		}
 		ok.SetEnabled(false)
@@ -731,21 +730,26 @@ func (a *app) showOpenMsgReply(owner walk.Form) {
 		ctx, cancel = context.WithCancel(context.Background())
 		st.SetText(msgReplyTryNote)
 		if typed != "" {
-			st.SetText("Ξεκλείδωμα…")
+			st.SetText(T("Ξεκλείδωμα…"))
 		}
 		me, gen := a.identity, a.lockGen
 		safeGo("securemsg-open", func() {
+			if err := a.pwGate(ctx, typed != ""); err != nil { // wait earned by wrong passwords (defense.go)
+				dlg.Synchronize(func() { ok.SetEnabled(true); st.SetText(errText(err)) })
+				return
+			}
 			c, from, h, err := openPasted(ctx, text, typed, me)
+			a.pwResult(typed != "", err)
 			dlg.Synchronize(func() {
 				ok.SetEnabled(true)
 				if gen != a.lockGen { // a lock meanwhile: never show it, never keep the password
 					c.Wipe()
-					st.SetText("Το Zzip κλείδωσε στο μεταξύ: ξαναπάτα «Άνοιγμα».")
+					st.SetText(T("Το Zzip κλείδωσε στο μεταξύ: ξαναπάτα «Άνοιγμα»."))
 					return
 				}
 				if err != nil {
 					if errors.Is(err, core.ErrMsgOpen) && typed == "" {
-						st.SetText("Δεν ταιριάζει με κανένα μήνυμα αυτής της συνεδρίας: γράψε τον κωδικό και ξαναπάτα.")
+						st.SetText(T("Δεν ταιριάζει με κανένα μήνυμα αυτής της συνεδρίας: γράψε τον κωδικό και ξαναπάτα."))
 						pw.SetFocus()
 						return
 					}
@@ -762,20 +766,20 @@ func (a *app) showOpenMsgReply(owner walk.Form) {
 		})
 	}
 	err := Dialog{
-		AssignTo: &dlg, Title: "Άνοιγμα απάντησης ή κλειδωμένου μηνύματος",
+		AssignTo: &dlg, Title: T("Άνοιγμα απάντησης ή κλειδωμένου μηνύματος"),
 		Font: Font{Family: fontRegular, PointSize: 10}, Background: bgBrush{Color: gdiColor(uiPage)},
 		MinSize: Size{Width: 560, Height: 380}, Size: Size{Width: 640, Height: 440},
 		DefaultButton: &ok,
 		Layout:        VBox{Margins: Margins{Left: 14, Top: 14, Right: 14, Bottom: 12}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "Επικόλλησε το link της απάντησης (…/m/#m1.… ή …/m/#s1.…), ολόκληρο το email ή ένα κλειδωμένο μήνυμα Zzip:"},
+			Label{Text: T("Επικόλλησε το link της απάντησης (…/m/#m1.… ή …/m/#s1.…), ολόκληρο το email ή ένα κλειδωμένο μήνυμα Zzip:")},
 			TextEdit{AssignTo: &te, VScroll: true, MinSize: Size{Height: 140}},
-			LineEdit{AssignTo: &pw, PasswordMode: true, CueBanner: "Κωδικός (μόνο αν δεν είναι μήνυμα αυτής της συνεδρίας)"},
+			LineEdit{AssignTo: &pw, PasswordMode: true, CueBanner: T("Κωδικός (μόνο αν δεν είναι μήνυμα αυτής της συνεδρίας)")},
 			Label{AssignTo: &st, TextColor: gdiColor(cMuted)},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				primary(PushButton{AssignTo: &ok, Text: "Άνοιγμα", OnClicked: run}),
-				PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				primary(PushButton{AssignTo: &ok, Text: T("Άνοιγμα"), OnClicked: run}),
+				PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Create(owner)
@@ -785,7 +789,7 @@ func (a *app) showOpenMsgReply(owner walk.Form) {
 	}
 	excludeFromCapture(dlg)
 	if n := msgThreads.len(); n > 0 {
-		st.SetText(fmt.Sprintf("Σε αυτή τη συνεδρία θυμάμαι τους κωδικούς %d μηνυμάτων: οι απαντήσεις τους ανοίγουν χωρίς κωδικό.", n))
+		st.SetText(Tn(n, "Σε αυτή τη συνεδρία θυμάμαι τον κωδικό %d μηνύματος: οι απαντήσεις του ανοίγουν χωρίς κωδικό.", "Σε αυτή τη συνεδρία θυμάμαι τους κωδικούς %d μηνυμάτων: οι απαντήσεις τους ανοίγουν χωρίς κωδικό."))
 	}
 	dlg.Run()
 	if cancel != nil {
@@ -800,7 +804,7 @@ func (a *app) showOpenMsgReply(owner walk.Form) {
 func openPasted(ctx context.Context, text, typed string, me *core.Identity) (core.MsgContent, string, *core.MsgHeader, error) {
 	if strings.Contains(text, "-----BEGIN ZZIP MESSAGE-----") {
 		if me == nil {
-			return core.MsgContent{}, "", nil, errors.New("Το μήνυμα κλειδώθηκε για την ταυτότητά σου: ξεκλείδωσέ τη στην «Κοινή χρήση» και ξαναπάτα.")
+			return core.MsgContent{}, "", nil, errors.New(T("Το μήνυμα κλειδώθηκε για την ταυτότητά σου: ξεκλείδωσέ τη στην «Κοινή χρήση» και ξαναπάτα."))
 		}
 		out, signer, err := core.DecryptTextShared(text)
 		if err != nil {
@@ -808,7 +812,7 @@ func openPasted(ctx context.Context, text, typed string, me *core.Identity) (cor
 		}
 		c, ok, err := core.MsgFromText(out)
 		if !ok {
-			c = core.MsgContent{Subject: "Κλειδωμένο κείμενο", Body: out}
+			c = core.MsgContent{Subject: T("Κλειδωμένο κείμενο"), Body: out}
 		}
 		return c, msgSigner(me, signer), nil, err
 	}
@@ -823,14 +827,14 @@ func openPasted(ctx context.Context, text, typed string, me *core.Identity) (cor
 		}
 	}
 	c, h, _, err := openMsgReply(ctx, blob, typed)
-	from := "Με κωδικό"
+	from := T("Με κωδικό")
 	if h.OneRead() {
-		from += " · μία ανάγνωση: σβήστηκε από τον διακομιστή"
+		from += " · " + T("μία ανάγνωση: σβήστηκε από τον διακομιστή")
 	}
 	if h.Reply() {
-		from = "Απάντηση με κωδικό"
+		from = T("Απάντηση με κωδικό")
 		if s, ok := msgThreads.subject(c.Thread); ok && s != "" {
-			from += " · στο «" + s + "»"
+			from += " · " + Tf("στο «%s»", s)
 		}
 	}
 	return c, from, &h, err
@@ -839,13 +843,13 @@ func openPasted(ctx context.Context, text, typed string, me *core.Identity) (cor
 func msgSigner(me *core.Identity, signer []byte) string {
 	switch c := me.ContactFor(signer); {
 	case string(signer) == string(me.SignPublic()):
-		return "Από: εσένα"
+		return T("Από: εσένα")
 	case c != nil && c.Verified:
-		return "Από: " + c.Name + " · υπογραφή έγκυρη · επαληθευμένη"
+		return Tf("Από: %s · υπογραφή έγκυρη · επαληθευμένη", c.Name)
 	case c != nil:
-		return "Από: " + c.Name + " · υπογραφή έγκυρη · μη επαληθευμένη"
+		return Tf("Από: %s · υπογραφή έγκυρη · μη επαληθευμένη", c.Name)
 	}
-	return "Από: άγνωστο κλειδί (" + core.ShortTag(signer) + ")"
+	return Tf("Από: άγνωστο κλειδί (%s)", core.ShortTag(signer))
 }
 
 // ---------- the message viewer ----------
@@ -881,7 +885,7 @@ func (a *app) showMsgViewer(c core.MsgContent, from string) {
 	for _, at := range c.Attachments {
 		s := at.Name + "   ·   " + sizeGR(int64(len(at.Data)))
 		if core.SendRiskyName(at.Name) {
-			s += "   ·   ⚠ πρόγραμμα"
+			s += "   ·   ⚠ " + T("πρόγραμμα")
 		}
 		items = append(items, s)
 	}
@@ -891,7 +895,7 @@ func (a *app) showMsgViewer(c core.MsgContent, from string) {
 	}
 	subject := c.Subject
 	if subject == "" {
-		subject = "(χωρίς θέμα)"
+		subject = T("(χωρίς θέμα)")
 	}
 	linkText := ""
 	if c.Link != nil {
@@ -899,9 +903,9 @@ func (a *app) showMsgViewer(c core.MsgContent, from string) {
 		for _, f := range c.Link.Files {
 			n += f.Size
 		}
-		linkText = fmt.Sprintf("Συνημμένα με link: %d αρχεία · %s", len(c.Link.Files), sizeGR(n))
+		linkText = Tf("Συνημμένα με link: %s · %s", Tn(len(c.Link.Files), "%d αρχείο", "%d αρχεία"), sizeGR(n))
 		if !c.Link.Expires.IsZero() {
-			linkText += " · λήγει " + c.Link.Expires.Format("02/01/2006 15:04")
+			linkText += " · " + Tf("λήγει %s", c.Link.Expires.Format("02/01/2006 15:04"))
 		}
 	}
 	save := func() {
@@ -910,10 +914,10 @@ func (a *app) showMsgViewer(c core.MsgContent, from string) {
 			return
 		}
 		at := v.c.Attachments[i]
-		if core.SendRiskyName(at.Name) && walk.MsgBox(v.mw, appName, "Το «"+at.Name+"» είναι πρόγραμμα ή σενάριο: μπορεί να τρέξει κώδικα στον υπολογιστή σου. Αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.\r\n\r\nΝα αποθηκευτεί;", walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+		if core.SendRiskyName(at.Name) && walk.MsgBox(v.mw, appName, Tf("Το «%s» είναι πρόγραμμα ή σενάριο: μπορεί να τρέξει κώδικα στον υπολογιστή σου. Αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.\r\n\r\nΝα αποθηκευτεί;", at.Name), walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return
 		}
-		dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT | win.OFN_OVERWRITEPROMPT, Title: "Αποθήκευση συνημμένου", FilePath: at.Name}
+		dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT | win.OFN_OVERWRITEPROMPT, Title: T("Αποθήκευση συνημμένου"), FilePath: at.Name}
 		if ok, _ := dlg.ShowSave(v.mw); !ok {
 			return
 		}
@@ -931,23 +935,23 @@ func (a *app) showMsgViewer(c core.MsgContent, from string) {
 			Label{Text: from + when, TextColor: gdiColor(cMuted)},
 			TextEdit{AssignTo: &te, ReadOnly: true, VScroll: true},
 			Composite{Visible: len(items) > 0, Layout: VBox{MarginsZero: true, Spacing: 6}, Children: []Widget{
-				secLabel("Συνημμένα"),
+				secLabel(T("Συνημμένα")),
 				ListBox{AssignTo: &lb, Model: items, MinSize: Size{Height: 70}, OnItemActivated: save},
 			}},
 			Composite{Visible: c.Link != nil, Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 				Label{Text: linkText},
 				HSpacer{},
-				PushButton{Text: "Λήψη συνημμένων (browser)", OnClicked: func() {
+				PushButton{Text: T("Λήψη συνημμένων (browser)"), OnClicked: func() {
 					if v.c.Link != nil {
 						shellOpen(v.c.Link.URL) // the send page decrypts them in the browser
 					}
 				}},
 			}},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				PushButton{Visible: len(items) > 0, Text: "Αποθήκευση…", OnClicked: save},
-				PushButton{Text: "Απάντηση κλειδωμένα…", OnClicked: func() { a.replyTo(v.c) }},
+				PushButton{Visible: len(items) > 0, Text: T("Αποθήκευση…"), OnClicked: save},
+				PushButton{Text: T("Απάντηση κλειδωμένα…"), OnClicked: func() { a.replyTo(v.c) }},
 				HSpacer{},
-				PushButton{Text: "Κλείσιμο", OnClicked: func() { v.mw.Close() }},
+				PushButton{Text: T("Κλείσιμο"), OnClicked: func() { v.mw.Close() }},
 			}},
 		},
 	}.Create()
@@ -998,7 +1002,7 @@ func (a *app) replyTo(c core.MsgContent) {
 		m.pw.SetReadOnly(false)
 	}
 	m.pw.SetText(pws)
-	m.status.SetText("Απάντηση στο ίδιο νήμα, με τον ίδιο κωδικό (ο παραλήπτης τον ξέρει ήδη).")
+	m.status.SetText(T("Απάντηση στο ίδιο νήμα, με τον ίδιο κωδικό (ο παραλήπτης τον ξέρει ήδη)."))
 }
 
 // ---------- settings: hotkey and the browser button ----------
@@ -1011,21 +1015,21 @@ func (a *app) showSecureMsgSettings(owner walk.Form) {
 	for i, h := range msgHotkeys {
 		labels[i] = h.label
 	}
-	note := "Χρειάζεται και την «Ενεργή συμπλήρωση σε Chrome, Edge και Brave» (σελίδα «Κωδικοί») και, στην επέκταση του Zzip, τον διακόπτη «Κουμπί στο Gmail/Outlook». Πειραματικό: αν το Gmail ή το Outlook αλλάξουν τη σελίδα τους, το κουμπί απλώς δεν εμφανίζεται."
+	note := T("Χρειάζεται και την «Ενεργή συμπλήρωση σε Chrome, Edge και Brave» (σελίδα «Κωδικοί») και, στην επέκταση του Zzip, τον διακόπτη «Κουμπί στο Gmail/Outlook». Πειραματικό: αν το Gmail ή το Outlook αλλάξουν τη σελίδα τους, το κουμπί απλώς δεν εμφανίζεται.")
 	if !autofillEnabled() {
-		note = "Η «Ενεργή συμπλήρωση σε Chrome, Edge και Brave» (σελίδα «Κωδικοί») είναι κλειστή: χωρίς αυτήν το κουμπί δεν δουλεύει. " + note
+		note = T("Η «Ενεργή συμπλήρωση σε Chrome, Edge και Brave» (σελίδα «Κωδικοί») είναι κλειστή: χωρίς αυτήν το κουμπί δεν δουλεύει. ") + note
 	}
 	_, err := Dialog{
-		AssignTo: &dlg, Title: "Ασφαλές μήνυμα — ρυθμίσεις",
+		AssignTo: &dlg, Title: T("Ασφαλές μήνυμα — ρυθμίσεις"),
 		Font: Font{Family: fontRegular, PointSize: 10}, Background: bgBrush{Color: gdiColor(uiPage)},
 		MinSize: Size{Width: 520, Height: 280},
 		Layout:  VBox{Margins: Margins{Left: 14, Top: 14, Right: 14, Bottom: 12}, Spacing: 8},
 		Children: []Widget{
 			uiCardBox(nil,
-				secLabel("Συντόμευση από οποιοδήποτε πρόγραμμα"),
+				secLabel(T("Συντόμευση από οποιοδήποτε πρόγραμμα")),
 				ComboBox{AssignTo: &cb, Model: labels, CurrentIndex: msgHotkeyIndex(getSetting(msgSettingKey))},
 				Label{Text: msgHotkeyStatus(), TextColor: gdiColor(cMuted)},
-				TextLabel{Text: "Σε πληκτρολόγια όπου το AltGr+M γράφει χαρακτήρα, διάλεξε Ctrl+Alt+Shift+M (το Ctrl+Alt είναι το AltGr).", TextColor: gdiColor(cMuted), MinSize: Size{Width: 460}},
+				TextLabel{Text: T("Σε πληκτρολόγια όπου το AltGr+M γράφει χαρακτήρα, διάλεξε Ctrl+Alt+Shift+M (το Ctrl+Alt είναι το AltGr)."), TextColor: gdiColor(cMuted), MinSize: Size{Width: 460}},
 			),
 			uiCardBox(nil,
 				CheckBox{AssignTo: &mail, Text: msgMailButton, Checked: settingOn(msgSettingMail, false)},
@@ -1033,14 +1037,14 @@ func (a *app) showSecureMsgSettings(owner walk.Form) {
 			),
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				primary(PushButton{Text: "Αποθήκευση", OnClicked: func() {
+				primary(PushButton{Text: T("Αποθήκευση"), OnClicked: func() {
 					if i := cb.CurrentIndex(); i >= 0 && i < len(msgHotkeys) {
 						setSetting(msgSettingKey, msgHotkeys[i].key)
 					}
 					boolSetting(msgSettingMail, mail.Checked())
 					dlg.Accept()
 				}}),
-				PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Run(owner)
@@ -1099,16 +1103,16 @@ func (a *app) startSecureMsgHotkey() {
 	stopSecureMsgHotkey()
 	mods, vk, label, ok := parseMsgHotkey(getSetting(msgSettingKey))
 	if !ok {
-		setMsgHotkeyStatus("Συντόμευση: καμία (άνοιγμα από «Κείμενο / email» ή το εικονίδιο ειδοποιήσεων).")
+		setMsgHotkeyStatus(T("Συντόμευση: καμία (άνοιγμα από «Κείμενο / email» ή το εικονίδιο ειδοποιήσεων)."))
 		return
 	}
 	if c := msgHotkeyConflict(mods, vk); c != "" {
-		setMsgHotkeyStatus("Η συντόμευση " + label + " ανήκει σε " + c + ".")
+		setMsgHotkeyStatus(Tf("Η συντόμευση %s ανήκει σε %s.", label, c))
 		return
 	}
 	started := make(chan struct{})
 	safeGoRecover("securemsg-hotkey", func() {
-		setMsgHotkeyStatus("Η συντόμευση σταμάτησε· ξεκίνα ξανά το Zzip.")
+		setMsgHotkeyStatus(T("Η συντόμευση σταμάτησε· ξεκίνα ξανά το Zzip."))
 	}, func() {
 		runtime.LockOSThread()
 		const modNoRepeat, wmHotkey = 0x4000, 0x0312
@@ -1116,14 +1120,14 @@ func (a *app) startSecureMsgHotkey() {
 		defer close(done)
 		r, _, _ := procRegisterHotKey.Call(0, msgHotkeyID, uintptr(mods|modNoRepeat), uintptr(vk))
 		if r == 0 {
-			setMsgHotkeyStatus("Η συντόμευση " + label + " χρησιμοποιείται ήδη από άλλο πρόγραμμα· διάλεξε άλλη στις «Ρυθμίσεις…» του Ασφαλούς μηνύματος.")
+			setMsgHotkeyStatus(Tf("Η συντόμευση %s χρησιμοποιείται ήδη από άλλο πρόγραμμα· διάλεξε άλλη στις «Ρυθμίσεις…» του Ασφαλούς μηνύματος.", label))
 			close(started)
 			return
 		}
 		defer procUnregisterHotKey.Call(0, msgHotkeyID)
 		msgHotkeyMu.Lock()
 		msgHotkeyTID, msgHotkeyDone = windows.GetCurrentThreadId(), done
-		msgHotkeyText = "Συντόμευση: " + label + ", από οποιοδήποτε πρόγραμμα."
+		msgHotkeyText = Tf("Συντόμευση: %s, από οποιοδήποτε πρόγραμμα.", label)
 		msgHotkeyMu.Unlock()
 		close(started)
 		var msg win.MSG

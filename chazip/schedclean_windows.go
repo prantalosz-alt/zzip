@@ -224,7 +224,7 @@ func schtasks(args ...string) error {
 	if err := cmd.Run(); err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
-			return fmt.Errorf("ο Χρονοπρογραμματιστής των Windows απάντησε με κωδικό %d", ee.ExitCode())
+			return fmt.Errorf(T("ο Χρονοπρογραμματιστής των Windows απάντησε με κωδικό %d"), ee.ExitCode())
 		}
 		return err
 	}
@@ -293,12 +293,12 @@ func schedFullJob(c core.ScheduleConfig) schedJob {
 func schedFreeDir(d string) (string, error) {
 	root, _ := windows.UTF16PtrFromString(d + `\`)
 	if t := windows.GetDriveType(root); t != windows.DRIVE_FIXED && t != windows.DRIVE_REMOVABLE {
-		return "", errors.New("ο δίσκος " + d + " δεν είναι συνδεδεμένος τοπικός δίσκος")
+		return "", errors.New(Tf("ο δίσκος %s δεν είναι συνδεδεμένος τοπικός δίσκος", d))
 	}
 	if strings.EqualFold(d, os.Getenv("SystemDrive")) { // the root of C: needs administrator
 		dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "Zzip")
 		if !filepath.IsAbs(dir) {
-			return "", errors.New("δεν βρέθηκε φάκελος για τον " + d)
+			return "", errors.New(Tf("δεν βρέθηκε φάκελος για τον %s", d))
 		}
 		os.MkdirAll(dir, 0o700)
 		return dir, nil
@@ -372,18 +372,19 @@ func runSchedJob(ctx context.Context, j schedJob, kind string) core.RunLogEntry 
 
 // schedSummary is the notification text of a run.
 func schedSummary(e core.RunLogEntry) string {
-	msg := "Καθαρισμός ολοκληρώθηκε: " + countGR(e.Items, "στοιχείο", "στοιχεία")
+	items := Tn(e.Items, "%d στοιχείο", "%d στοιχεία")
+	msg := Tf("Καθαρισμός ολοκληρώθηκε: %s", items)
 	if e.Partial {
-		msg = "Ο καθαρισμός διακόπηκε: " + countGR(e.Items, "στοιχείο", "στοιχεία")
+		msg = Tf("Ο καθαρισμός διακόπηκε: %s", items)
 	}
 	if e.Drives > 0 {
-		msg += fmt.Sprintf(" · ελεύθερος χώρος %s GB σε %s", decGR(float64(e.FreeBytes)/1e9), countGR(e.Drives, "δίσκο", "δίσκους"))
+		msg += Tf(" · ελεύθερος χώρος %s GB σε %s", decGR(float64(e.FreeBytes)/1e9), Tn(e.Drives, "%d δίσκο", "%d δίσκους"))
 	}
 	if e.Skipped > 0 {
-		msg += fmt.Sprintf(" · %d παραλείφθηκαν (σε χρήση)", e.Skipped)
+		msg += " · " + Tn(e.Skipped, "%d παραλείφθηκε (σε χρήση)", "%d παραλείφθηκαν (σε χρήση)")
 	}
 	if len(e.Errors) > 0 {
-		msg += " · πρόβλημα: " + e.Errors[0]
+		msg += Tf(" · πρόβλημα: %s", e.Errors[0])
 	}
 	return msg + "."
 }
@@ -433,7 +434,7 @@ func runShutdownClean(hwnd win.HWND, wp, lp uintptr) {
 	var e core.RunLogEntry
 	if len(traces) > 0 {
 		if schedProcBlockCreate.Find() == nil {
-			reason, _ := windows.UTF16PtrFromString("Το Zzip καθαρίζει ίχνη…")
+			reason, _ := windows.UTF16PtrFromString(T("Το Zzip καθαρίζει ίχνη…"))
 			schedProcBlockCreate.Call(uintptr(hwnd), uintptr(unsafe.Pointer(reason)))
 			defer schedProcBlockDestroy.Call(uintptr(hwnd))
 		}
@@ -510,7 +511,7 @@ func runScheduledClean(args []string) int {
 	release, ok := schedLock()
 	if !ok {
 		if manual {
-			schedNotify("Τρέχει ήδη ένας καθαρισμός· δοκίμασε ξανά όταν τελειώσει.", true, nil)
+			schedNotify(T("Τρέχει ήδη ένας καθαρισμός· δοκίμασε ξανά όταν τελειώσει."), true, nil)
 		}
 		return 0
 	}
@@ -598,7 +599,7 @@ func schedNotify(msg string, warn bool, work func() core.RunLogEntry) {
 			return schedSummary(e), e.Partial || len(e.Errors) > 0
 		}
 	}
-	trayNotify("Zzip — προγραμματισμένος καθαρισμός", "Ο καθαρισμός σταμάτησε από σφάλμα του Zzip.", msg, warn, w)
+	trayNotify(T("Zzip — προγραμματισμένος καθαρισμός"), T("Ο καθαρισμός σταμάτησε από σφάλμα του Zzip."), msg, warn, w)
 }
 
 // trayNotify is schedNotify for any headless job: tip is the icon's tooltip, crashed
@@ -652,22 +653,64 @@ func trayNotify(tip, crashed, msg string, warn bool, work func() (string, bool))
 
 // ---------- the dialog ----------
 
-var (
-	schedDayNames = []string{"Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή"}
-	schedDays     = []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
-	schedDayGen   = map[time.Weekday]string{time.Monday: "Δευτέρα", time.Tuesday: "Τρίτη", time.Wednesday: "Τετάρτη", time.Thursday: "Πέμπτη", time.Friday: "Παρασκευή", time.Saturday: "Σάββατο", time.Sunday: "Κυριακή"}
+// The weekday names. The consts are the catalogue keys; schedDayName translates one and
+// schedDayList the whole picker. They cannot be translated once into a package-level
+// var: the language is chosen at startup, after the vars are built.
+const (
+	dayMon = "Δευτέρα"
+	dayTue = "Τρίτη"
+	dayWed = "Τετάρτη"
+	dayThu = "Πέμπτη"
+	dayFri = "Παρασκευή"
+	daySat = "Σάββατο"
+	daySun = "Κυριακή"
 )
+
+var (
+	schedDays = []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
+	// schedDayNames is the untranslated list, still used by backupui_windows.go; use
+	// schedDayList() instead, which is in the UI language.
+	schedDayNames = []string{dayMon, dayTue, dayWed, dayThu, dayFri, daySat, daySun}
+)
+
+// schedDayList: the days of schedDays, in the UI language, for a picker.
+func schedDayList() []string {
+	out := make([]string, len(schedDays))
+	for i, d := range schedDays {
+		out[i] = schedDayName(d)
+	}
+	return out
+}
+
+// schedDayName is one weekday, in the UI language.
+func schedDayName(d time.Weekday) string {
+	switch d {
+	case time.Monday:
+		return T(dayMon)
+	case time.Tuesday:
+		return T(dayTue)
+	case time.Wednesday:
+		return T(dayWed)
+	case time.Thursday:
+		return T(dayThu)
+	case time.Friday:
+		return T(dayFri)
+	case time.Saturday:
+		return T(daySat)
+	}
+	return T(daySun)
+}
 
 func schedKindName(k string) string {
 	switch k {
 	case core.RunShutdown:
-		return "Τερματισμός"
+		return T("Τερματισμός")
 	case core.RunPeriodic:
-		return "Προγραμματισμένος"
+		return T("Προγραμματισμένος")
 	case core.RunCatchUp:
-		return "Αναπλήρωση στη σύνδεση"
+		return T("Αναπλήρωση στη σύνδεση")
 	case core.RunManual:
-		return "Εκτέλεση τώρα"
+		return T("Εκτέλεση τώρα")
 	}
 	return k
 }
@@ -676,26 +719,26 @@ func schedKindName(k string) string {
 func schedRunLine(e core.RunLogEntry) string {
 	s := e.Start.Local().Format("02/01/2006 15:04") + " · " + schedKindName(e.Kind) + " · "
 	if e.Postponed {
-		return s + "αναβλήθηκε (μπαταρία)"
+		return s + T("αναβλήθηκε (μπαταρία)")
 	}
-	s += countGR(e.Items, "στοιχείο", "στοιχεία")
+	s += Tn(e.Items, "%d στοιχείο", "%d στοιχεία")
 	if e.Drives > 0 {
-		s += fmt.Sprintf(" · ελεύθερος χώρος %s GB (%s)", decGR(float64(e.FreeBytes)/1e9), countGR(e.Drives, "δίσκος", "δίσκοι"))
+		s += Tf(" · ελεύθερος χώρος %s GB (%s)", decGR(float64(e.FreeBytes)/1e9), Tn(e.Drives, "%d δίσκος", "%d δίσκοι"))
 	}
 	if e.Skipped > 0 {
-		s += fmt.Sprintf(" · %d παραλείφθηκαν", e.Skipped)
+		s += " · " + Tn(e.Skipped, "%d παραλείφθηκε", "%d παραλείφθηκαν")
 	}
 	if e.Seconds > 0 {
 		s += fmt.Sprintf(" · %d″", e.Seconds)
 	}
 	if e.Partial {
-		s += " · διακόπηκε"
+		s += T(" · διακόπηκε")
 	}
 	if e.Deferred {
-		s += " · κάποιες κατηγορίες περιμένουν την επόμενη σύνδεση"
+		s += T(" · κάποιες κατηγορίες περιμένουν την επόμενη σύνδεση")
 	}
 	if len(e.Errors) > 0 {
-		s += " · σφάλμα: " + strings.Join(e.Errors, "; ")
+		s += Tf(" · σφάλμα: %s", strings.Join(e.Errors, "; "))
 	}
 	return s
 }
@@ -703,7 +746,7 @@ func schedRunLine(e core.RunLogEntry) string {
 func schedRunLines() []string {
 	st := loadSchedState()
 	if len(st.Runs) == 0 {
-		return []string{"Δεν έχει γίνει ακόμη καμία εκτέλεση."}
+		return []string{T("Δεν έχει γίνει ακόμη καμία εκτέλεση.")}
 	}
 	out := make([]string, len(st.Runs))
 	for i, e := range st.Runs {
@@ -784,7 +827,7 @@ func showScheduleDialog(owner walk.Form) {
 	for i, c := range cats {
 		text := c.Name
 		if !c.Default {
-			text += " (προσοχή: δες τη σελίδα ιχνών)"
+			text += T(" (προσοχή: δες τη σελίδα ιχνών)")
 		}
 		catRows = append(catRows, CheckBox{AssignTo: &catChecks[i], Alignment: AlignHNearVCenter, Text: text, Checked: ticked[c.ID]})
 	}
@@ -792,12 +835,12 @@ func showScheduleDialog(owner walk.Form) {
 	for i, d := range drives {
 		text := d
 		if strings.EqualFold(d, sysDrive) {
-			text += " (δίσκος των Windows)"
+			text += T(" (δίσκος των Windows)")
 		}
 		driveRows = append(driveRows, CheckBox{AssignTo: &driveChecks[i], Text: text, Checked: chosenDrive[d]})
 	}
 	if len(driveRows) == 0 {
-		driveRows = append(driveRows, Label{Text: "Δεν βρέθηκαν τοπικοί δίσκοι.", TextColor: muted})
+		driveRows = append(driveRows, Label{Text: T("Δεν βρέθηκαν τοπικοί δίσκοι."), TextColor: muted})
 	}
 
 	// collect reads the boxes into a config (Since kept unless the time changed)
@@ -856,7 +899,7 @@ func showScheduleDialog(owner walk.Form) {
 				nextLbl.SetText("")
 			} else {
 				n := c.NextRunAfter(time.Now())
-				nextLbl.SetText("Επόμενη εκτέλεση: " + schedDayGen[n.Weekday()] + " " + n.Format("02/01 στις 15:04"))
+				nextLbl.SetText(Tf("Επόμενη εκτέλεση: %s %s", schedDayName(n.Weekday()), n.Format(T("02/01 στις 15:04"))))
 			}
 		}
 	}
@@ -864,18 +907,18 @@ func showScheduleDialog(owner walk.Form) {
 	apply := func() bool {
 		c := collect()
 		if err := c.Validate(); err != nil {
-			walk.MsgBox(dlg, appName, "Δεν αποθηκεύτηκε: "+err.Error()+".", walk.MsgBoxIconWarning)
+			walk.MsgBox(dlg, appName, Tf("Δεν αποθηκεύτηκε: %s.", errText(err)), walk.MsgBoxIconWarning)
 			return false
 		}
 		if len(c.FreeSpace) > 0 && strings.Join(c.FreeSpace, ",") != strings.Join(old.FreeSpace, ",") {
-			msg := "Ο εβδομαδιαίος καθαρισμός ελεύθερου χώρου (" + strings.Join(c.FreeSpace, ", ") + ") κρατά πολύ (σε μεγάλο δίσκο, ώρες) και όσο τρέχει ο δίσκος είναι σχεδόν γεμάτος: άλλα προγράμματα ίσως δεν μπορούν να αποθηκεύσουν.\n\nΔιάλεξε ώρα που ο υπολογιστής είναι ανοιχτός αλλά δεν τον χρησιμοποιείς. Συνέχεια;"
+			msg := Tf("Ο εβδομαδιαίος καθαρισμός ελεύθερου χώρου (%s) κρατά πολύ (σε μεγάλο δίσκο, ώρες) και όσο τρέχει ο δίσκος είναι σχεδόν γεμάτος: άλλα προγράμματα ίσως δεν μπορούν να αποθηκεύσουν.\n\nΔιάλεξε ώρα που ο υπολογιστής είναι ανοιχτός αλλά δεν τον χρησιμοποιείς. Συνέχεια;", strings.Join(c.FreeSpace, ", "))
 			if walk.MsgBox(dlg, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 				return false
 			}
 		}
 		s, err := core.MarshalScheduleConfig(c)
 		if err != nil {
-			walk.MsgBox(dlg, appName, "Δεν αποθηκεύτηκε: "+err.Error()+".", walk.MsgBoxIconWarning)
+			walk.MsgBox(dlg, appName, Tf("Δεν αποθηκεύτηκε: %s.", errText(err)), walk.MsgBoxIconWarning)
 			return false
 		}
 		setSetting(schedSetting, s)
@@ -890,11 +933,11 @@ func showScheduleDialog(owner walk.Form) {
 			return true
 		}
 		if err := registerScheduleTask(c); err != nil {
-			msg := "Οι επιλογές αποθηκεύτηκαν, αλλά η εργασία των Windows δεν δημιουργήθηκε:\n\n" + err.Error() + "\n\n"
+			msg := Tf("Οι επιλογές αποθηκεύτηκαν, αλλά η εργασία των Windows δεν δημιουργήθηκε:\n\n%s\n\n", errText(err))
 			if c.Periodic != core.PeriodicOff {
-				msg += "Ο ημερήσιος/εβδομαδιαίος καθαρισμός ΔΕΝ θα γίνεται. "
+				msg += T("Ο ημερήσιος/εβδομαδιαίος καθαρισμός ΔΕΝ θα γίνεται. ")
 			}
-			msg += "Ο καθαρισμός στον τερματισμό γίνεται μόνο όσο το Zzip τρέχει, και χωρίς την εργασία δεν αναπληρώνεται στην επόμενη σύνδεση."
+			msg += T("Ο καθαρισμός στον τερματισμό γίνεται μόνο όσο το Zzip τρέχει, και χωρίς την εργασία δεν αναπληρώνεται στην επόμενη σύνδεση.")
 			walk.MsgBox(dlg, appName, msg, walk.MsgBoxIconWarning)
 		}
 		return true
@@ -902,89 +945,89 @@ func showScheduleDialog(owner walk.Form) {
 
 	err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:         "Zzip — Προγραμματισμένος καθαρισμός",
+		Title:         T("Zzip — Προγραμματισμένος καθαρισμός"),
 		DefaultButton: &saveBtn,
 		CancelButton:  &cancelBtn,
 		MinSize:       Size{Width: 700},
 		Layout:        VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "Προγραμματισμένος καθαρισμός", Font: Font{Family: fontSemibold, PointSize: 12}},
-			GroupBox{Title: "Πότε", Layout: VBox{Spacing: 6}, Children: []Widget{
+			Label{Text: T("Προγραμματισμένος καθαρισμός"), Font: Font{Family: fontSemibold, PointSize: 12}},
+			GroupBox{Title: T("Πότε"), Layout: VBox{Spacing: 6}, Children: []Widget{
 				CheckBox{AssignTo: &cShutdown, Alignment: AlignHNearVCenter, Checked: old.OnShutdown,
-					Text: "Σε κάθε τερματισμό, επανεκκίνηση ή αποσύνδεση των Windows (γρήγορος καθαρισμός ιχνών)"},
+					Text: T("Σε κάθε τερματισμό, επανεκκίνηση ή αποσύνδεση των Windows (γρήγορος καθαρισμός ιχνών)")},
 				TextLabel{TextColor: muted, MinSize: Size{Width: 640},
-					Text: "Γίνεται μόνο όταν το Zzip τρέχει (στην περιοχή ειδοποιήσεων· δες «Εκκίνηση μαζί με τα Windows» στις Ρυθμίσεις), για έως 20 δευτερόλεπτα, αφού όλα τα προγράμματα έχουν δεχτεί τον τερματισμό. Τα μη αποθηκευμένα/AutoRecover του Office και οι καρτέλες του Σημειωματαρίου δεν σβήνονται εκεί (ούτε τα Προσωρινά όσο τρέχει Word, Excel, PowerPoint ή Σημειωματάριο): γίνονται στην επόμενη σύνδεση. Τα Windows μπορεί να το διακόψουν νωρίτερα· ό,τι δεν πρόλαβε καθαρίζεται 2 λεπτά μετά την επόμενη σύνδεση. Δεν γίνεται όσο υπάρχουν ανοιχτά ξεκλείδωτα αρχεία (πρώτα ξανακλειδώνονται)."},
+					Text: T("Γίνεται μόνο όταν το Zzip τρέχει (στην περιοχή ειδοποιήσεων· δες «Εκκίνηση μαζί με τα Windows» στις Ρυθμίσεις), για έως 20 δευτερόλεπτα, αφού όλα τα προγράμματα έχουν δεχτεί τον τερματισμό. Τα μη αποθηκευμένα/AutoRecover του Office και οι καρτέλες του Σημειωματαρίου δεν σβήνονται εκεί (ούτε τα Προσωρινά όσο τρέχει Word, Excel, PowerPoint ή Σημειωματάριο): γίνονται στην επόμενη σύνδεση. Τα Windows μπορεί να το διακόψουν νωρίτερα· ό,τι δεν πρόλαβε καθαρίζεται 2 λεπτά μετά την επόμενη σύνδεση. Δεν γίνεται όσο υπάρχουν ανοιχτά ξεκλείδωτα αρχεία (πρώτα ξανακλειδώνονται).")},
 				Composite{Layout: HBox{MarginsZero: true, Spacing: 6}, Children: []Widget{
-					CheckBox{AssignTo: &cPeriodic, Checked: old.Periodic != core.PeriodicOff, Text: "Τακτικά:", OnCheckedChanged: func() { refresh() }},
-					ComboBox{AssignTo: &cbFreq, Model: []string{"Ημερήσια", "Εβδομαδιαία"}, CurrentIndex: map[bool]int{true: 1, false: 0}[old.Periodic == core.PeriodicWeekly], OnCurrentIndexChanged: func() { refresh() }},
-					ComboBox{AssignTo: &cbDay, Model: schedDayNames, CurrentIndex: dayIdx, OnCurrentIndexChanged: func() { refresh() }},
-					Label{Text: "ώρα"},
+					CheckBox{AssignTo: &cPeriodic, Checked: old.Periodic != core.PeriodicOff, Text: T("Τακτικά:"), OnCheckedChanged: func() { refresh() }},
+					ComboBox{AssignTo: &cbFreq, Model: []string{T("Ημερήσια"), T("Εβδομαδιαία")}, CurrentIndex: map[bool]int{true: 1, false: 0}[old.Periodic == core.PeriodicWeekly], OnCurrentIndexChanged: func() { refresh() }},
+					ComboBox{AssignTo: &cbDay, Model: schedDayList(), CurrentIndex: dayIdx, OnCurrentIndexChanged: func() { refresh() }},
+					Label{Text: T("ώρα")},
 					ComboBox{AssignTo: &cbHour, Model: hours, CurrentIndex: old.Hour, OnCurrentIndexChanged: func() { refresh() }},
 					Label{Text: ":"},
 					ComboBox{AssignTo: &cbMin, Model: minutes, CurrentIndex: min((old.Minute+2)/5, 11), OnCurrentIndexChanged: func() { refresh() }},
 					HSpacer{},
 				}},
 				Label{AssignTo: &nextLbl, TextColor: muted},
-				CheckBox{AssignTo: &cBattery, Alignment: AlignHNearVCenter, Checked: old.NoBattery, Text: "Όχι όταν ο υπολογιστής δουλεύει με μπαταρία (γίνεται στην επόμενη σύνδεση με ρεύμα)"},
+				CheckBox{AssignTo: &cBattery, Alignment: AlignHNearVCenter, Checked: old.NoBattery, Text: T("Όχι όταν ο υπολογιστής δουλεύει με μπαταρία (γίνεται στην επόμενη σύνδεση με ρεύμα)")},
 				TextLabel{TextColor: muted, MinSize: Size{Width: 640},
-					Text: "Εργασία «Zzip\\Καθαρισμός» στον Χρονοπρογραμματιστή των Windows, μόνο για τον λογαριασμό σου, χωρίς δικαιώματα διαχειριστή. Αν ο υπολογιστής ήταν κλειστός την ώρα εκείνη, γίνεται μόλις ξανανοίξει."},
+					Text: Tf("Εργασία «%s» στον Χρονοπρογραμματιστή των Windows, μόνο για τον λογαριασμό σου, χωρίς δικαιώματα διαχειριστή. Αν ο υπολογιστής ήταν κλειστός την ώρα εκείνη, γίνεται μόλις ξανανοίξει.", core.ScheduleTaskName)},
 			}},
-			GroupBox{Title: "Τι", Layout: VBox{Spacing: 6}, Children: []Widget{
+			GroupBox{Title: T("Τι"), Layout: VBox{Spacing: 6}, Children: []Widget{
 				Composite{Layout: Grid{Columns: 2, MarginsZero: true, Spacing: 4}, Children: catRows},
 				CheckBox{AssignTo: &cLeft, Alignment: AlignHNearVCenter, Checked: old.Leftovers,
-					Text: "Υπολείμματα κλειδωμένων αρχείων: μόνο τα σίγουρα (όσα τσεκάρονται από μόνα τους) — όχι στον τερματισμό"},
+					Text: T("Υπολείμματα κλειδωμένων αρχείων: μόνο τα σίγουρα (όσα τσεκάρονται από μόνα τους) — όχι στον τερματισμό")},
 				CheckBox{AssignTo: &cFree, Alignment: AlignHNearVCenter, Checked: len(old.FreeSpace) > 0, OnCheckedChanged: func() { refresh() },
-					Text: "Καθαρισμός ελεύθερου χώρου — μόνο στον εβδομαδιαίο, ποτέ στον τερματισμό (κρατά ώρες):"},
+					Text: T("Καθαρισμός ελεύθερου χώρου — μόνο στον εβδομαδιαίο, ποτέ στον τερματισμό (κρατά ώρες):")},
 				Composite{Layout: HBox{Margins: Margins{Left: 24}, Spacing: 10}, Children: append(driveRows, HSpacer{})},
-				Label{TextColor: muted, Text: "Μέθοδος: " + methodLine() + " (όπως στην «Οριστική διαγραφή»). Χωρίς επαναφορά."},
+				Label{TextColor: muted, Text: Tf("Μέθοδος: %s (όπως στην «Οριστική διαγραφή»). Χωρίς επαναφορά.", methodLine())},
 			}},
-			Label{Text: "Τελευταίες εκτελέσεις", Font: Font{Family: fontSemibold, PointSize: 10}},
+			Label{Text: T("Τελευταίες εκτελέσεις"), Font: Font{Family: fontSemibold, PointSize: 10}},
 			ListBox{AssignTo: &lbRuns, Model: schedRunLines(), MinSize: Size{Height: 140}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{Text: "Εκτέλεση τώρα", OnClicked: func() {
+				PushButton{Text: T("Εκτέλεση τώρα"), OnClicked: func() {
 					if !apply() {
 						return
 					}
 					c := old
 					what := []string{}
 					if len(c.Traces) > 0 {
-						what = append(what, countGR(len(c.Traces), "κατηγορία ιχνών", "κατηγορίες ιχνών"))
+						what = append(what, Tn(len(c.Traces), "%d κατηγορία ιχνών", "%d κατηγορίες ιχνών"))
 					}
 					if c.Leftovers {
-						what = append(what, "τα σίγουρα υπολείμματα")
+						what = append(what, T("τα σίγουρα υπολείμματα"))
 					}
 					if len(c.FreeSpace) > 0 {
-						what = append(what, "ο ελεύθερος χώρος του "+strings.Join(c.FreeSpace, ", ")+" (ώρες)")
+						what = append(what, Tf("ο ελεύθερος χώρος του %s (ώρες)", strings.Join(c.FreeSpace, ", ")))
 					}
 					if len(what) == 0 {
-						walk.MsgBox(dlg, appName, "Δεν διάλεξες τι να καθαριστεί.", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, T("Δεν διάλεξες τι να καθαριστεί."), walk.MsgBoxIconWarning)
 						return
 					}
-					if walk.MsgBox(dlg, appName, "Θα σβηστούν ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά: "+strings.Join(what, ", ")+".\n\nΜέθοδος: "+methodLine()+". Γίνεται στο παρασκήνιο· στο τέλος βγαίνει ειδοποίηση.\n\nΣυνέχεια;",
+					if walk.MsgBox(dlg, appName, Tf("Θα σβηστούν ΟΡΙΣΤΙΚΑ, χωρίς επαναφορά: %s.\n\nΜέθοδος: %s. Γίνεται στο παρασκήνιο· στο τέλος βγαίνει ειδοποίηση.\n\nΣυνέχεια;", strings.Join(what, ", "), methodLine()),
 						walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 						return
 					}
 					exe := exePath()
 					stored, arg, err := core.MakeRunToken(time.Now())
 					if err != nil || exe == "" {
-						walk.MsgBox(dlg, appName, "Δεν ξεκίνησε ο καθαρισμός.", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, T("Δεν ξεκίνησε ο καθαρισμός."), walk.MsgBoxIconWarning)
 						return
 					}
 					setSetting(schedTokenSetting, stored)
 					if exec.Command(exe, core.ScheduleArg, schedNowArg, arg).Start() != nil {
-						walk.MsgBox(dlg, appName, "Δεν ξεκίνησε ο καθαρισμός.", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, T("Δεν ξεκίνησε ο καθαρισμός."), walk.MsgBoxIconWarning)
 						return
 					}
-					lbRuns.SetModel([]string{"Ο καθαρισμός τρέχει στο παρασκήνιο… (πάτα «Ανανέωση» αργότερα)"})
+					lbRuns.SetModel([]string{T("Ο καθαρισμός τρέχει στο παρασκήνιο… (πάτα «Ανανέωση» αργότερα)")})
 				}},
-				PushButton{Text: "Ανανέωση", OnClicked: func() { lbRuns.SetModel(schedRunLines()) }},
+				PushButton{Text: T("Ανανέωση"), OnClicked: func() { lbRuns.SetModel(schedRunLines()) }},
 				HSpacer{},
-				PushButton{AssignTo: &saveBtn, Text: "Αποθήκευση", OnClicked: func() {
+				PushButton{AssignTo: &saveBtn, Text: T("Αποθήκευση"), OnClicked: func() {
 					if apply() {
 						dlg.Accept()
 					}
 				}},
-				PushButton{AssignTo: &cancelBtn, Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				PushButton{AssignTo: &cancelBtn, Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Create(owner)

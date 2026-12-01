@@ -357,9 +357,9 @@ func ScanLeftovers(ctx context.Context, roots []string, prog Progress) ([]Leftov
 				zzips[strings.ToLower(x)] = x
 			case !isCopy(p, fi.Size()):
 			case inBin:
-				add(Leftover{Path: p, Kind: "recycle", Size: fi.Size(), Why: "στον Κάδο: " + whyCopy, Default: true})
+				add(Leftover{Path: p, Kind: "recycle", Size: fi.Size(), Why: msgf("στον Κάδο: %s", whyCopy), Default: true})
 			default:
-				add(Leftover{Path: p, Kind: "copy", Size: fi.Size(), Why: whyCopy, Default: copyDefault(p)})
+				add(Leftover{Path: p, Kind: "copy", Size: fi.Size(), Why: msg(whyCopy), Default: copyDefault(p)})
 			}
 		}
 	}
@@ -395,7 +395,7 @@ func ScanLeftovers(ctx context.Context, roots []string, prog Progress) ([]Leftov
 				p := filepath.Join(dir, e.Name())
 				if size, ok := regularFile(p); ok {
 					add(Leftover{Path: p, Kind: "office", Size: size, x: x,
-						Why: "προσωρινό ή αντίγραφο ασφαλείας του «" + name + "» δίπλα στο κλειδωμένο"})
+						Why: msgf("προσωρινό ή αντίγραφο ασφαλείας του «%s» δίπλα στο κλειδωμένο", name)})
 				}
 			}
 		}
@@ -406,7 +406,7 @@ func ScanLeftovers(ctx context.Context, roots []string, prog Progress) ([]Leftov
 					p := filepath.Join(d, e.Name())
 					if size, ok := regularFile(p); ok {
 						add(Leftover{Path: p, Kind: "office", Size: size, x: x,
-							Why: "αυτόματη αποθήκευση του Office για το «" + name + "»"})
+							Why: msgf("αυτόματη αποθήκευση του Office για το «%s»", name)})
 					}
 				}
 			}
@@ -436,14 +436,14 @@ func ScanLeftovers(ctx context.Context, roots []string, prog Progress) ([]Leftov
 				continue
 			}
 			if isCopy(rp, rfi.Size()) {
-				add(Leftover{Path: rp, Kind: "recycle", Size: rfi.Size(), Why: "στον Κάδο: " + whyCopy, Default: true})
+				add(Leftover{Path: rp, Kind: "recycle", Size: rfi.Size(), Why: msgf("στον Κάδο: %s", whyCopy), Default: true})
 				continue
 			}
 			if local, ok := recycleNameOf(rp); ok {
 				_, inSet := zzips[strings.ToLower(local)]
 				if inSet || zzipExists(local) {
 					add(Leftover{Path: rp, Kind: "recycle-name", Size: rfi.Size(), x: local,
-						Why: "στον Κάδο, με το όνομα του κλειδωμένου «" + filepath.Base(local) + "» (ίσως άλλη έκδοση)"})
+						Why: msgf("στον Κάδο, με το όνομα του κλειδωμένου «%s» (ίσως άλλη έκδοση)", filepath.Base(local))})
 				}
 			}
 		}
@@ -472,7 +472,7 @@ func ScanLeftovers(ctx context.Context, roots []string, prog Progress) ([]Leftov
 				continue // a shortcut to another file of the same name
 			}
 			add(Leftover{Path: p, Kind: "link", Size: size, x: x, Default: parsed,
-				Why: "συντόμευση «Πρόσφατα» προς το κλειδωμένο «" + filepath.Base(x) + "»"})
+				Why: msgf("συντόμευση «Πρόσφατα» προς το κλειδωμένο «%s»", filepath.Base(x))})
 		}
 	}
 	if prog != nil {

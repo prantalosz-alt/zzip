@@ -351,13 +351,13 @@ func WipeDisk(ctx context.Context, want Disk, m WipeMethod, prog Progress) error
 	for _, v := range volsOf[number] {
 		h, err := lockVolume(v)
 		if err != nil {
-			return fmt.Errorf("ένας τόμος του δίσκου είναι σε χρήση και δεν κλείνει (%v): δεν σβήστηκε τίποτα", err)
+			return errors.New(msgf("ένας τόμος του δίσκου είναι σε χρήση και δεν κλείνει (%v): δεν σβήστηκε τίποτα", err))
 		}
 		locked = append(locked, h)
 	}
 	h, err := openDisk(number, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_FLAG_NO_BUFFERING|windows.FILE_FLAG_WRITE_THROUGH)
 	if err != nil {
-		return fmt.Errorf("ο δίσκος δεν ανοίγει: %w", err)
+		return fmt.Errorf("%s: %w", msg("ο δίσκος δεν ανοίγει"), err)
 	}
 	f := os.NewFile(uintptr(h), diskPath(number))
 	defer f.Close()
@@ -368,14 +368,14 @@ func WipeDisk(ctx context.Context, want Disk, m WipeMethod, prog Progress) error
 		return errors.New(errDiskChanged)
 	}
 	if r := layoutReason(di.layout); r != "" {
-		return errors.New("ο δίσκος προστατεύεται και δεν σβήνεται: " + r)
+		return errors.New(msgf("ο δίσκος προστατεύεται και δεν σβήνεται: %s", msg(r)))
 	}
 	dn := make([]byte, 12) // STORAGE_DEVICE_NUMBER
 	if n, err := ioctl(h, ioctlStorageGetDeviceNumber, nil, dn); err != nil || n < 8 || int(binary.LittleEndian.Uint32(dn[4:])) != number {
 		return errors.New(errDiskChanged)
 	}
 	if sys, ok := systemDisks(); !ok || sys[number] {
-		return errors.New("ο δίσκος προστατεύεται και δεν σβήνεται: " + reasonWindows)
+		return errors.New(msgf("ο δίσκος προστατεύεται και δεν σβήνεται: %s", msg(reasonWindows)))
 	}
 	length := want.Size
 	li := make([]byte, 8)

@@ -42,7 +42,8 @@ func unsafeRune(r rune) bool {
 	return false
 }
 
-// msgNotLocal is the refusal for anything that is not a file on a local disk.
+// msgNotLocal is the refusal for anything that is not a file on a local disk. It is a
+// catalogue key: rawPathRefusal returns it translated.
 const msgNotLocal = "Σβήνονται μόνο αρχεία σε τοπικό δίσκο ή στικάκι (όχι σε δίκτυο ή συσκευή)."
 
 // rawPathRefusal checks the TEXT of a path before anything touches the file system
@@ -52,17 +53,17 @@ const msgNotLocal = "Σβήνονται μόνο αρχεία σε τοπικό 
 // "" = may go on to the drive check.
 func rawPathRefusal(p string) string {
 	if len(p) < 3 || strings.ContainsRune(p, 0) {
-		return msgNotLocal
+		return T(msgNotLocal)
 	}
 	if p[0] == '\\' || p[0] == '/' {
-		return msgNotLocal // UNC, \\?\, \\.\, \??\ and rooted paths
+		return T(msgNotLocal) // UNC, \\?\, \\.\, \??\ and rooted paths
 	}
 	c := p[0] | 0x20
 	if c < 'a' || c > 'z' || p[1] != ':' || (p[2] != '\\' && p[2] != '/') {
-		return msgNotLocal
+		return T(msgNotLocal)
 	}
 	if strings.ContainsRune(p[2:], ':') {
-		return msgNotLocal // a named stream or a device name
+		return T(msgNotLocal) // a named stream or a device name
 	}
 	return ""
 }
@@ -70,14 +71,14 @@ func rawPathRefusal(p string) string {
 // ---- the lock confirmation (askLockFiles) ----
 
 func lockAskTitle(n int) string {
-	return "Θα κλειδωθούν " + countGR(n, "αρχείο", "αρχεία") + " με αυτόν τον κωδικό"
+	return Tn(n, "Θα κλειδωθεί %d αρχείο με αυτόν τον κωδικό", "Θα κλειδωθούν %d αρχεία με αυτόν τον κωδικό")
 }
 
 func lockAskChip(del bool) string {
 	if del {
-		return "Σβήνονται τα πρωτότυπα"
+		return T("Σβήνονται τα πρωτότυπα")
 	}
-	return "Μένουν τα πρωτότυπα"
+	return T("Μένουν τα πρωτότυπα")
 }
 
 // lockAskItems: the full path of each file, safe to show (displayPath).
@@ -92,15 +93,15 @@ func lockAskItems(paths []string) []string {
 // lockAskDetails: what the user must know before locking (cloud copies, shredding).
 func lockAskDetails(inCloud int, del bool) string {
 	var b strings.Builder
-	b.WriteString("Κάθε αρχείο κλειδώνεται δίπλα του ως «όνομα.zzip». Χωρίς τον κωδικό δεν ανοίγει ποτέ ξανά.")
+	b.WriteString(T("Κάθε αρχείο κλειδώνεται δίπλα του ως «όνομα.zzip». Χωρίς τον κωδικό δεν ανοίγει ποτέ ξανά."))
 	if inCloud > 0 {
-		fmt.Fprintf(&b, "\n\nΠΡΟΣΟΧΗ: %s σε φάκελο cloud. Τα ξεκλείδωτα έχουν ΗΔΗ ανέβει· μετά το κλείδωμα άδειασε τον κάδο και το ιστορικό εκδόσεων στη σελίδα του cloud. Εκεί τα κλειδωμένα παίρνουν ουδέτερο όνομα (zzip-…), για να μη φαίνεται το όνομα του εγγράφου.",
-			countGR(inCloud, "αρχείο είναι", "αρχεία είναι"))
+		b.WriteString("\n\n" + Tf("ΠΡΟΣΟΧΗ: %s σε φάκελο cloud. Τα ξεκλείδωτα έχουν ΗΔΗ ανέβει· μετά το κλείδωμα άδειασε τον κάδο και το ιστορικό εκδόσεων στη σελίδα του cloud. Εκεί τα κλειδωμένα παίρνουν ουδέτερο όνομα (zzip-…), για να μη φαίνεται το όνομα του εγγράφου.",
+			Tn(inCloud, "%d αρχείο είναι", "%d αρχεία είναι")))
 	}
 	if del {
-		b.WriteString("\n\nΤα ξεκλείδωτα πρωτότυπα θα ΣΒΗΣΤΟΥΝ αφού επαληθευτεί κάθε κλείδωμα.")
+		b.WriteString("\n\n" + T("Τα ξεκλείδωτα πρωτότυπα θα ΣΒΗΣΤΟΥΝ αφού επαληθευτεί κάθε κλείδωμα."))
 	} else {
-		b.WriteString("\n\nΤα ξεκλείδωτα πρωτότυπα μένουν όπως είναι.")
+		b.WriteString("\n\n" + T("Τα ξεκλείδωτα πρωτότυπα μένουν όπως είναι."))
 	}
 	return b.String()
 }

@@ -170,7 +170,7 @@ func TestRelockSummary(t *testing.T) {
 		t.Fatal("nothing to say")
 	}
 	s := relockSummary(core.RelockReport{Shredded: []string{"a"}, WrittenBack: []string{"b"}, Kept: []core.KeptFile{{Path: `C:\x.docx`, Reason: "είναι ανοιχτό"}}, Waiting: 3, Gone: []string{`C:\out\old.docx`}, Moved: []string{"m"}}, 1)
-	for _, w := range []string{`C:\out\old.docx`, "1 αρχεία δεν βρέθηκαν", "μετονομαστεί", "3 ξεκλείδωτα αρχεία από προηγούμενη", "Ξανακλειδώθηκαν 2", "1 με αλλαγές", `C:\x.docx: είναι ανοιχτό`, "ΔΕΝ κλειδώθηκαν", "1 ανοιχτά"} {
+	for _, w := range []string{`C:\out\old.docx`, "1 αρχείο δεν βρέθηκε", "μετονομαστεί", "3 ξεκλείδωτα αρχεία από προηγούμενη", "Ξανακλειδώθηκαν 2", "1 με αλλαγές", `C:\x.docx: είναι ανοιχτό`, "ΔΕΝ κλειδώθηκε", "1 ανοιχτό"} {
 		if !strings.Contains(s, w) {
 			t.Errorf("missing %q in %q", w, s)
 		}
@@ -265,7 +265,7 @@ func TestNewFilesAtSessionEnd(t *testing.T) {
 		t.Fatal(newFilesListText([]core.NewFile{nf}, true))
 	}
 	r := newFilesResult(true, []string{`C:\out\έκθεση (1).docx.zzip`}, kept)
-	if !strings.Contains(r, "Κλειδώθηκαν 1") || !strings.Contains(r, "έμειναν ως έχουν") || !strings.Contains(r, "είναι ανοιχτό") {
+	if !strings.Contains(r, "Κλειδώθηκε 1") || !strings.Contains(r, "έμεινε ως έχει") || !strings.Contains(r, "είναι ανοιχτό") {
 		t.Fatal(r)
 	}
 	if r := newFilesResult(false, nil, nil); !strings.Contains(r, "Δεν σβήστηκε") {

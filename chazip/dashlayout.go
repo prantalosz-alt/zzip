@@ -391,10 +391,10 @@ func buildDash(v *dashView, w int, scale, fs float64, hover string, m *textMeasu
 // header: title, date, the range switch and the primary pill (wrapping when narrow).
 func (b *dashBuilder) header(y float64) float64 {
 	sc, v := b.sc, b.v
-	th := b.text("Επισκόπηση", dfTitle, cInk, 0, y, b.W, alignLeft)
+	th := b.text(T(pgOverview), dfTitle, cInk, 0, y, b.W, alignLeft)
 	dh := b.text(dateLineGR(v.Now), dfDate, cMuted, 0, y+th+2*sc, b.W, alignLeft)
 	leftH := th + 2*sc + dh
-	leftW := math.Max(b.tw(dfTitle, "Επισκόπηση"), b.tw(dfDate, dateLineGR(v.Now)))
+	leftW := math.Max(b.tw(dfTitle, T(pgOverview)), b.tw(dfDate, dateLineGR(v.Now)))
 	if v.VersionLine != "" { // «Zzip 2.4.0 · ενημερωμένο»: the version is always in sight
 		vh := b.text(v.VersionLine, dfDate, cMuted, 0, y+leftH+2*sc, b.W, alignLeft)
 		leftH += 2*sc + vh
@@ -406,13 +406,13 @@ func (b *dashBuilder) header(y float64) float64 {
 	var segW []float64
 	segTotal := 6 * sc
 	for _, n := range rangeNames {
-		sw := math.Ceil(b.tw(dfBtn, n) + 2*segPad)
+		sw := math.Ceil(b.tw(dfBtn, T(n)) + 2*segPad)
 		segW = append(segW, sw)
 		segTotal += sw
 	}
-	label, icon := "Ξεκίνα συνεδρία", iconUnlock
+	label, icon := T("Ξεκίνα συνεδρία"), iconUnlock
 	if v.SessionActive {
-		label, icon = "Κλείδωμα όλων", iconLock
+		label, icon = T("Κλείδωμα όλων"), iconLock
 	}
 	primW := b.pillWidth(label, true)
 
@@ -449,7 +449,7 @@ func (b *dashBuilder) header(y float64) float64 {
 		if sel || b.hov(id) {
 			col = cDashInk
 		}
-		b.text(n, dfBtn, col, sx, segY+(h-b.lh(dfBtn))/2, sw, alignCenter)
+		b.text(T(n), dfBtn, col, sx, segY+(h-b.lh(dfBtn))/2, sw, alignCenter)
 		b.hit(id, frect{sx, segY, sw, h})
 		x += sw
 	}
@@ -486,7 +486,7 @@ func (b *dashBuilder) hero(y0 float64) float64 {
 		leftW = iw - 32*sc - math.Max(kvMin, math.Min(iw*0.46, 380*sc))
 	}
 
-	lab := b.text("ΒΑΘΜΟΣ ΠΡΟΣΤΑΣΙΑΣ", dfMono, mono, x0, y, leftW, alignLeft)
+	lab := b.text(T("ΒΑΘΜΟΣ ΠΡΟΣΤΑΣΙΑΣ"), dfMono, mono, x0, y, leftW, alignLeft)
 	ny := y + lab + 4*sc
 	nh := b.text(num, dfHero, cDashInk, x0, ny, numW+2, alignLeft)
 	base := ny + b.m.ascent(dfHero, b.px(dfHero))
@@ -539,15 +539,15 @@ func (b *dashBuilder) hero(y0 float64) float64 {
 	y += 20 * sc
 	b.hairline(x0, y, iw)
 	y += 16 * sc
-	title := "ΔΡΑΣΤΗΡΙΟΤΗΤΑ · " + grCaps(rangeNames[v.Range])
+	title := Tf("ΔΡΑΣΤΗΡΙΟΤΗΤΑ · %s", grCaps(T(rangeNames[v.Range])))
 	tw := b.tw(dfMono, title)
 	legend := []struct {
 		col color.RGBA
 		s   string
 	}{
-		{cDashInk, fmt.Sprintf("Κλειδώματα %d", v.Totals[0])},
-		{cDashDot2, fmt.Sprintf("Ξεκλειδώματα %d", v.Totals[1])},
-		{cDashDot3, fmt.Sprintf("Διαγραφές %d", v.Totals[2])},
+		{cDashInk, Tf("Κλειδώματα %d", v.Totals[0])},
+		{cDashDot2, Tf("Ξεκλειδώματα %d", v.Totals[1])},
+		{cDashDot3, Tf("Διαγραφές %d", v.Totals[2])},
 	}
 	dotR := 3.5 * sc
 	legW := 0.0
@@ -596,7 +596,7 @@ func (b *dashBuilder) hero(y0 float64) float64 {
 				lab = fmt.Sprintf("%02d", i)
 			}
 		case range7:
-			lab = grWeekdayShort[t.Weekday()]
+			lab = grWeekdayShort(t.Weekday())
 		case range30:
 			if (len(v.Buckets)-1-i)%5 == 0 {
 				lab = fmt.Sprint(t.Day())
@@ -616,7 +616,7 @@ func (b *dashBuilder) hero(y0 float64) float64 {
 
 	// «ΤΩΡΑ hh:mm»
 	nx := x0 + v.NowPos*d.pitchX
-	nowLabel := fmt.Sprintf("ΤΩΡΑ %02d:%02d", v.Now.Hour(), v.Now.Minute())
+	nowLabel := Tf("ΤΩΡΑ %02d:%02d", v.Now.Hour(), v.Now.Minute())
 	nw := math.Ceil(b.tw(dfMono, nowLabel) + 14*sc)
 	npx := math.Max(x0, math.Min(nx-nw/2, x0+iw-nw))
 	pillY := y
@@ -634,7 +634,7 @@ func (b *dashBuilder) hero(y0 float64) float64 {
 		bk := v.Buckets[hoverCol]
 		t1, t2 := bucketLabel(bk, v.Range), bucketDetail(bk)
 		if bk.future {
-			t2 = "δεν έχει έρθει ακόμα"
+			t2 = T("δεν έχει έρθει ακόμα")
 		}
 		tw := math.Ceil(math.Max(b.tw(dfSemi, t1), b.tw(dfSmall, t2)) + 20*sc)
 		th := math.Ceil(b.lh(dfSemi) + b.lh(dfSmall) + 14*sc)
@@ -724,10 +724,10 @@ func (b *dashBuilder) protection(x0, y0, w float64) float64 {
 			ok++
 		}
 	}
-	th := b.text("Προστασία", dfCardTitle, cDashInk, x0+P, y, w-2*P, alignLeft)
-	cnt := fmt.Sprintf("%d από %d εντάξει", ok, len(v.Rows))
+	th := b.text(T("Προστασία"), dfCardTitle, cDashInk, x0+P, y, w-2*P, alignLeft)
+	cnt := Tf("%d από %d εντάξει", ok, len(v.Rows))
 	cw := b.tw(dfSmall, cnt) + 2
-	if b.tw(dfCardTitle, "Προστασία")+16*sc+cw <= w-2*P {
+	if b.tw(dfCardTitle, T("Προστασία"))+16*sc+cw <= w-2*P {
 		b.text(cnt, dfSmall, cMuted, x0+w-P-cw, y+(th-b.lh(dfSmall))/2, cw, alignRight)
 	}
 	y += th + 8*sc
@@ -744,7 +744,7 @@ func (b *dashBuilder) protection(x0, y0, w float64) float64 {
 	right := ix + iw - 8*sc - chev
 	widest := 0.0
 	for _, r := range v.Rows {
-		widest = math.Max(widest, math.Ceil(chipH+b.tw(dfChip, dashStatusText[r.Status])+8*sc))
+		widest = math.Max(widest, math.Ceil(chipH+b.tw(dfChip, T(dashStatusText[r.Status]))+8*sc))
 	}
 	minText := 170 * sc * b.fs
 	mode := 0
@@ -756,7 +756,7 @@ func (b *dashBuilder) protection(x0, y0, w float64) float64 {
 	}
 	for i, r := range v.Rows {
 		id := "row:" + r.ID
-		chipW := math.Ceil(chipH + b.tw(dfChip, dashStatusText[r.Status]) + 8*sc)
+		chipW := math.Ceil(chipH + b.tw(dfChip, T(dashStatusText[r.Status])) + 8*sc)
 		textR := right - 12*sc
 		switch mode {
 		case 0:
@@ -792,7 +792,7 @@ func (b *dashBuilder) protection(x0, y0, w float64) float64 {
 		st := r.Status
 		_, fg, _ := statusColors(st)
 		b.op(func(c *canvas) { drawChip(c, cx, cy, chipW, chipH, st, sc) })
-		b.text(dashStatusText[st], dfChip, fg, cx+chipH*0.78, cy+(chipH-b.lh(dfChip))/2, chipW-chipH*0.78-4*sc, alignLeft)
+		b.text(T(dashStatusText[st]), dfChip, fg, cx+chipH*0.78, cy+(chipH-b.lh(dfChip))/2, chipW-chipH*0.78-4*sc, alignLeft)
 		if mode == 0 {
 			vals := v.Sparks[r.ID]
 			sx, sy := right-widest-12*sc-sparkW, y+(rowH-sparkH)/2
@@ -820,7 +820,7 @@ func (b *dashBuilder) needs(x0, y0, w float64) float64 {
 	y := y0 + P - 2*sc
 	iw := w - 2*P
 	x := x0 + P
-	y += b.text(fmt.Sprintf("Χρειάζεσαι εσύ (%d)", len(v.Needs)), dfCardTitle, cDashInk, x, y, iw, alignLeft) + 10*sc
+	y += b.text(Tf("Χρειάζεσαι εσύ (%d)", len(v.Needs)), dfCardTitle, cDashInk, x, y, iw, alignLeft) + 10*sc
 	if len(v.Needs) == 0 {
 		d := math.Round(30 * sc)
 		cy := y + d/2
@@ -830,8 +830,8 @@ func (b *dashBuilder) needs(x0, y0, w float64) float64 {
 			drawIcon(c, iconCheck, x+d/2, cy, d*0.32, darken(ok, 0.2), rgb(0xE3, 0xF6, 0xEA))
 		})
 		tx := x + d + 12*sc
-		h := b.text("Τίποτα δεν περιμένει από σένα", dfSemi, cDashInk, tx, y, x+iw-tx, alignLeft)
-		h += 2*sc + b.lines("Όταν κάτι χρειάζεται την προσοχή σου, θα εμφανιστεί εδώ.", dfSmall, cMuted, tx, y+h+2*sc, x+iw-tx, 3, 1*sc)
+		h := b.text(T("Τίποτα δεν περιμένει από σένα"), dfSemi, cDashInk, tx, y, x+iw-tx, alignLeft)
+		h += 2*sc + b.lines(T("Όταν κάτι χρειάζεται την προσοχή σου, θα εμφανιστεί εδώ."), dfSmall, cMuted, tx, y+h+2*sc, x+iw-tx, 3, 1*sc)
 		y += math.Max(d, h) + P
 	} else {
 		for i, n := range v.Needs {
@@ -842,7 +842,7 @@ func (b *dashBuilder) needs(x0, y0, w float64) float64 {
 			gain := ""
 			gw := 0.0
 			if n.Gain > 0 {
-				gain = fmt.Sprintf("+%d ΜΟΝΑΔΕΣ", n.Gain)
+				gain = Tn(n.Gain, "+%d ΜΟΝΑΔΑ", "+%d ΜΟΝΑΔΕΣ")
 				gw = b.tw(dfMono, gain) + 2
 			}
 			tw := iw
@@ -858,10 +858,10 @@ func (b *dashBuilder) needs(x0, y0, w float64) float64 {
 			pw := b.pillWidth(n.Button, false)
 			b.pill("need:"+n.ID, n.Button, -1, true, x, y)
 			lx, ly := x+pw+8*sc, y
-			if lx+b.pillWidth("Αργότερα", false) > x+iw {
+			if lx+b.pillWidth(T("Αργότερα"), false) > x+iw {
 				lx, ly = x, y+b.btnH()+8*sc
 			}
-			b.pill("snooze:"+n.ID, "Αργότερα", -1, false, lx, ly)
+			b.pill("snooze:"+n.ID, T("Αργότερα"), -1, false, lx, ly)
 			y = ly + b.btnH() + 14*sc
 		}
 		y += P - 14*sc
@@ -872,9 +872,9 @@ func (b *dashBuilder) needs(x0, y0, w float64) float64 {
 }
 
 func (b *dashBuilder) footnote(y float64) float64 {
-	s := "Η δραστηριότητα καταγράφεται μόνο ως αριθμοί ανά ώρα, χωρίς ονόματα αρχείων, κρυπτογραφημένη για τον λογαριασμό σου των Windows, για 30 ημέρες. Απενεργοποίηση στις Ρυθμίσεις."
+	s := T("Η δραστηριότητα καταγράφεται μόνο ως αριθμοί ανά ώρα, χωρίς ονόματα αρχείων, κρυπτογραφημένη για τον λογαριασμό σου των Windows, για 30 ημέρες. Απενεργοποίηση στις Ρυθμίσεις.")
 	if !b.v.LogOn {
-		s = "Η «Καταγραφή δραστηριότητας (μόνο αριθμοί)» είναι ανενεργή: το γράφημα μένει κενό. Ενεργοποίηση στις Ρυθμίσεις."
+		s = T("Η «Καταγραφή δραστηριότητας (μόνο αριθμοί)» είναι ανενεργή: το γράφημα μένει κενό. Ενεργοποίηση στις Ρυθμίσεις.")
 	}
 	return y + b.lines(s, dfSmall, cMuted, 4*b.sc, y, b.W-8*b.sc, 6, 1*b.sc)
 }

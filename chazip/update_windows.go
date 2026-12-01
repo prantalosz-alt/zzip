@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -113,11 +112,11 @@ func (a *app) afterUpdateStartup(justUpdated bool) {
 		os.Remove(exe + ".new")
 	}
 	if justUpdated && a.tray != nil {
-		a.tray.ShowInfo(appName, "Το Zzip ενημερώθηκε στην έκδοση "+appVersion+".")
+		a.tray.ShowInfo(appName, Tf("Το Zzip ενημερώθηκε στην έκδοση %s.", appVersion))
 	}
 	if v := getSetting("UpdatedTo"); v != "" && v == appVersion {
 		setSetting("UpdatedTo", "")
-		a.setStatus("Το Zzip ενημερώθηκε αυτόματα στην έκδοση " + appVersion + ". Δες τι άλλαξε στο «Σχετικά».")
+		a.setStatus(Tf("Το Zzip ενημερώθηκε αυτόματα στην έκδοση %s. Δες τι άλλαξε στο «Σχετικά».", appVersion))
 	}
 }
 
@@ -152,13 +151,16 @@ func (a *app) updateTick(t float64) {
 // checkUpdateNow: the button in «Σχετικά».
 func (a *app) checkUpdateNow() {
 	if a.updating {
-		a.setStatus("Ο έλεγχος για ενημέρωση τρέχει ήδη…")
+		a.setStatus(T("Ο έλεγχος για ενημέρωση τρέχει ήδη…"))
 		return
 	}
 	a.updating = true
-	a.setStatus("Έλεγχος για νέα έκδοση…")
+	a.setStatus(T("Έλεγχος για νέα έκδοση…"))
 	safeGoRecover("update-now", func() {
-		a.mw.Synchronize(func() { a.updating = false; a.setStatus("Ο έλεγχος για ενημέρωση απέτυχε.") })
+		a.mw.Synchronize(func() {
+			a.updating = false
+			a.setStatus(T("Ο έλεγχος για ενημέρωση απέτυχε."))
+		})
 	}, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
@@ -169,9 +171,9 @@ func (a *app) checkUpdateNow() {
 			switch {
 			case err != nil:
 				a.setStatus("")
-				walk.MsgBox(a.mw, appName, "Δεν έγινε έλεγχος για ενημέρωση: "+err.Error(), walk.MsgBoxIconWarning)
+				walk.MsgBox(a.mw, appName, Tf("Δεν έγινε έλεγχος για ενημέρωση: %s", errText(err)), walk.MsgBoxIconWarning)
 			case !installed:
-				a.setStatus("Έχεις την πιο πρόσφατη έκδοση (" + appVersion + ").")
+				a.setStatus(Tf("Έχεις την πιο πρόσφατη έκδοση (%s).", appVersion))
 			default:
 				a.finishUpdate(msg)
 			}
@@ -201,7 +203,7 @@ func (a *app) runUpdate(ctx context.Context) (msg string, installed bool, err er
 		}
 	}
 	if err := installExe(dl, m.SHA256); err != nil {
-		return "", false, fmt.Errorf("η νέα έκδοση κατέβηκε αλλά δεν μπήκε στη θέση της (%v). Κατέβασέ την χειροκίνητα", err)
+		return "", false, errors.New(Tf("η νέα έκδοση κατέβηκε αλλά δεν μπήκε στη θέση της (%s). Κατέβασέ την χειροκίνητα", errText(err)))
 	}
 	os.Remove(dl)
 	setSetting("UpdatedTo", m.Version)
@@ -212,9 +214,9 @@ func (a *app) runUpdate(ctx context.Context) (msg string, installed bool, err er
 		}
 		k.Close()
 	}
-	msg = "Το Zzip ενημερώθηκε στην έκδοση " + m.Version + "."
+	msg = Tf("Το Zzip ενημερώθηκε στην έκδοση %s.", m.Version)
 	if notes := strings.TrimSpace(m.Notes); notes != "" {
-		msg += "\n\nΤι αλλάζει:\n" + notes
+		msg = Tf("%s\n\nΤι αλλάζει:\n%s", msg, notes)
 	}
 	return msg, true, nil
 }
@@ -223,7 +225,7 @@ func (a *app) runUpdate(ctx context.Context) (msg string, installed bool, err er
 func installExe(newExe, wantSHA string) error {
 	exe := exePath()
 	if exe == "" {
-		return errors.New("άγνωστη θέση προγράμματος")
+		return errors.New(T("άγνωστη θέση προγράμματος"))
 	}
 	staged := exe + ".new"
 	in, err := os.Open(newExe)
@@ -284,8 +286,9 @@ func (a *app) finishUpdate(msg string) {
 			return
 		}
 	}
-	a.setStatus(strings.SplitN(msg, "\n", 2)[0] + " Η νέα έκδοση ξεκινά την επόμενη φορά που θα ανοίξεις το Zzip.")
+	first := strings.SplitN(msg, "\n", 2)[0]
+	a.setStatus(Tf("%s Η νέα έκδοση ξεκινά την επόμενη φορά που θα ανοίξεις το Zzip.", first))
 	if a.tray != nil {
-		a.tray.ShowInfo(appName, strings.SplitN(msg, "\n", 2)[0]+" Ισχύει από το επόμενο άνοιγμα.")
+		a.tray.ShowInfo(appName, Tf("%s Ισχύει από το επόμενο άνοιγμα.", first))
 	}
 }

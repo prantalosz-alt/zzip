@@ -7,7 +7,6 @@ package main
 // (ui_preview_test.go) into PNG files, from the same layout code.
 
 import (
-	"fmt"
 	"image/color"
 	"math"
 	"strconv"
@@ -509,7 +508,7 @@ func uiBannerScene(bn bannerSpec, w int, sc, fs float64, m *textMeasure) *uiScen
 		tw -= cw + 12*sc
 	}
 	y := pad
-	y += b.mono("Κλειδωμένο αρχείο Zzip", tx, y, tw) + 3*sc
+	y += b.mono(T("Κλειδωμένο αρχείο Zzip"), tx, y, tw) + 3*sc
 	nameY := y
 	y += b.text(bn.Name, dfSemi, uiInk, tx, y, tw, alignLeft) + 2*sc
 	y += b.lines(bn.Meta, dfSmall, uiMuted, tx, y, b.W-tx-pad, 2, alignLeft)
@@ -563,12 +562,12 @@ func uiEmptyScene(icon int, title, sub string, w int, bg color.RGBA, sc, fs floa
 // uiStepsHead: «ΒΗΜΑΤΑ» and «1 από 3 έγιναν» over a progress track.
 func uiStepsHead(label string, done, total int, w int, sc, fs float64, m *textMeasure) *uiScene {
 	b := newUIB(w, uiCard, sc, fs, m)
-	cnt := fmt.Sprintf("%d από %d έγιναν", done, total)
+	cnt := Tf("%d από %d έγιναν", done, total)
 	switch done {
 	case 0:
-		cnt = "κανένα δεν έγινε ακόμα"
+		cnt = T("κανένα δεν έγινε ακόμα")
 	case 1:
-		cnt = fmt.Sprintf("1 από %d έγινε", total)
+		cnt = Tf("1 από %d έγινε", total)
 	}
 	cntW := b.tw(dfSmall, cnt) + 2
 	lw := b.W - cntW - 12*sc

@@ -11,7 +11,7 @@ import (
 func TestPwVaultRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "passwords.zzip")
-	pw := "correct horse battery staple 2026!"
+	pw := "Kx9#mQ2$vL7!pR4@wZ8&nB-Ψω-vault"
 	v, err := CreatePwVault(p, pw, fast)
 	if err != nil {
 		t.Fatal(err)
@@ -103,22 +103,22 @@ func TestSafeURL(t *testing.T) {
 
 func TestPwVaultChangePassword(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "v.zzip")
-	v, err := CreatePwVault(p, "correct horse battery staple 2026!", fast)
+	v, err := CreatePwVault(p, "Kx9#mQ2$vL7!pR4@wZ8&nB-Ψω-vault", fast)
 	if err != nil {
 		t.Fatal(err)
 	}
 	v.Upsert(PwEntry{Title: "x", Password: "y"})
 	v.Save()
-	if err := v.ChangePassword("another very long master pass 99#", fast); err != nil {
+	if err := v.ChangePassword("Tq7%hN3^yB6*cX1(eM5)uS8-Ωδ", fast); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := OpenPwVault(p, "correct horse battery staple 2026!"); err == nil {
+	if _, err := OpenPwVault(p, "Kx9#mQ2$vL7!pR4@wZ8&nB-Ψω-vault"); err == nil {
 		t.Fatal("old password still opens")
 	}
 	if _, err := os.Stat(p + ".bak"); err == nil {
 		t.Fatal("old-password backup kept")
 	}
-	w, err := OpenPwVault(p, "another very long master pass 99#")
+	w, err := OpenPwVault(p, "Tq7%hN3^yB6*cX1(eM5)uS8-Ωδ")
 	if err != nil || len(w.Entries) != 1 {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestPwVaultChangePassword(t *testing.T) {
 	if err := w.Save(); err != nil { // the new key works for later saves too
 		t.Fatal(err)
 	}
-	if _, err := OpenPwVault(p, "another very long master pass 99#"); err != nil {
+	if _, err := OpenPwVault(p, "Tq7%hN3^yB6*cX1(eM5)uS8-Ωδ"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -148,14 +148,14 @@ func TestImportCSVStrict(t *testing.T) {
 
 func TestPwVaultLockDuringChange(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "v.zzip")
-	v, _ := CreatePwVault(p, "correct horse battery staple 2026!", fast)
+	v, _ := CreatePwVault(p, "Kx9#mQ2$vL7!pR4@wZ8&nB-Ψω-vault", fast)
 	v.Upsert(PwEntry{Title: "keep me", Password: "x"})
 	v.Save()
 	v.Lock() // locked before the change finishes
-	if err := v.ChangePassword("another very long master pass 99#", fast); err == nil {
+	if err := v.ChangePassword("Tq7%hN3^yB6*cX1(eM5)uS8-Ωδ", fast); err == nil {
 		t.Fatal("changed a locked vault")
 	}
-	w, err := OpenPwVault(p, "correct horse battery staple 2026!")
+	w, err := OpenPwVault(p, "Kx9#mQ2$vL7!pR4@wZ8&nB-Ψω-vault")
 	if err != nil || len(w.Entries) != 1 {
 		t.Fatal("vault damaged", err)
 	}

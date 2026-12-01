@@ -315,7 +315,7 @@ func readCVConfig(dir string) (*cvConfig, error) {
 		return nil, bad
 	}
 	if c.Version != cvVersion {
-		return nil, fmt.Errorf("Μη υποστηριζόμενη έκδοση κρυπτογραφημένου φακέλου (%d)· χρειάζεται νεότερο Zzip", c.Version)
+		return nil, errors.New(msgf("Μη υποστηριζόμενη έκδοση κρυπτογραφημένου φακέλου (%d)· χρειάζεται νεότερο Zzip", c.Version))
 	}
 	if len(c.VaultID) != cvIDLen || len(c.Salt) != saltLen || len(c.Nonce) != chacha20poly1305.NonceSizeX ||
 		len(c.Key) != chacha20poly1305.KeySize+chacha20poly1305.Overhead || !c.params().valid() ||
@@ -630,7 +630,7 @@ func CVCleanPath(p string) (string, error) {
 		return "", nil
 	}
 	if _, err := safeJoin(string(filepath.Separator)+"v", p); err != nil {
-		return "", fmt.Errorf("Μη έγκυρο όνομα: %q", p)
+		return "", errors.New(msgf("Μη έγκυρο όνομα: %q", p))
 	}
 	return path.Clean(p), nil
 }
@@ -686,7 +686,7 @@ func (v *CVault) readMeta(r io.Reader, raw []byte) (head []byte, m cvMeta, metaL
 		return nil, m, 0, sum, ErrNotArchive
 	}
 	if head[4] != cvVersion || head[5] != 0 {
-		return nil, m, 0, sum, fmt.Errorf("Μη υποστηριζόμενη έκδοση αρχείου (%d)", head[4])
+		return nil, m, 0, sum, errors.New(msgf("Μη υποστηριζόμενη έκδοση αρχείου (%d)", head[4]))
 	}
 	n := binary.BigEndian.Uint32(head[30:34])
 	if n < chacha20poly1305.Overhead || n > cvMaxMeta {
@@ -1024,7 +1024,7 @@ func (v *CVault) Refresh(ctx context.Context) error {
 	}
 	for _, e := range top {
 		if n := e.Name(); n != cvConfigName && n != cvDataDir && n != cvManDir && !cvIgnore(n) {
-			probs = append(probs, CVProblem{n, "άγνωστο αρχείο ή φάκελος (αγνοήθηκε)"})
+			probs = append(probs, CVProblem{n, msg("άγνωστο αρχείο ή φάκελος (αγνοήθηκε)")})
 		}
 	}
 	buckets, err := os.ReadDir(filepath.Join(v.Dir, cvDataDir))
@@ -1037,7 +1037,7 @@ func (v *CVault) Refresh(ctx context.Context) error {
 			continue
 		}
 		if _, herr := hex.DecodeString(bn); !b.IsDir() || len(bn) != 2 || herr != nil || strings.ToLower(bn) != bn {
-			probs = append(probs, CVProblem{cvDataDir + "/" + bn, "άγνωστο αρχείο ή φάκελος (αγνοήθηκε)"})
+			probs = append(probs, CVProblem{cvDataDir + "/" + bn, msg("άγνωστο αρχείο ή φάκελος (αγνοήθηκε)")})
 			continue
 		}
 		files, err := os.ReadDir(filepath.Join(v.Dir, cvDataDir, bn))
@@ -1056,12 +1056,12 @@ func (v *CVault) Refresh(ctx context.Context) error {
 			}
 			raw, conflict, ok := cvParseName(name)
 			if !ok || fe.IsDir() {
-				probs = append(probs, CVProblem{rel, "άγνωστο αρχείο (αγνοήθηκε)"})
+				probs = append(probs, CVProblem{rel, msg("άγνωστο αρχείο (αγνοήθηκε)")})
 				continue
 			}
 			seen[cvB32.EncodeToString(raw)] = true
 			if hex.EncodeToString(raw[:1]) != bn {
-				probs = append(probs, CVProblem{rel, "σε λάθος υποφάκελο: μετακινήθηκε ή αντικαταστάθηκε (αγνοήθηκε)"})
+				probs = append(probs, CVProblem{rel, msg("σε λάθος υποφάκελο: μετακινήθηκε ή αντικαταστάθηκε (αγνοήθηκε)")})
 				continue
 			}
 			if o := old[rel]; o != nil {
@@ -1072,9 +1072,9 @@ func (v *CVault) Refresh(ctx context.Context) error {
 			}
 			r, err := v.loadRec(rel, raw, conflict)
 			if err != nil {
-				reason := "δεν αποκρυπτογραφείται: αλλοιωμένο ή από άλλον φάκελο (αγνοήθηκε)"
+				reason := msg("δεν αποκρυπτογραφείται: αλλοιωμένο ή από άλλον φάκελο (αγνοήθηκε)")
 				if errors.Is(err, ErrTruncated) {
-					reason = "ελλιπές: ίσως συγχρονίζεται ακόμα ή κόπηκε (αγνοήθηκε)"
+					reason = msg("ελλιπές: ίσως συγχρονίζεται ακόμα ή κόπηκε (αγνοήθηκε)")
 				}
 				probs = append(probs, CVProblem{rel, reason})
 				continue
@@ -1311,7 +1311,7 @@ func (v *CVault) writeNew(ctx context.Context, p string, dir bool, size int64, m
 func (v *CVault) WriteFile(ctx context.Context, p string, data []byte) (CVEntry, error) {
 	p, err := CVCleanPath(p)
 	if err != nil || p == "" {
-		return CVEntry{}, fmt.Errorf("Μη έγκυρο όνομα: %q", p)
+		return CVEntry{}, errors.New(msgf("Μη έγκυρο όνομα: %q", p))
 	}
 	if err := v.begin(); err != nil {
 		return CVEntry{}, err
@@ -1332,7 +1332,7 @@ func (v *CVault) WriteFile(ctx context.Context, p string, data []byte) (CVEntry,
 func (v *CVault) MkDir(p string) error {
 	p, err := CVCleanPath(p)
 	if err != nil || p == "" {
-		return fmt.Errorf("Μη έγκυρο όνομα: %q", p)
+		return errors.New(msgf("Μη έγκυρο όνομα: %q", p))
 	}
 	if err := v.begin(); err != nil {
 		return err
@@ -1368,7 +1368,7 @@ func (v *CVault) ReadAll(ctx context.Context, file string, max int64) ([]byte, C
 		return nil, CVEntry{}, err
 	}
 	if fresh.Size > max {
-		return nil, CVEntry{}, fmt.Errorf("%w (πάνω από %d MB)", ErrEntryTooBig, max>>20)
+		return nil, CVEntry{}, fmt.Errorf("%w %s", ErrEntryTooBig, msgf("(πάνω από %d MB)", max>>20))
 	}
 	f, cr, err := v.openRec(fresh)
 	if err != nil {
@@ -1462,7 +1462,7 @@ func (v *CVault) Move(ctx context.Context, oldPath, file, newPath string) (int, 
 		return 0, err
 	}
 	if newPath, err = CVCleanPath(newPath); err != nil || newPath == "" || (oldPath == "" && file == "") {
-		return 0, fmt.Errorf("Μη έγκυρο όνομα: %q", newPath)
+		return 0, errors.New(msgf("Μη έγκυρο όνομα: %q", newPath))
 	}
 	if err := v.begin(); err != nil {
 		return 0, err
@@ -1626,7 +1626,7 @@ func (v *CVault) Delete(p, file string) (int, error) {
 	} else {
 		var err error
 		if p, err = CVCleanPath(p); err != nil || p == "" {
-			return 0, fmt.Errorf("Μη έγκυρο όνομα: %q", p)
+			return 0, errors.New(msgf("Μη έγκυρο όνομα: %q", p))
 		}
 		list = v.targets(p)
 	}
@@ -1677,13 +1677,13 @@ func (v *CVault) Export(ctx context.Context, files []string, base, dest string, 
 		rel := r.Path
 		if base != "" {
 			if !cvUnder(rel, base) {
-				return out, fmt.Errorf("το %q δεν είναι μέσα στο %q", rel, base)
+				return out, errors.New(msgf("το %q δεν είναι μέσα στο %q", rel, base))
 			}
 			rel = rel[len(base)+1:]
 		}
 		if r.conflict {
 			ext := path.Ext(rel)
-			rel = strings.TrimSuffix(rel, ext) + " (διένεξη)" + ext
+			rel = strings.TrimSuffix(rel, ext) + msg(" (διένεξη)") + ext
 		}
 		target, err := safeJoin(dest, rel)
 		if err != nil {

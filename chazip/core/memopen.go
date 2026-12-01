@@ -72,7 +72,7 @@ func ReadEntry(ctx context.Context, archive, password, name string, max int64) (
 		th, err := tr.Next()
 		if err == io.EOF {
 			if data == nil {
-				return nil, nil, fmt.Errorf("Δεν βρέθηκε το %q μέσα στο αρχείο", name)
+				return nil, nil, errors.New(msgf("Δεν βρέθηκε το %q μέσα στο αρχείο", name))
 			}
 			if err := finish(); err != nil { // the whole archive must be authentic
 				Zero(data)
@@ -92,7 +92,7 @@ func ReadEntry(ctx context.Context, archive, password, name string, max int64) (
 			return nil, nil, ErrDuplicateEntry
 		}
 		if th.Size < 0 || th.Size > max {
-			return nil, nil, fmt.Errorf("%w (πάνω από %d MB)", ErrEntryTooBig, max>>20)
+			return nil, nil, fmt.Errorf("%w %s", ErrEntryTooBig, msgf("(πάνω από %d MB)", max>>20))
 		}
 		buf := make([]byte, th.Size)
 		if _, err := io.ReadFull(tr, buf); err != nil {
@@ -199,7 +199,7 @@ func ReplaceEntryBytesID(ctx context.Context, archive, password, name string, da
 	found := false
 	for {
 		if ctx.Err() != nil {
-			return nil, errors.New("Ακυρώθηκε")
+			return nil, ErrCancelled
 		}
 		th, err := tr.Next()
 		if err == io.EOF {
@@ -234,7 +234,7 @@ func ReplaceEntryBytesID(ctx context.Context, archive, password, name string, da
 		return nil, err
 	}
 	if !found {
-		return nil, fmt.Errorf("Δεν βρέθηκε το %q μέσα στο αρχείο", name)
+		return nil, errors.New(msgf("Δεν βρέθηκε το %q μέσα στο αρχείο", name))
 	}
 	for _, c := range []io.Closer{tw, zw, enc} {
 		if err := c.Close(); err != nil {
@@ -261,7 +261,7 @@ func ReplaceEntryBytesID(ctx context.Context, archive, password, name string, da
 	}
 	f = nil
 	if ctx.Err() != nil { // closed or panic key meanwhile: the old archive stays
-		return nil, errors.New("Ακυρώθηκε")
+		return nil, ErrCancelled
 	}
 	closeFn() // release the old archive before replacing it (Windows locks open files)
 	if err := os.Rename(tmp, archive); err != nil {

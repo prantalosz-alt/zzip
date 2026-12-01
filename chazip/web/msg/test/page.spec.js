@@ -59,6 +59,8 @@ async function unlock(p, pw, expect) {
     await visible(p, "unlock");
     if ((await p.evaluate(() => location.hash)) !== "") fail("the fragment was not cleared");
     if ((await p.evaluate(() => history.length)) !== 1 && (await p.evaluate(() => location.href)).includes("#")) fail("fragment in history");
+    await visible(p, "noexp");
+    if (!(await text(p, "noexp")).includes("δεν λήγει")) fail("inline: no «does not expire» notice");
     await shot(p, "locked");
     await unlock(p, "wrong words here and there", "bad");
     if (!(await text(p, "msg")).includes("Λάθος κωδικός")) fail("wrong password not reported");
@@ -73,6 +75,7 @@ async function unlock(p, pw, expect) {
     log.push("inline unlock (Argon2 128 MiB + AES-GCM, desktop): " + (Date.now() - t0) + " ms");
     await visible(p, "view");
     if ((await text(p, "subject")) !== "Συμβόλαιο Ιανουαρίου") fail("subject");
+    if (!(await text(p, "expnote")).includes("όποιος έχει το link και τη φράση")) fail("inline view: no expiry notice");
     if (!(await text(p, "body")).includes("Ο λογαριασμός είναι στο όνομά μου.")) fail("body");
     if ((await p.$eval("#pw", (e) => e.value)) !== "") fail("password left in the field");
     await shot(p, "open", true);
@@ -104,13 +107,16 @@ async function unlock(p, pw, expect) {
     // ---- server mode, one read, attachments; the server is mocked
     p = await newPage(browser, {}, base);
     const blob = fs.readFileSync(spec.serverBlob);
-    let downloads = 0;
-    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "apikey, content-type", "access-control-allow-methods": "GET, OPTIONS" };
+    let downloads = 0, posts = 0;
+    const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "apikey, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" };
     await p.route(SUPA + "/**", async (route) => {
       const r = route.request(), u = new URL(r.url());
       if (r.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+      const id = r.method() === "POST" ? (JSON.parse(r.postData() || "{}").id || "") : u.searchParams.get("id");
+      if (r.method() === "POST") posts++;
       if (u.pathname === "/functions/v1/zzip-send/meta") {
-        if (u.searchParams.get("id") !== spec.serverID || r.headers()["apikey"] === undefined) return route.fulfill({ status: 400, headers: cors });
+        if (r.method() === "POST") return route.fulfill({ status: 405, headers: cors }); // an old server: the page falls back to GET
+        if (id !== spec.serverID || r.headers()["apikey"] === undefined) return route.fulfill({ status: 400, headers: cors });
         return route.fulfill({ status: 200, headers: cors, contentType: "application/json", body: JSON.stringify({ size: blob.length, expiresAt: new Date(Date.now() + 86400e3).toISOString(), remaining: 1 - downloads, ready: true }) });
       }
       if (u.pathname === "/functions/v1/zzip-send/download") {
@@ -124,11 +130,26 @@ async function unlock(p, pw, expect) {
     await p.goto(base + "#s1." + spec.serverID);
     await visible(p, "unlock");
     await visible(p, "oneread");
+    if (!(await p.$eval("#noexp", (e) => e.classList.contains("hide")))) fail("server message shown as never expiring");
     await shot(p, "server");
-    await unlock(p, "not the password at all", "bad");
+    // the last read asks first: «Όχι ακόμα» downloads nothing, «Ναι» downloads once
+    await p.fill("#pw", "not the password at all");
+    await p.click("#go");
+    await visible(p, "confirm");
+    if (!(await text(p, "confirm")).includes("Ανοίγει μόνο μία φορά. Έχεις τη φράση;")) fail("confirm text");
+    await shot(p, "confirm");
+    await p.click("#cno");
+    if (downloads !== 0) fail("downloaded before the confirmation");
+    await p.click("#go");
+    await visible(p, "confirm");
+    await p.click("#cyes");
+    await waitMsg(p, "bad");
     if (downloads !== 1) fail("downloads after a wrong password: " + downloads);
+    if (!(await text(p, "msg")).includes("κρατιέται σε αυτή τη σελίδα")) fail("wrong password: no «kept in the page» note");
     await unlock(p, spec.pw, "ok");
     if (downloads !== 1) fail("the retry downloaded again");
+    if (posts < 2) fail("meta/download did not use POST {id}");
+    if (!(await text(p, "expnote")).startsWith("Λήγει: ")) fail("server view: no expiry time: " + (await text(p, "expnote")));
     const items = await p.$$eval("#att li", (l) => l.map((x) => x.textContent));
     if (items.length !== 3 || !items[2].includes("εκτελέσιμο")) fail("attachments: " + JSON.stringify(items));
     const [dl] = await Promise.all([p.waitForEvent("download"), p.click("#att li:first-child button")]);
@@ -158,6 +179,15 @@ async function unlock(p, pw, expect) {
     await waitMsg(p, "bad");
     await shot(p, "cut");
     if (p.problems.length) fail(p.problems.join("\n"));
+    await p.context().close();
+
+    // ---- framed (clickjacking): nothing but a link to open the page in its own tab
+    p = await newPage(browser, {}, base);
+    await p.setContent("<iframe src='" + base + spec.frag + "'></iframe>");
+    const fr = (await (await p.waitForSelector("iframe")).contentFrame()) || fail("no frame");
+    await fr.waitForSelector(".framed a", { timeout: 30000 });
+    if (await fr.$("main")) fail("framed: the content is still there");
+    if ((await fr.$eval(".framed a", (a) => a.target)) !== "_blank") fail("framed: link target");
     await p.context().close();
 
     // ---- narrow phone and dark mode

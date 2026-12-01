@@ -20,12 +20,8 @@ import (
 	"github.com/lxn/win"
 )
 
-const hiddenExplain = "Ένα αρχείο .zzip με δύο κωδικούς. Ο πρώτος ανοίγει τα «ορατά» αρχεία. Ο δεύτερος ανοίγει τα κρυφά. " +
-	"Χωρίς τον δεύτερο κωδικό δεν φαίνεται αν υπάρχει κρυφό μέρος: όλα τα τέτοια αρχεία μοιάζουν ίδια.\r\n\r\n" +
-	"Μπορείς να φτιάξεις και αρχεία ΧΩΡΙΣ κρυφό μέρος στην ίδια μορφή (άφησε κενή τη λίστα των κρυφών)· έτσι κανείς δεν μπορεί να αποδείξει ποια έχουν.\r\n\r\n" +
-	"Προστατεύει όταν κάποιος σε πιέζει να δώσεις κωδικό: δίνεις τον πρώτο.\r\n\r\n" +
-	"ΔΕΝ προστατεύει από ίχνη έξω από το αρχείο: «Πρόσφατα» των Windows, λίστες του Office, μικρογραφίες, αντίγραφα. Αν ανοίξεις κρυφό αρχείο, καθάρισε μετά τα ίχνη (καρτέλα «Έλεγχος & διαγραφή»). " +
-	"Ένα αρχείο που επεξεργάστηκες δείχνει ότι άλλαξε (όχι όμως τι άλλαξε). Δύο αντίγραφα του ίδιου αρχείου από διαφορετικές στιγμές (ιστορικό εκδόσεων του cloud, αντίγραφα ασφαλείας) δείχνουν ότι άλλαξε το κρυφό μέρος, αν το επεξεργάστηκες. Κοινόχρηστα αρχεία (με ταυτότητα) δεν μπορούν να έχουν κρυφό μέρος."
+// One literal, so that the whole explanation is one catalogue key (T(hiddenExplain)).
+const hiddenExplain = "Ένα αρχείο .zzip με δύο κωδικούς. Ο πρώτος ανοίγει τα «ορατά» αρχεία. Ο δεύτερος ανοίγει τα κρυφά. Χωρίς τον δεύτερο κωδικό δεν φαίνεται αν υπάρχει κρυφό μέρος: όλα τα τέτοια αρχεία μοιάζουν ίδια.\r\n\r\nΜπορείς να φτιάξεις και αρχεία ΧΩΡΙΣ κρυφό μέρος στην ίδια μορφή (άφησε κενή τη λίστα των κρυφών)· έτσι κανείς δεν μπορεί να αποδείξει ποια έχουν.\r\n\r\nΠροστατεύει όταν κάποιος σε πιέζει να δώσεις κωδικό: δίνεις τον πρώτο.\r\n\r\nΔΕΝ προστατεύει από ίχνη έξω από το αρχείο: «Πρόσφατα» των Windows, λίστες του Office, μικρογραφίες, αντίγραφα. Αν ανοίξεις κρυφό αρχείο, καθάρισε μετά τα ίχνη (καρτέλα «Έλεγχος & διαγραφή»). Ένα αρχείο που επεξεργάστηκες δείχνει ότι άλλαξε (όχι όμως τι άλλαξε). Δύο αντίγραφα του ίδιου αρχείου από διαφορετικές στιγμές (ιστορικό εκδόσεων του cloud, αντίγραφα ασφαλείας) δείχνουν ότι άλλαξε το κρυφό μέρος, αν το επεξεργάστηκες. Κοινόχρηστα αρχεία (με ταυτότητα) δεν μπορούν να έχουν κρυφό μέρος."
 
 // pathsSize adds up the sizes of files and folders (links are not followed).
 func pathsSize(paths []string) int64 {
@@ -56,22 +52,22 @@ func strengthText(p1, p2 string) string {
 	n := core.PasswordLen(p1)
 	switch {
 	case n == 0:
-		return "Γράψε κωδικό."
+		return T("Γράψε κωδικό.")
 	case n < core.MinPasswordLen:
-		return fmt.Sprintf("Πολύ μικρός: %d/%d χαρακτήρες", n, core.MinPasswordLen)
+		return Tf("Πολύ μικρός: %d/%d χαρακτήρες", n, core.MinPasswordLen)
 	case p2 != "" && p1 != p2:
-		return "Οι δύο κωδικοί δεν ταιριάζουν"
+		return T("Οι δύο κωδικοί δεν ταιριάζουν")
 	}
 	bits := core.StrengthBits(p1)
 	switch {
 	case bits >= 100:
-		return "Πολύ ισχυρός"
+		return T("Πολύ ισχυρός")
 	case bits >= 75:
-		return "Ισχυρός"
+		return T("Ισχυρός")
 	case bits >= core.MinStrengthBits:
-		return "Αποδεκτός"
+		return T("Αποδεκτός")
 	}
-	return "Αδύναμος (θα απορριφθεί)"
+	return T("Αδύναμος (θα απορριφθεί)")
 }
 
 func (a *app) createHidden() {
@@ -79,7 +75,7 @@ func (a *app) createHidden() {
 		return
 	}
 	if len(a.files) == 0 {
-		a.warn("Πρόσθεσε πρώτα στη σελίδα «Κλείδωμα» τα ορατά αρχεία (αυτά που ανοίγουν με τον πρώτο κωδικό).")
+		a.warn(T("Πρόσθεσε πρώτα στη σελίδα «Κλείδωμα» τα ορατά αρχεία (αυτά που ανοίγουν με τον πρώτο κωδικό)."))
 		return
 	}
 	muted := gdiColor(cMuted)
@@ -98,9 +94,9 @@ func (a *app) createHidden() {
 	refresh := func() {
 		lb.SetModel(append([]string{}, hidden...))
 		hs := pathsSize(hidden)
-		txt := fmt.Sprintf("Κρυφά: %s · χωράνε περίπου έως %s (όσο τα ορατά μετά τη συμπίεση, τουλάχιστον 256 KB).", sizeGR(hs), sizeGR(room))
+		txt := Tf("Κρυφά: %s · χωράνε περίπου έως %s (όσο τα ορατά μετά τη συμπίεση, τουλάχιστον 256 KB).", sizeGR(hs), sizeGR(room))
 		if hs > room {
-			txt = "⚠ " + txt + " Πρόσθεσε ορατά αρχεία ή αφαίρεσε κρυφά."
+			txt = "⚠ " + txt + " " + T("Πρόσθεσε ορατά αρχεία ή αφαίρεσε κρυφά.")
 		}
 		hidLbl.SetText(txt)
 	}
@@ -120,43 +116,43 @@ func (a *app) createHidden() {
 		s1.SetText(strengthText(v1.Text(), v2.Text()))
 		s2.SetText(strengthText(h1.Text(), h2.Text()))
 		if h1.Text() == "" && h2.Text() == "" {
-			s2.SetText("Μόνο αν προσθέσεις κρυφά αρχεία.")
+			s2.SetText(T("Μόνο αν προσθέσεις κρυφά αρχεία."))
 		}
 		if h1.Text() != "" && h1.Text() == v1.Text() {
-			s2.SetText("Πρέπει να είναι διαφορετικός από τον κωδικό των ορατών")
+			s2.SetText(T("Πρέπει να είναι διαφορετικός από τον κωδικό των ορατών"))
 		}
 	}
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:        "Zzip — κρυφή θυρίδα (δύο κωδικοί)",
+		Title:        T("Zzip — κρυφή θυρίδα (δύο κωδικοί)"),
 		CancelButton: &cancel,
 		MinSize:      Size{Width: 700},
 		Layout:       VBox{Margins: Margins{Left: 18, Top: 14, Right: 18, Bottom: 14}, Spacing: 7},
 		Children: []Widget{
-			TextLabel{Text: hiddenExplain, TextColor: muted, MinSize: Size{Width: 650}},
-			secLabel(fmt.Sprintf("1. Ορατά αρχεία: τα %s της σελίδας «Κλείδωμα» (%s)", countGR(len(visible), "στοιχείο", "στοιχεία"), sizeGR(visSize))),
+			TextLabel{Text: T(hiddenExplain), TextColor: muted, MinSize: Size{Width: 650}},
+			secLabel(Tf("1. Ορατά αρχεία: τα %s της σελίδας «Κλείδωμα» (%s)", Tn(len(visible), "%d στοιχείο", "%d στοιχεία"), sizeGR(visSize))),
 			Composite{Layout: Grid{Columns: 2, MarginsZero: true, Spacing: 6}, Children: []Widget{
-				LineEdit{AssignTo: &v1, PasswordMode: true, CueBanner: "Κωδικός ορατών", OnTextChanged: strength},
-				PushButton{Text: "Ίδιος με «Κλείδωμα»", OnClicked: func() { v1.SetText(a.pw1.Text()); v2.SetText(a.pw2.Text()) }},
-				LineEdit{AssignTo: &v2, PasswordMode: true, CueBanner: "Ξανά ο κωδικός ορατών", OnTextChanged: strength},
+				LineEdit{AssignTo: &v1, PasswordMode: true, CueBanner: T("Κωδικός ορατών"), OnTextChanged: strength},
+				PushButton{Text: T("Ίδιος με «Κλείδωμα»"), OnClicked: func() { v1.SetText(a.pw1.Text()); v2.SetText(a.pw2.Text()) }},
+				LineEdit{AssignTo: &v2, PasswordMode: true, CueBanner: T("Ξανά ο κωδικός ορατών"), OnTextChanged: strength},
 				Label{AssignTo: &s1, TextColor: muted},
 			}},
-			secLabel("2. Κρυφά αρχεία (προαιρετικά: χωρίς αυτά, μόνο ο πρώτος κωδικός)"),
+			secLabel(T("2. Κρυφά αρχεία (προαιρετικά: χωρίς αυτά, μόνο ο πρώτος κωδικός)")),
 			ListBox{AssignTo: &lb, MultiSelection: true, MinSize: Size{Height: 90}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{Text: "+ Αρχεία…", OnClicked: func() {
-					fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Κρυφά αρχεία"}
+				PushButton{Text: T("+ Αρχεία…"), OnClicked: func() {
+					fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Κρυφά αρχεία")}
 					if ok, _ := fd.ShowOpenMultiple(dlg); ok {
 						addHidden(fd.FilePaths...)
 					}
 				}},
-				PushButton{Text: "+ Φάκελος…", OnClicked: func() {
-					fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Κρυφός φάκελος"}
+				PushButton{Text: T("+ Φάκελος…"), OnClicked: func() {
+					fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Κρυφός φάκελος")}
 					if ok, _ := fd.ShowBrowseFolder(dlg); ok {
 						addHidden(fd.FilePath)
 					}
 				}},
-				PushButton{Text: "Αφαίρεση", OnClicked: func() {
+				PushButton{Text: T("Αφαίρεση"), OnClicked: func() {
 					drop := map[int]bool{}
 					for _, i := range lb.SelectedIndexes() {
 						drop[i] = true
@@ -172,27 +168,27 @@ func (a *app) createHidden() {
 				}},
 				HSpacer{},
 			}},
-			Label{AssignTo: &hidLbl, TextColor: muted, Text: fmt.Sprintf("Τα κρυφά χωράνε περίπου έως %s (όσο τα ορατά μετά τη συμπίεση, τουλάχιστον 256 KB).", sizeGR(room))},
+			Label{AssignTo: &hidLbl, TextColor: muted, Text: Tf("Τα κρυφά χωράνε περίπου έως %s (όσο τα ορατά μετά τη συμπίεση, τουλάχιστον 256 KB).", sizeGR(room))},
 			Composite{Layout: Grid{Columns: 2, MarginsZero: true, Spacing: 6}, Children: []Widget{
-				LineEdit{AssignTo: &h1, PasswordMode: true, CueBanner: "Κωδικός κρυφών (άλλος!)", OnTextChanged: strength},
+				LineEdit{AssignTo: &h1, PasswordMode: true, CueBanner: T("Κωδικός κρυφών (άλλος!)"), OnTextChanged: strength},
 				Label{Text: ""},
-				LineEdit{AssignTo: &h2, PasswordMode: true, CueBanner: "Ξανά ο κωδικός κρυφών", OnTextChanged: strength},
+				LineEdit{AssignTo: &h2, PasswordMode: true, CueBanner: T("Ξανά ο κωδικός κρυφών"), OnTextChanged: strength},
 				Label{AssignTo: &s2, TextColor: muted},
 			}},
-			CheckBox{AssignTo: &shredCB, Alignment: AlignHNearVCenter, Text: "Οριστική διαγραφή των πρωτοτύπων (ορατών και κρυφών) αφού επαληθευτεί το κλείδωμα"},
+			CheckBox{AssignTo: &shredCB, Alignment: AlignHNearVCenter, Text: T("Οριστική διαγραφή των πρωτοτύπων (ορατών και κρυφών) αφού επαληθευτεί το κλείδωμα")},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{AssignTo: &okBtn, Text: "Κλείδωμα…", OnClicked: func() {
+				PushButton{AssignTo: &okBtn, Text: T("Κλείδωμα…"), OnClicked: func() {
 					switch {
 					case len(hidden) == 0 && (h1.Text() != "" || h2.Text() != ""):
-						walk.MsgBox(dlg, appName, "Έγραψες κωδικό κρυφών αλλά δεν πρόσθεσες κρυφά αρχεία. Πρόσθεσέ τα, ή σβήσε τον κωδικό κρυφών για αρχείο χωρίς κρυφό μέρος.", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, T("Έγραψες κωδικό κρυφών αλλά δεν πρόσθεσες κρυφά αρχεία. Πρόσθεσέ τα, ή σβήσε τον κωδικό κρυφών για αρχείο χωρίς κρυφό μέρος."), walk.MsgBoxIconWarning)
 					case !a.strongEnough(v1.Text()) || (len(hidden) > 0 && !a.strongEnough(h1.Text())):
 					case v1.Text() != v2.Text() || h1.Text() != h2.Text():
-						walk.MsgBox(dlg, appName, "Κάποιος κωδικός δεν ταιριάζει με την επιβεβαίωσή του.", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, T("Κάποιος κωδικός δεν ταιριάζει με την επιβεβαίωσή του."), walk.MsgBoxIconWarning)
 					case len(hidden) > 0 && v1.Text() == h1.Text():
-						walk.MsgBox(dlg, appName, core.ErrSamePasswords.Error()+".", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, errText(core.ErrSamePasswords)+".", walk.MsgBoxIconWarning)
 					case pathsSize(hidden) > room:
-						walk.MsgBox(dlg, appName, core.ErrHiddenTooBig.Error(), walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, errText(core.ErrHiddenTooBig), walk.MsgBoxIconWarning)
 					default: // read the boxes before the dialog is destroyed
 						pwV, pwH, shred = v1.Text(), h1.Text(), shredCB.Checked()
 						if len(hidden) == 0 {
@@ -201,7 +197,7 @@ func (a *app) createHidden() {
 						dlg.Accept()
 					}
 				}},
-				PushButton{AssignTo: &cancel, Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				PushButton{AssignTo: &cancel, Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Run(a.mw)
@@ -213,19 +209,19 @@ func (a *app) createHidden() {
 		list := make([]string, 0, 9)
 		for i, f := range all {
 			if i == 8 {
-				list = append(list, fmt.Sprintf("… και άλλα %d", len(all)-8))
+				list = append(list, Tf("… και άλλα %d", len(all)-8))
 				break
 			}
 			list = append(list, filepath.Base(f))
 		}
-		if walk.MsgBox(a.mw, appName, "Μετά το κλείδωμα, τα πρωτότυπα (όλα όσα κλειδώνονται) θα διαγραφούν ΟΡΙΣΤΙΚΑ, αφού το Zzip ελέγξει ότι ανοίγουν σωστά από το νέο αρχείο:\n\n"+
-			strings.Join(list, "\n")+"\n\nΜέθοδος: "+methodLine()+", "+verifyLine()+".\n\n"+honestNote+"\n\nΣυνέχεια;",
+		if walk.MsgBox(a.mw, appName, Tf("Μετά το κλείδωμα, τα πρωτότυπα (όλα όσα κλειδώνονται) θα διαγραφούν ΟΡΙΣΤΙΚΑ, αφού το Zzip ελέγξει ότι ανοίγουν σωστά από το νέο αρχείο:\n\n%s\n\nΜέθοδος: %s, %s.\n\n%s\n\n%s",
+			strings.Join(list, "\n"), methodLine(), verifyLine(), honestNote, T("Συνέχεια;")),
 			walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return
 		}
 	}
-	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Αποθήκευση κρυπτογραφημένου αρχείου",
-		Filter: "Zzip (*.zzip)|*.zzip", FilePath: "Αρχείο" + ext, InitialDirPath: filepath.Dir(visible[0])}
+	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Αποθήκευση κρυπτογραφημένου αρχείου"),
+		Filter: "Zzip (*.zzip)|*.zzip", FilePath: T("Αρχείο") + ext, InitialDirPath: filepath.Dir(visible[0])}
 	if ok, _ := fd.ShowSave(a.mw); !ok {
 		return
 	}
@@ -234,12 +230,12 @@ func (a *app) createHidden() {
 		out += ext
 	}
 	if _, err := os.Stat(out); err == nil {
-		if walk.MsgBox(a.mw, appName, "Το αρχείο υπάρχει ήδη. Αντικατάσταση;\n"+out, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+		if walk.MsgBox(a.mw, appName, Tf("Το αρχείο υπάρχει ήδη. Αντικατάσταση;\n%s", out), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return
 		}
 	}
 	if c, ok := insideCloud(out, a.clouds); ok {
-		if walk.MsgBox(a.mw, appName, "Το αρχείο θα αποθηκευτεί στο "+c.Name+", που κρατά παλιές εκδόσεις.\n\nΑν αργότερα επεξεργαστείς το κρυφό μέρος, δύο εκδόσεις από διαφορετικές στιγμές δείχνουν ότι κάτι άλλαξε εκεί που τα ορατά αρχεία έμειναν ίδια. Το ίδιο ισχύει για αντίγραφα ασφαλείας.\n\nΓια κρυφή θυρίδα που θα επεξεργάζεσαι, προτίμησε φάκελο χωρίς συγχρονισμό.\n\nΣυνέχεια;",
+		if walk.MsgBox(a.mw, appName, Tf("Το αρχείο θα αποθηκευτεί στο %s, που κρατά παλιές εκδόσεις.\n\nΑν αργότερα επεξεργαστείς το κρυφό μέρος, δύο εκδόσεις από διαφορετικές στιγμές δείχνουν ότι κάτι άλλαξε εκεί που τα ορατά αρχεία έμειναν ίδια. Το ίδιο ισχύει για αντίγραφα ασφαλείας.\n\nΓια κρυφή θυρίδα που θα επεξεργάζεσαι, προτίμησε φάκελο χωρίς συγχρονισμό.\n\nΣυνέχεια;", c.Name),
 			walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return
 		}
@@ -247,24 +243,24 @@ func (a *app) createHidden() {
 	if !a.idle() {
 		return
 	}
-	a.runThen("Κλείδωμα με κρυφή θυρίδα (δύο φορές Argon2id)…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Κλείδωμα με κρυφή θυρίδα (δύο φορές Argon2id)…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		start := time.Now()
 		if _, err := core.CreateDeniable(ctx, out, visible, pwV, hidden, pwH, core.MaxParams, prog); err != nil {
 			if errors.Is(err, core.ErrHiddenTooBig) || errors.Is(err, core.ErrSamePasswords) {
 				return "", err // already in plain Greek
 			}
-			return "", fmt.Errorf("Το κλείδωμα απέτυχε: %w", err)
+			return "", fmt.Errorf(T("Το κλείδωμα απέτυχε: %s"), errText(err))
 		}
 		st, _ := os.Stat(out)
-		how := "Με τον πρώτο κωδικό ανοίγουν τα ορατά αρχεία, με τον δεύτερο τα κρυφά. Θυμήσου και τους δύο: δεν ανακτώνται."
+		how := T("Με τον πρώτο κωδικό ανοίγουν τα ορατά αρχεία, με τον δεύτερο τα κρυφά. Θυμήσου και τους δύο: δεν ανακτώνται.")
 		if len(hidden) == 0 {
-			how = "Χωρίς κρυφό μέρος, στην ίδια μορφή με τις κρυφές θυρίδες: ανοίγει με τον κωδικό σου και δεν ξεχωρίζει από αυτές."
+			how = T("Χωρίς κρυφό μέρος, στην ίδια μορφή με τις κρυφές θυρίδες: ανοίγει με τον κωδικό σου και δεν ξεχωρίζει από αυτές.")
 		}
-		msg := fmt.Sprintf("Έτοιμο σε %s: %s (%s).\n\n%s", time.Since(start).Round(time.Second), filepath.Base(out), human(st.Size()), how)
+		msg := Tf("Έτοιμο σε %s: %s (%s).\n\n%s", time.Since(start).Round(time.Second), filepath.Base(out), human(st.Size()), how)
 		if shred {
-			msg += "\n\nΟρατά:" + a.shredAfter(ctx, out, pwV, visible, prog)
+			msg += "\n\n" + Tf("Ορατά:%s", a.shredAfter(ctx, out, pwV, visible, prog))
 			if len(hidden) > 0 {
-				msg += "\n\nΚρυφά:" + a.shredAfter(ctx, out, pwH, hidden, prog)
+				msg += "\n\n" + Tf("Κρυφά:%s", a.shredAfter(ctx, out, pwH, hidden, prog))
 			}
 		}
 		if !settingOn("DeniableAll", false) && getSetting("DeniableAuto") == "" { // once: on from the first use

@@ -16,7 +16,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash"
 	"io"
 	"math/bits"
@@ -139,7 +138,7 @@ func parseBKConfig(b []byte) (*bkConfig, error) {
 		return nil, errBKConfig
 	}
 	if c.Version != bkVersion {
-		return nil, fmt.Errorf("Μη υποστηριζόμενη έκδοση αντιγράφου ασφαλείας (%d)· χρειάζεται νεότερο Zzip", c.Version)
+		return nil, errors.New(msgf("Μη υποστηριζόμενη έκδοση αντιγράφου ασφαλείας (%d)· χρειάζεται νεότερο Zzip", c.Version))
 	}
 	if len(c.RepoID) != bkIDLen || len(c.Salt) != saltLen || len(c.Nonce) != chacha20poly1305.NonceSizeX ||
 		len(c.Key) != chacha20poly1305.KeySize+chacha20poly1305.Overhead || len(c.KCV) != bkKCVLen {

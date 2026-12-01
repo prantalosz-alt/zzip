@@ -160,9 +160,9 @@ func (a *app) openPDFViewer(name string, data []byte) error {
 				Background: bgBrush{Color: gdiColor(uiCard)},
 				Layout:     HBox{Margins: Margins{Left: 14, Top: 8, Right: 10, Bottom: 8}, Spacing: 8},
 				Children: []Widget{
-					Label{Text: "Μόνο στη μνήμη· δεν γράφεται στον δίσκο. Χωρίς αποθήκευση, εκτύπωση και αντιγραφή.", TextColor: gdiColor(cMuted), EllipsisMode: EllipsisEnd},
+					Label{Text: T("Μόνο στη μνήμη· δεν γράφεται στον δίσκο. Χωρίς αποθήκευση, εκτύπωση και αντιγραφή."), TextColor: gdiColor(cMuted), EllipsisMode: EllipsisEnd},
 					HSpacer{},
-					PushButton{Text: "Κλείσιμο", OnClicked: func() { v.mw.Close() }},
+					PushButton{Text: T("Κλείσιμο"), OnClicked: func() { v.mw.Close() }},
 				},
 			},
 			Composite{AssignTo: &v.host, Layout: VBox{MarginsZero: true}},
@@ -200,7 +200,7 @@ func (a *app) openPDFViewer(name string, data []byte) error {
 	}
 	if !ok || v.chrome.WebView() == nil {
 		v.discard()
-		return errors.New("Δεν ξεκίνησε με ασφάλεια το WebView2 για την προβολή του PDF (χρειάζεται ενημερωμένο Microsoft Edge WebView2). Άνοιξέ το με «Ξεκλείδωμα σε φάκελο…».")
+		return errors.New(T("Δεν ξεκίνησε με ασφάλεια το WebView2 για την προβολή του PDF (χρειάζεται ενημερωμένο Microsoft Edge WebView2). Άνοιξέ το με «Ξεκλείδωμα σε φάκελο…»."))
 	}
 	if err := v.lockDown(); err != nil { // fail closed
 		v.discard()
@@ -226,7 +226,11 @@ func (a *app) openPDFViewer(name string, data []byte) error {
 	return nil
 }
 
-var errLockDown = errors.New("Το PDF δεν εμφανίζεται: δεν μπόρεσαν να απενεργοποιηθούν με σιγουριά η αποθήκευση, η εκτύπωση και τα σενάρια του προγράμματος προβολής (χρειάζεται ενημερωμένο Microsoft Edge WebView2).")
+// errLockDown is built when it is needed, not at start-up, so its text is in the
+// language the UI is in by then (a package variable is made before initLang runs).
+func errLockDown() error {
+	return errors.New(T("Το PDF δεν εμφανίζεται: δεν μπόρεσαν να απενεργοποιηθούν με σιγουριά η αποθήκευση, η εκτύπωση και τα σενάρια του προγράμματος προβολής (χρειάζεται ενημερωμένο Microsoft Edge WebView2)."))
+}
 
 // lockDown: scripts, dev tools, menus, save/print buttons, navigation away, new
 // windows and downloads all off. Any failure refuses the PDF.
@@ -237,11 +241,11 @@ func (v *pdfViewer) lockDown() error {
 	}
 	var settings, s7 *comObj
 	if comCall(wv, wvGetSettings, uintptr(unsafe.Pointer(&settings))) != 0 || settings == nil {
-		return errLockDown
+		return errLockDown()
 	}
 	defer comRelease(settings)
 	if comCall(settings, 0, uintptr(unsafe.Pointer(&iidSettings7)), uintptr(unsafe.Pointer(&s7))) != 0 || s7 == nil {
-		return errLockDown
+		return errLockDown()
 	}
 	defer comRelease(s7)
 	for _, set := range [][2]uintptr{
@@ -250,7 +254,7 @@ func (v *pdfViewer) lockDown() error {
 		{setErrorPage, 0}, {setPasswordSave, 0}, {setAutofill, 0}, {setHiddenPdfItems, pdfHiddenItems},
 	} {
 		if comCall(s7, int(set[0]), set[1]) != 0 {
-			return errLockDown
+			return errLockDown()
 		}
 	}
 	var token int64
@@ -274,15 +278,15 @@ func (v *pdfViewer) lockDown() error {
 	v.handlers = append(v.handlers, nav, newWin, dl)
 	if comCall(wv, wvAddNavigationStarting, uintptr(unsafe.Pointer(nav)), uintptr(unsafe.Pointer(&token))) != 0 ||
 		comCall(wv, wvAddNewWindowRequested, uintptr(unsafe.Pointer(newWin)), uintptr(unsafe.Pointer(&token))) != 0 {
-		return errLockDown
+		return errLockDown()
 	}
 	var wv4 *comObj
 	if comCall(wv, 0, uintptr(unsafe.Pointer(&iidCoreWebView2_4)), uintptr(unsafe.Pointer(&wv4))) != 0 || wv4 == nil {
-		return errLockDown
+		return errLockDown()
 	}
 	defer comRelease(wv4)
 	if comCall(wv4, wv4AddDownloadStarting, uintptr(unsafe.Pointer(dl)), uintptr(unsafe.Pointer(&token))) != 0 {
-		return errLockDown
+		return errLockDown()
 	}
 	return nil
 }

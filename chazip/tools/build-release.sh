@@ -91,10 +91,8 @@ if [ "${SKIP_TESTS:-0}" != 1 ]; then
 	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 	# uicheck: a layout call reachable from a SizeChanged handler with no reentrancy
 	# guard (the flicker of 2.6.1, the stack overflow of 2.6.0). Hard failure, except
-	# for the sites in UICHECK_WARN, which are known and not fixed yet:
-	#   ui_windows.go:relayout  uiPanel.relayout, guarded only by onResize' «nothing
-	#                           changed» short-circuit — give it a latch as well.
-	UICHECK_WARN="${UICHECK_WARN:-ui_windows.go:relayout}"
+	# for any site named in UICHECK_WARN, which must be empty for a release.
+	UICHECK_WARN="${UICHECK_WARN:-}" # empty: every site is guarded
 	go run ./tools/uicheck -warn "$UICHECK_WARN" . core
 	go test ./...
 else

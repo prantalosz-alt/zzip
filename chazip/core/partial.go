@@ -55,7 +55,7 @@ func OpenPartialList(path string, prot JournalProtector) (*PartialList, error) {
 	}
 	plain, err := prot.Unprotect(b)
 	if err != nil {
-		return l, fmt.Errorf("η λίστα μισοτελειωμένων εξαγωγών δεν διαβάζεται: %w", err)
+		return l, fmt.Errorf("%s: %w", msg("η λίστα μισοτελειωμένων εξαγωγών δεν διαβάζεται"), err)
 	}
 	defer clear(plain)
 	var j partialFile
@@ -118,19 +118,29 @@ func (l *PartialList) add(p string) error {
 	return nil
 }
 
-func (l *PartialList) remove(p string) {
+// remove forgets p. When the list cannot be written (a full disk, the folder gone), the
+// entry is put BACK in memory: what is in memory is then still what is on the disk, so
+// the next run tries again. Dropping it from memory alone left the entry on the disk
+// with nothing to ever clear it, and the file only grew.
+func (l *PartialList) remove(p string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	var keep []PartialDir
+	keep := make([]PartialDir, 0, len(l.dirs))
 	for _, d := range l.dirs {
 		if !samePath(d.Path, p) {
 			keep = append(keep, d)
 		}
 	}
-	if len(keep) != len(l.dirs) {
-		l.dirs = keep
-		l.save()
+	if len(keep) == len(l.dirs) {
+		return nil
 	}
+	old := l.dirs
+	l.dirs = keep
+	if err := l.save(); err != nil {
+		l.dirs = old
+		return fmt.Errorf("%s: %w", msg("η λίστα μισοτελειωμένων εξαγωγών δεν ενημερώθηκε"), err)
+	}
+	return nil
 }
 
 // Pending: the recorded folders.
@@ -162,15 +172,23 @@ func isPartialDir(p string) (exists, ours bool) {
 
 // WipeLeftovers shreds every listed folder that is still there: wiped are those
 // destroyed, kept those left (not one of our folders any more, or the shredding did not
-// finish: retried at the next start). Folders already gone are just forgotten.
-func (l *PartialList) WipeLeftovers() (wiped, kept []string) {
+// finish: retried at the next start). Folders already gone are just forgotten. err: the
+// list itself could not be written (a full disk); the folders were still shredded and
+// the entries stay listed for the next start.
+func (l *PartialList) WipeLeftovers() (wiped, kept []string, err error) {
+	var errs []error
+	forget := func(p string) {
+		if e := l.remove(p); e != nil {
+			errs = append(errs, e)
+		}
+	}
 	for _, p := range l.Pending() {
 		exists, ours := isPartialDir(p)
 		switch {
 		case !exists:
-			l.remove(p)
+			forget(p)
 		case !ours:
-			l.remove(p) // never touched: a listed path that is not our folder any more
+			forget(p) // never touched: a listed path that is not our folder any more
 			kept = append(kept, p)
 		default:
 			shredTree(p)
@@ -178,12 +196,37 @@ func (l *PartialList) WipeLeftovers() (wiped, kept []string) {
 				kept = append(kept, p)
 				continue
 			}
-			l.remove(p)
+			forget(p)
 			wiped = append(wiped, p)
 		}
 	}
-	return wiped, kept
+	return wiped, kept, errors.Join(errs...)
 }
+
+// PlainDirPattern is the os.MkdirTemp pattern for a folder Zzip is about to fill with
+// plaintext of its own (the printable key backup: the identity key as text and as a QR
+// picture). It gives the folder the same name Extract gives its half-written ones, which
+// is what NotePlainDir and the start-up cleanup accept.
+func PlainDirPattern(name string) string { return "." + name + ".partial-" }
+
+// NotePlainDir records such a folder in the same sealed list as the half-written
+// extraction folders, so the next start shreds it if Zzip is stopped (a crash, a power
+// cut, Windows shutting down) before its own cleanup runs. Only a folder with the name
+// PlainDirPattern gives is accepted: the cleanup shreds nothing else.
+func NotePlainDir(p string) error {
+	if !partialName.MatchString(filepath.Base(p)) {
+		return errors.New(msgf("%s: δεν έχει όνομα προσωρινού φακέλου του Zzip", filepath.Base(p)))
+	}
+	l := partials.Load()
+	if l == nil {
+		return nil // no list (tests): nothing to record in
+	}
+	return l.add(p)
+}
+
+// ForgetPlainDir forgets a folder recorded with NotePlainDir. A folder still on the disk
+// stays listed (the next start shreds it).
+func ForgetPlainDir(p string) error { return donePartial(p) }
 
 var partials atomic.Pointer[PartialList]
 
@@ -194,21 +237,23 @@ func SetPartialList(l *PartialList) { partials.Store(l) }
 func notePartial(p string) error {
 	if l := partials.Load(); l != nil {
 		if err := l.add(p); err != nil {
-			return fmt.Errorf("δεν καταγράφηκε ο προσωρινός φάκελος εξαγωγής (%w)· η εξαγωγή δεν έγινε", err)
+			return fmt.Errorf("%s (%w)%s", msg("δεν καταγράφηκε ο προσωρινός φάκελος εξαγωγής"), err, msg("· η εξαγωγή δεν έγινε"))
 		}
 	}
 	return nil
 }
 
 // donePartial forgets an extraction folder once it was moved into place or destroyed.
-// A folder still there (the shredding failed) stays listed for the next start.
-func donePartial(p string) {
+// A folder still there (the shredding failed) stays listed for the next start. The error
+// (the list could not be written) only means the entry is still listed: the next start
+// sees the folder is gone and forgets it then.
+func donePartial(p string) error {
 	l := partials.Load()
 	if l == nil {
-		return
+		return nil
 	}
 	if ex, ours := isPartialDir(p); ex && ours {
-		return
+		return nil
 	}
-	l.remove(p)
+	return l.remove(p)
 }

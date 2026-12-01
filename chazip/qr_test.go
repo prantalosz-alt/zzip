@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,5 +215,74 @@ func TestQRTriplesFalseFinder(t *testing.T) {
 		if txt, err := decodeQRTriples(bmp, hard); err != nil || txt != qrFalseFinderInvite {
 			t.Fatalf("size %d: %v", size, err)
 		}
+	}
+}
+
+// fix25 #6: a big photo is scanned well inside the deadline, so the decode is never
+// given up on (which left an orphaned goroutine that blocked every next picture), and
+// the «busy» message says how many seconds are left instead of «σε λίγα δευτερόλεπτα».
+func TestQRBudgetAndBusyMessage(t *testing.T) {
+	// the budget leaves a v4 invite (version 32: 153 modules with the quiet zone) about
+	// 6 pixels a module
+	if px := qrMaxPixels; px > 2_000_000 || px < 400_000 {
+		t.Fatalf("qrMaxPixels %d", px)
+	}
+	p := t.TempDir() + "/big.png"
+	if err := saveQR("ZZIP-CONTACT:2:test-budget", p, 3600); err != nil { // a 12 MP "photo"
+		t.Fatal(err)
+	}
+	st := time.Now()
+	got, err := decodeQRFile(p)
+	took := time.Since(st)
+	if err != nil || got != "ZZIP-CONTACT:2:test-budget" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if took > qrDeadline*3/4 {
+		t.Fatalf("a 12 MP photo took %v of a %v deadline: the deadline will be hit", took, qrDeadline)
+	}
+	t.Logf("12 MP photo scanned in %v (deadline %v)", took, qrDeadline)
+
+	// the busy error names the seconds left, and still is errQRBusy
+	e := qrBusyErr{left: 4 * time.Second}
+	if !errors.Is(e, errQRBusy) {
+		t.Fatal("no longer errQRBusy")
+	}
+	if m := qrReadMsg(e); !strings.Contains(m, "4 δευτερόλεπτα") {
+		t.Fatalf("%q", m)
+	}
+	if m := qrReadMsg(qrBusyErr{left: 900 * time.Millisecond}); !strings.Contains(m, "1 δευτερόλεπτο") {
+		t.Fatalf("%q", m)
+	}
+	if m := qrReadMsg(qrBusyErr{}); !strings.Contains(m, "λίγα δευτερόλεπτα") {
+		t.Fatalf("%q", m)
+	}
+	// a real second call while one runs is told a number too
+	old, oldD := qrDecodeFile, qrDeadline
+	defer func() { qrDecodeFile, qrDeadline = old, oldD }()
+	release := make(chan struct{})
+	ended := make(chan struct{})
+	qrDecodeFile = func(string) (string, error) {
+		defer close(ended)
+		<-release
+		return "late", nil
+	}
+	qrDeadline = 10 * time.Second
+	first := make(chan struct{})
+	go func() { defer close(first); readQRFile("x.png") }()
+	defer func() { <-first }() // never restore qrDeadline while that one still reads it
+	for i := 0; !qrBusy.Load() && i < 500; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, err = readQRFile("y.png")
+	if !errors.Is(err, errQRBusy) {
+		t.Fatalf("second decode: %v", err)
+	}
+	if !strings.Contains(err.Error(), "δευτερόλεπτ") {
+		t.Fatalf("no seconds in %q", err)
+	}
+	close(release)
+	<-ended
+	for i := 0; qrBusy.Load() && i < 500; i++ {
+		time.Sleep(10 * time.Millisecond)
 	}
 }

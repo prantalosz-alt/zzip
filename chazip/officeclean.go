@@ -12,12 +12,21 @@ import (
 	"unicode/utf8"
 )
 
+// Windows file names, never shown to the user, so they are not translated: the name
+// Zzip gives a temporary copy (openfile_windows.go) and the two shortened forms Word
+// leaves behind in its owner file.
+const (
+	ocCopyPrefix = "Έγγραφο-"
+	ocTagStem    = "γραφο-"  // the name with its first two letters dropped
+	ocTagStem1   = "γγραφο-" // …and with only the first one dropped
+)
+
 // officeTag is what identifies our copy in Office's file names: «γραφο-<hex>». Word's
 // owner file drops the first two letters ("~$γραφο-…"), so the tag starts after them.
 func officeTag(copyPath string) (string, bool) {
 	base := copyPath[strings.LastIndexAny(copyPath, `\/`)+1:] // Windows paths, also in tests
 	base = strings.TrimSuffix(base, filepath.Ext(base))
-	const prefix = "Έγγραφο-"
+	const prefix = ocCopyPrefix
 	if !strings.HasPrefix(base, prefix) {
 		return "", false
 	}
@@ -30,7 +39,7 @@ func officeTag(copyPath string) (string, bool) {
 			return "", false
 		}
 	}
-	return "γραφο-" + hex, true
+	return ocTagStem + hex, true
 }
 
 // officeLeftoverMatch: name (a file or folder in an Office autosave place) belongs to
@@ -40,13 +49,13 @@ func officeTag(copyPath string) (string, bool) {
 // with at most its first two letters dropped. Never a look-alike: other letter case,
 // «Παράγραφο-…», a longer hex, «Έγγραφο-3fa9c1 (2).docx» (the user's own copy).
 func officeLeftoverMatch(name, tag string) bool {
-	hex, ok := strings.CutPrefix(tag, "γραφο-")
+	hex, ok := strings.CutPrefix(tag, ocTagStem)
 	if !ok || len(hex) != 6 {
 		return false
 	}
-	full := "Έγγραφο-" + hex
+	full := ocCopyPrefix + hex
 	if rest, ok := strings.CutPrefix(name, "~$"); ok { // owner file (Word drops letters)
-		for _, p := range []string{full, "γγραφο-" + hex, "γραφο-" + hex} {
+		for _, p := range []string{full, ocTagStem1 + hex, ocTagStem + hex} {
 			if r, ok := strings.CutPrefix(rest, p); ok && officeTail(r) {
 				return true
 			}

@@ -2,7 +2,7 @@
 <html lang="el">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ZpOhiuRV5BrepeK9LKys3XjE1CqvQlBib2aEumxtDUE='; style-src 'sha256-mp6uZoDPtQULW48CXCntL9eYY4tTeA5BXhDBawrp7Go='; connect-src https://jvdjxywtpztyvzovbssj.supabase.co; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-L2XhXImas3olTh/GX6t4CdfRlEDNBLZsFhqYWW9lCk8='; style-src 'sha256-dr1cfXfjYdryhfuk31zsUUSGZLs+WYAeWGpPpG07R1A='; connect-src https://jvdjxywtpztyvzovbssj.supabase.co; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,6 +27,9 @@ button.sec{background:transparent;color:var(--accent);border:1px solid var(--lin
 .ok{color:var(--ok)}.bad{color:var(--bad)}
 .hide{display:none}
 footer{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
+html:not(.top) main{visibility:hidden}
+.framed{background:var(--card);border:1px solid var(--line);border-radius:14px;max-width:460px;width:100%;padding:24px}
+.framed a{color:var(--accent);font-weight:600}
 </style>
 </head>
 <body>
@@ -170,11 +173,24 @@ const ZZ = (() => {
     return name;
   }
 
+  // Programs, scripts and files that run something on a double-click (libraries, consoles,
+  // macro documents, disk images, shortcuts, HTML/SVG that can script or phish). A superset
+  // of Go's sendRiskyExt. The last extension decides (case, NFKC look-alikes and trailing
+  // dots/spaces do not hide it); doubleExt flags «a.pdf.exe».
   const RISKY = new Set([".exe", ".scr", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf",
-    ".wsh", ".hta", ".msi", ".msp", ".lnk", ".url", ".reg", ".cpl", ".jar", ".pif"]);
-  function risky(name) {
-    const dot = name.lastIndexOf(".");
-    return dot >= 0 && RISKY.has(name.slice(dot).toLowerCase());
+    ".wsh", ".hta", ".msi", ".msp", ".lnk", ".url", ".reg", ".cpl", ".jar", ".pif",
+    ".dll", ".msc", ".scf", ".inf", ".chm", ".docm", ".xlsm", ".pptm", ".iso", ".img", ".vhd", ".vhdx", ".appref-ms",
+    ".gadget", ".xll", ".sct", ".jnlp", ".cab", ".html", ".htm", ".svg"]);
+  const extOf = (n) => {
+    n = String(n).normalize("NFKC").toLowerCase().replace(/[. \t]+$/, "");
+    const dot = n.lastIndexOf(".");
+    return dot >= 0 ? [n.slice(0, dot).replace(/[ \t]+$/, ""), n.slice(dot)] : [n, ""];
+  };
+  function risky(name) { return RISKY.has(extOf(name)[1]); }
+  function doubleExt(name) {
+    if (!risky(name)) return false;
+    const inner = extOf(extOf(name)[0])[1];
+    return /^\.[a-z0-9]{1,5}$/.test(inner);
   }
   // riskyNames: programs or scripts in the link (the file, or the .zip's entries).
   function riskyNames(meta) {
@@ -187,12 +203,31 @@ const ZZ = (() => {
     return out;
   }
 
-  return { parseFragment, decrypt, cipherSize, safeName, risky, riskyNames };
+  return { parseFragment, decrypt, cipherSize, safeName, risky, doubleExt, riskyNames };
 })();
 // END ZZSEND CORE
 
 (() => {
   if (typeof document === "undefined") return;
+  // Clickjacking: GitHub Pages sends no X-Frame-Options and a <meta> CSP cannot carry
+  // frame-ancestors, so <main> stays hidden (CSS) unless this page is the top window; framed,
+  // it shows only a link that opens it in its own tab.
+  let framed = true;
+  try { framed = window.top !== window.self; } catch (_) {}
+  if (framed) {
+    const box = document.createElement("div"), p = document.createElement("p"), a = document.createElement("a");
+    box.className = "framed";
+    p.textContent = "Για την ασφάλειά σου αυτή η σελίδα δεν ανοίγει μέσα σε άλλη σελίδα.";
+    a.href = location.href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = "Άνοιγμα σε νέα καρτέλα";
+    box.append(p, a);
+    document.querySelector("main").remove();
+    document.body.append(box);
+    return;
+  }
+  document.documentElement.classList.add("top");
   const API = "https://jvdjxywtpztyvzovbssj.supabase.co/functions/v1/zzip-send";
   const APIKEY = "sb_publishable_PUgYLwIYdjsO_c1W2wMX_w_NKf00o9l"; // public by design
   const $ = (id) => document.getElementById(id);
@@ -211,9 +246,11 @@ const ZZ = (() => {
   }
 
   async function api(route) {
-    const r = await fetch(API + "/" + route + "?id=" + encodeURIComponent(link.id), {
-      headers: { apikey: APIKEY }, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer",
-    });
+    // POST {id} keeps the id out of URLs and logs; until the server has the POST routes
+    // (404/405 only), fall back to the old GET ?id=.
+    const opts = { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" };
+    let r = await fetch(API + "/" + route, Object.assign({ method: "POST", headers: { apikey: APIKEY, "content-type": "application/json" }, body: JSON.stringify({ id: link.id }) }, opts));
+    if (r.status === 404 || r.status === 405) r = await fetch(API + "/" + route + "?id=" + encodeURIComponent(link.id), Object.assign({ headers: { apikey: APIKEY } }, opts));
     if (r.status === 404) throw new Error("gone");
     if (r.status === 409) throw new Error("notready");
     if (!r.ok) throw new Error("server");
@@ -315,8 +352,10 @@ const ZZ = (() => {
       if (bad.length) {
         // A program or script: never saved without a deliberate click.
         $("title").textContent = "Προσοχή: εκτελέσιμο αρχείο";
-        $("warn").textContent = "Προσοχή: εκτελέσιμο αρχείο — " + bad.slice(0, 5).join(", ") + (bad.length > 5 ? "…" : "") +
-          ". Μπορεί να τρέξει πρόγραμμα στον υπολογιστή σου. Αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.";
+        $("warn").textContent = "Προσοχή: εκτελέσιμο ή ενεργό αρχείο (πρόγραμμα, script, μακροεντολές, ιστοσελίδα, συντόμευση ή εικόνα δίσκου) — " +
+          bad.slice(0, 5).join(", ") + (bad.length > 5 ? "…" : "") + "." +
+          (bad.some(ZZ.doubleExt) ? " Διπλή επέκταση: μοιάζει με έγγραφο αλλά δεν είναι." : "") +
+          " Μπορεί να τρέξει κώδικα στον υπολογιστή σου. Αποθήκευσέ το μόνο αν το περίμενες από αυτόν τον αποστολέα.";
         show("warn", true);
         say("Αποκρυπτογραφήθηκε: " + what + ".", "muted");
         $("again").textContent = "Αποθήκευση παρ' όλα αυτά";

@@ -90,7 +90,7 @@ var bkPruneAfterMark func() error
 // errBKPruneDamaged: unreadable snapshots stop the prune (their chunks cannot be told
 // apart from garbage) until the user removes them from «Έλεγχος αντιγράφου».
 func errBKPruneDamaged(n int) error {
-	return fmt.Errorf("%d αντίγραφα δεν διαβάζονται (αλλοιωμένα)· ο καθαρισμός σταμάτησε για να μη σβηστεί τίποτα που χρειάζονται. Τρέξε «Έλεγχος αντιγράφου»: προσφέρει να αφαιρεθούν τα χαλασμένα", n)
+	return errors.New(msgf("%d αντίγραφα δεν διαβάζονται (αλλοιωμένα)· ο καθαρισμός σταμάτησε για να μη σβηστεί τίποτα που χρειάζονται. Τρέξε «Έλεγχος αντιγράφου»: προσφέρει να αφαιρεθούν τα χαλασμένα", n))
 }
 
 // referenced: every chunk id the snapshots on the disk use. An unreadable snapshot
@@ -110,7 +110,7 @@ func (r *BackupRepo) referenced(ctx context.Context) (map[bkID]bool, []BackupSna
 		}
 		full, err := r.LoadSnapshot(s.ID)
 		if err != nil {
-			return nil, nil, fmt.Errorf("το αντίγραφο της %s δεν διαβάζεται· ο καθαρισμός σταμάτησε για να μη σβηστεί τίποτα που χρειάζεται (ο «Έλεγχος αντιγράφου» προσφέρει να αφαιρεθεί)", s.Time.Local().Format("02/01/2006 15:04"))
+			return nil, nil, errors.New(msgf("το αντίγραφο της %s δεν διαβάζεται· ο καθαρισμός σταμάτησε για να μη σβηστεί τίποτα που χρειάζεται (ο «Έλεγχος αντιγράφου» προσφέρει να αφαιρεθεί)", s.Time.Local().Format("02/01/2006 15:04")))
 		}
 		for i := range full.Entries {
 			for _, id := range full.Entries[i].Chunks {
@@ -362,7 +362,7 @@ func (r *BackupRepo) Check(ctx context.Context, full bool, prog Progress) (Backu
 	damaged := map[bkID]string{}
 	for _, id := range ids {
 		if _, ok := have[id]; !ok {
-			damaged[id] = "λείπει"
+			damaged[id] = msg("λείπει")
 			rep.Missing++
 		}
 	}
@@ -382,7 +382,7 @@ func (r *BackupRepo) Check(ctx context.Context, full bool, prog Progress) (Backu
 			if errors.Is(err, ErrBKLocked) {
 				return rep, err
 			}
-			damaged[id] = "αλλοιωμένο"
+			damaged[id] = msg("αλλοιωμένο")
 			rep.Corrupt++
 			if errors.Is(err, ErrBKCorrupt) && r.quarantineChunk(id) == nil {
 				rep.Quarantined++

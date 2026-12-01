@@ -123,7 +123,7 @@ func (a *app) askSessionDuration(end bool, left time.Duration) {
 			dlg.Accept()
 		}})
 	} else {
-		buttons = append(buttons, PushButton{AssignTo: &cancel, Text: "Άκυρο", OnClicked: func() {
+		buttons = append(buttons, PushButton{AssignTo: &cancel, Text: T("Άκυρο"), OnClicked: func() {
 			ans = extendAnswer{} // the remembered default stays
 			dlg.Cancel()
 		}})
@@ -162,6 +162,6 @@ func (a *app) askSessionDuration(end bool, left time.Duration) {
 		a.refreshSessionUI()
 		left, _ := sessionPlanLeft(plan, time.Now(), systemIdle())
 		_, sub := sessionFooter(true, left, !plan.limited())
-		a.setStatus("🔓 Συνεδρία ενεργή · " + sub + ".")
+		a.setStatus(Tf("🔓 Συνεδρία ενεργή · %s.", sub))
 	}
 }

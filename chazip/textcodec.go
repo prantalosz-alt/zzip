@@ -24,8 +24,12 @@ const (
 	encGreek // Windows-1253, for old Greek text files
 )
 
-// errTextNUL: the file has NUL characters, which the editor cannot hold.
-var errTextNUL = errors.New("Αυτό το αρχείο δεν είναι απλό κείμενο (έχει χαρακτήρες NUL) και δεν ανοίγει στον επεξεργαστή του Zzip. Άνοιξέ το με «Ξεκλείδωμα σε φάκελο…».")
+// errTextNUL: the file has NUL characters, which the editor cannot hold. Its text is a
+// catalogue key, translated where it is shown (errText), never at init: the language is
+// not yet known when this runs.
+const errTextNULMsg = "Αυτό το αρχείο δεν είναι απλό κείμενο (έχει χαρακτήρες NUL) και δεν ανοίγει στον επεξεργαστή του Zzip. Άνοιξέ το με «Ξεκλείδωμα σε φάκελο…»."
+
+var errTextNUL = errors.New(errTextNULMsg)
 
 // decodedText is a file's text as the editor shows it, and how to write it back.
 type decodedText struct {
@@ -63,7 +67,7 @@ func decodeText(b []byte) (decodedText, error) {
 	case len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF:
 		s, d.enc = string(b[3:]), encUTF8BOM
 		if !utf8.Valid(b[3:]) {
-			s, d.readOnly = strings.ToValidUTF8(s, "�"), roEncoding
+			s, d.readOnly = strings.ToValidUTF8(s, "�"), T(roEncoding)
 		}
 	case len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE:
 		s, d.enc = decodeUTF16(b[2:], false), encUTF16LE
@@ -74,13 +78,13 @@ func decodeText(b []byte) (decodedText, error) {
 	case greekCandidate(b):
 		g, err := charmap.Windows1253.NewDecoder().Bytes(b)
 		if err != nil || bytes.ContainsRune(g, utf8.RuneError) {
-			s, d.enc, d.readOnly = strings.ToValidUTF8(string(b), "�"), encUTF8, roEncoding
+			s, d.enc, d.readOnly = strings.ToValidUTF8(string(b), "�"), encUTF8, T(roEncoding)
 		} else {
 			s, d.enc = string(g), encGreek
 		}
 		core.Zero(g)
 	default:
-		s, d.enc, d.readOnly = strings.ToValidUTF8(string(b), "�"), encUTF8, roEncoding
+		s, d.enc, d.readOnly = strings.ToValidUTF8(string(b), "�"), encUTF8, T(roEncoding)
 	}
 	if strings.ContainsRune(s, 0) {
 		return d, errTextNUL
@@ -89,12 +93,12 @@ func decodeText(b []byte) (decodedText, error) {
 	d.crlf = nCRLF > 0
 	d.mixed = d.crlf && nCRLF != strings.Count(s, "\n")
 	if strings.Count(s, "\r") != nCRLF && d.readOnly == "" {
-		d.readOnly = "Μόνο ανάγνωση: το αρχείο έχει αλλαγές γραμμής που δεν θα έμεναν ίδιες με την αποθήκευση."
+		d.readOnly = T("Μόνο ανάγνωση: το αρχείο έχει αλλαγές γραμμής που δεν θα έμεναν ίδιες με την αποθήκευση.")
 	}
 	d.text = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
 	if d.readOnly == "" && !d.mixed { // saving it unchanged must give back the same bytes
 		if back, ok := encodeText(d.text, d.enc, d.crlf); !ok || !bytes.Equal(back, b) {
-			d.readOnly = roEncoding
+			d.readOnly = T(roEncoding)
 		}
 	}
 	return d, nil

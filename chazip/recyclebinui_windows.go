@@ -11,7 +11,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -34,20 +33,29 @@ const pageRecycleBin = 12
 // Recycle Bin's right-click («--empty-bin»).
 const binEmptyRequest = "::empty-bin:"
 
-// rbHonest is shown on the page and in every question.
-const rbHonest = "Τι να ξέρεις:\n" +
-	"• Διαβάζεται μόνο ο δικός σου Κάδος (ο φάκελος με το SID σου σε κάθε δίσκο). Οι κάδοι άλλων χρηστών αυτού του υπολογιστή δεν ανοίγονται ποτέ.\n" +
-	"• Η προεπισκόπηση (κείμενο, PDF, εικόνες) γίνεται μόνο στη μνήμη του Zzip: δεν φτιάχνονται μικρογραφίες, δεν γράφεται αντίγραφο, δεν μπαίνει στα «Πρόσφατα».\n" +
-	"• Σε SSD (TRIM) και χωρίς BitLocker η τέλεια διαγραφή δεν είναι εγγυημένη: ο ελεγκτής του δίσκου κρατά εφεδρικά κελιά που κανένα πρόγραμμα δεν φτάνει.\n" +
-	"• Αντίγραφα μπορεί να υπάρχουν και στον κάδο του OneDrive (στο web), στις «Προηγούμενες εκδόσεις» και στα σημεία επαναφοράς."
+// rbHonest is shown on the page and in every question. One string (not a sum of
+// lines) so that the whole paragraph is a single catalogue key, as securityText is.
+const rbHonest = `Τι να ξέρεις:
+• Διαβάζεται μόνο ο δικός σου Κάδος (ο φάκελος με το SID σου σε κάθε δίσκο). Οι κάδοι άλλων χρηστών αυτού του υπολογιστή δεν ανοίγονται ποτέ.
+• Η προεπισκόπηση (κείμενο, PDF, εικόνες) γίνεται μόνο στη μνήμη του Zzip: δεν φτιάχνονται μικρογραφίες, δεν γράφεται αντίγραφο, δεν μπαίνει στα «Πρόσφατα».
+• Σε SSD (TRIM) και χωρίς BitLocker η τέλεια διαγραφή δεν είναι εγγυημένη: ο ελεγκτής του δίσκου κρατά εφεδρικά κελιά που κανένα πρόγραμμα δεν φτάνει.
+• Αντίγραφα μπορεί να υπάρχουν και στον κάδο του OneDrive (στο web), στις «Προηγούμενες εκδόσεις» και στα σημεία επαναφοράς.`
 
 // rbMethods are the choices of the bin's method box, in order (default Gutmann).
 var rbMethods = []core.WipeMethod{core.WipeGutmann35, core.WipeDoD7}
-var rbMethodNames = []string{"35 περάσματα — πιο αργό (Gutmann)", "7 περάσματα (DoD 5220.22-M ECE)"}
+
+// rbMethodNames and rbAutoNames are functions, not tables: the combo boxes are built
+// when the page is, which is after the language is decided.
+func rbMethodNames() []string {
+	return []string{T("35 περάσματα — πιο αργό (Gutmann)"), T("7 περάσματα (DoD 5220.22-M ECE)")}
+}
 
 // rbAutoDays are the choices of «Άδειασμα κάδου αυτόματα με Zzip» (0 = off, default).
 var rbAutoDays = []int{0, 7, 30}
-var rbAutoNames = []string{"Όχι (προεπιλογή)", "Στο τέλος της συνεδρίας: ό,τι είναι πάνω από 7 ημέρες", "Στο τέλος της συνεδρίας: ό,τι είναι πάνω από 30 ημέρες"}
+
+func rbAutoNames() []string {
+	return []string{T("Όχι (προεπιλογή)"), T("Στο τέλος της συνεδρίας: ό,τι είναι πάνω από 7 ημέρες"), T("Στο τέλος της συνεδρίας: ό,τι είναι πάνω από 30 ημέρες")}
+}
 
 type rbModel struct {
 	walk.TableModelBase
@@ -133,27 +141,27 @@ var rb struct {
 func rbType(it core.RecycleItem) string {
 	switch {
 	case it.RPath == "":
-		return "Μόνο στοιχεία ($I): το περιεχόμενο λείπει"
+		return T("Μόνο στοιχεία ($I): το περιεχόμενο λείπει")
 	case it.IPath == "":
-		return "Χωρίς στοιχεία ($R μόνο)"
+		return T("Χωρίς στοιχεία ($R μόνο)")
 	case it.InfoErr:
-		return "Κατεστραμμένα στοιχεία ($I)"
+		return T("Κατεστραμμένα στοιχεία ($I)")
 	case it.IsDir:
-		return "Φάκελος · " + countGR(it.Files, "αρχείο", "αρχεία")
+		return Tf("Φάκελος · %s", Tn(it.Files, "%d αρχείο", "%d αρχεία"))
 	}
 	name := it.Name()
 	switch {
 	case memKind(name) == "text":
-		return "Κείμενο"
+		return T("Κείμενο")
 	case memKind(name) == "pdf":
 		return "PDF"
 	case core.IsViewableImage(name):
-		return "Εικόνα"
+		return T("Εικόνα")
 	}
 	if e := strings.TrimPrefix(filepath.Ext(name), "."); e != "" && len(e) <= 8 {
-		return "Αρχείο " + strings.ToUpper(e)
+		return Tf("Αρχείο %s", strings.ToUpper(e))
 	}
-	return "Αρχείο"
+	return T("Αρχείο")
 }
 
 // rbMethod is the bin's method (setting "BinWipeMethod", default Gutmann 35).
@@ -197,42 +205,42 @@ func (a *app) recycleBinPage(section Font, muted walk.Color) Composite {
 		Background: bgBrush{Color: gdiColor(cCard)},
 		Layout:     VBox{Margins: Margins{Left: 20, Top: 18, Right: 20, Bottom: 18}, Spacing: 8},
 		Children: []Widget{
-			uiEmpty(&rb.empty, iconTrash, "Ο Κάδος είναι άδειος",
-				"Ό,τι σβήνεις με το Delete έρχεται εδώ. Από εδώ το σβήνεις οριστικά ή το επαναφέρεις.",
-				btn("Ανανέωση", a.rbScan)),
+			uiEmpty(&rb.empty, iconTrash, T("Ο Κάδος είναι άδειος"),
+				T("Ό,τι σβήνεις με το Delete έρχεται εδώ. Από εδώ το σβήνεις οριστικά ή το επαναφέρεις."),
+				btn(T("Ανανέωση"), a.rbScan)),
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				LineEdit{AssignTo: &rb.search, CueBanner: "Αναζήτηση (όνομα ή αρχικός φάκελος)", OnTextChanged: func() { safely(a.rbFilter) }},
-				btn("Ανανέωση", a.rbScan),
+				LineEdit{AssignTo: &rb.search, CueBanner: T("Αναζήτηση (όνομα ή αρχικός φάκελος)"), OnTextChanged: func() { safely(a.rbFilter) }},
+				btn(T("Ανανέωση"), a.rbScan),
 			}},
 			Label{AssignTo: &rb.count, TextColor: muted, EllipsisMode: EllipsisEnd},
 			TableView{
 				AssignTo: &rb.tv, Model: rb.model, AlternatingRowBG: true, LastColumnStretched: true, MultiSelection: true,
 				MinSize: Size{Height: 240},
 				Columns: []TableViewColumn{
-					{Title: "Όνομα", Width: 210},
-					{Title: "Αρχικός φάκελος", Width: 230},
-					{Title: "Μέγεθος", Width: 80, Alignment: AlignFar},
-					{Title: "Διαγράφηκε", Width: 115},
-					{Title: "Τύπος", Width: 150},
+					{Title: T("Όνομα"), Width: 210},
+					{Title: T("Αρχικός φάκελος"), Width: 230},
+					{Title: T("Μέγεθος"), Width: 80, Alignment: AlignFar},
+					{Title: T("Διαγράφηκε"), Width: 115},
+					{Title: T("Τύπος"), Width: 150},
 				},
 				OnSelectedIndexesChanged: func() { safely(a.rbShowDetails) },
 				OnItemActivated:          func() { safely(a.rbPreview) },
 			},
 			TextLabel{AssignTo: &rb.details, TextColor: muted, MinSize: Size{Width: 500, Height: 48}},
 			pillRow(
-				btn("Προεπισκόπηση", a.rbPreview),
-				btn("Επαναφορά", func() { a.rbRestore(false) }),
-				btn("Επαναφορά σε…", func() { a.rbRestore(true) }),
-				dangerPill(btn("Οριστική διαγραφή…", a.rbShredSelected)),
+				btn(T("Προεπισκόπηση"), a.rbPreview),
+				btn(T("Επαναφορά"), func() { a.rbRestore(false) }),
+				btn(T("Επαναφορά σε…"), func() { a.rbRestore(true) }),
+				dangerPill(btn(T("Οριστική διαγραφή…"), a.rbShredSelected)),
 			),
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				dangerPill(PushButton{Text: "Οριστικό άδειασμα (Gutmann 35)…", OnClicked: func() { safely(a.rbEmptyAll) }}),
+				dangerPill(PushButton{Text: T("Οριστικό άδειασμα (Gutmann 35)…"), OnClicked: func() { safely(a.rbEmptyAll) }}),
 			}},
-			secLabel("Ρυθμίσεις του Κάδου"),
+			secLabel(T("Ρυθμίσεις του Κάδου")),
 			Composite{Layout: Grid{Columns: 2, MarginsZero: true, Spacing: 8}, Children: []Widget{
-				Label{Text: "Μέθοδος για τον Κάδο", TextColor: muted},
-				ComboBox{AssignTo: &rb.methodCB, Model: rbMethodNames, CurrentIndex: indexOf(rbMethods, rbMethod()), OnCurrentIndexChanged: func() {
+				Label{Text: T("Μέθοδος για τον Κάδο"), TextColor: muted},
+				ComboBox{AssignTo: &rb.methodCB, Model: rbMethodNames(), CurrentIndex: indexOf(rbMethods, rbMethod()), OnCurrentIndexChanged: func() {
 					if rb.methodCB == nil {
 						return
 					}
@@ -240,12 +248,12 @@ func (a *app) recycleBinPage(section Font, muted walk.Color) Composite {
 						setSetting("BinWipeMethod", rbMethods[i].Key())
 					}
 				}},
-				Label{Text: "Άδειασμα κάδου αυτόματα με Zzip", TextColor: muted},
-				ComboBox{AssignTo: &rb.autoCB, Model: rbAutoNames, CurrentIndex: indexOf(rbAutoDays, rbAutoSetting()), OnCurrentIndexChanged: func() { safely(a.rbAutoChanged) }},
+				Label{Text: T("Άδειασμα κάδου αυτόματα με Zzip"), TextColor: muted},
+				ComboBox{AssignTo: &rb.autoCB, Model: rbAutoNames(), CurrentIndex: indexOf(rbAutoDays, rbAutoSetting()), OnCurrentIndexChanged: func() { safely(a.rbAutoChanged) }},
 			}},
-			CheckBox{AssignTo: &rb.menuCB, Text: "«Οριστικό άδειασμα με Zzip (Gutmann 35)» στο δεξί κλικ του Κάδου ανακύκλωσης", Checked: binMenuOK(),
+			CheckBox{AssignTo: &rb.menuCB, Text: T("«Οριστικό άδειασμα με Zzip (Gutmann 35)» στο δεξί κλικ του Κάδου ανακύκλωσης"), Checked: binMenuOK(),
 				OnCheckedChanged: func() { safely(a.rbMenuChanged) }},
-			TextLabel{Text: rbHonest, TextColor: muted, MinSize: Size{Width: 500}},
+			TextLabel{Text: T(rbHonest), TextColor: muted, MinSize: Size{Width: 500}},
 		},
 	}
 }
@@ -269,7 +277,7 @@ func (a *app) rbScan() {
 		return
 	}
 	rb.scanning = true
-	rb.count.SetText("Ανάγνωση του Κάδου…")
+	rb.count.SetText(T("Ανάγνωση του Κάδου…"))
 	safeGoRecover("recycle bin scan", func() { a.mw.Synchronize(func() { rb.scanning = false }) }, func() {
 		items, _ := core.ScanRecycleBin(context.Background())
 		a.mw.Synchronize(func() {
@@ -306,11 +314,12 @@ func (a *app) rbFilter() {
 	}
 	rb.model.rows = rows
 	rb.model.Sort(rb.model.SortedColumn(), rb.model.SortOrder())
-	txt := "Ο Κάδος σου είναι άδειος."
+	txt := T("Ο Κάδος σου είναι άδειος.")
 	if len(rb.all) > 0 {
-		txt = fmt.Sprintf("%s · %s · μόνο ο Κάδος του τρέχοντος χρήστη, σε %s", countGR(len(rb.all), "στοιχείο", "στοιχεία"), sizeGR(total), countGR(len(core.RecycleBinDirs()), "δίσκο", "δίσκους"))
+		txt = Tf("%s · %s · μόνο ο Κάδος του τρέχοντος χρήστη, σε %s", Tn(len(rb.all), "%d στοιχείο", "%d στοιχεία"), sizeGR(total),
+			Tn(len(core.RecycleBinDirs()), "%d δίσκο", "%d δίσκους"))
 		if len(rows) != len(rb.all) {
-			txt = fmt.Sprintf("%d από %s", len(rows), txt)
+			txt = Tf("%d από %s", len(rows), txt)
 		}
 	}
 	rb.count.SetText(txt)
@@ -332,7 +341,7 @@ func (a *app) rbShowDetails() {
 	sel := rbSelection()
 	switch len(sel) {
 	case 0:
-		rb.details.SetText("Διάλεξε ένα στοιχείο για λεπτομέρειες. Διπλό κλικ: προεπισκόπηση μέσα στο Zzip (κείμενο, PDF, εικόνες).")
+		rb.details.SetText(T("Διάλεξε ένα στοιχείο για λεπτομέρειες. Διπλό κλικ: προεπισκόπηση μέσα στο Zzip (κείμενο, PDF, εικόνες)."))
 		return
 	case 1:
 	default:
@@ -340,26 +349,26 @@ func (a *app) rbShowDetails() {
 		for _, it := range sel {
 			n += it.Size()
 		}
-		rb.details.SetText(fmt.Sprintf("Επιλέχθηκαν %s (%s).", countGR(len(sel), "στοιχείο", "στοιχεία"), sizeGR(n)))
+		rb.details.SetText(Tf("Επιλέχθηκαν %s (%s).", Tn(len(sel), "%d στοιχείο", "%d στοιχεία"), sizeGR(n)))
 		return
 	}
 	it := sel[0]
 	var l []string
 	if it.Info.Path != "" {
-		l = append(l, "Αρχική θέση: "+displayPath(it.Info.Path))
+		l = append(l, Tf("Αρχική θέση: %s", displayPath(it.Info.Path)))
 	}
-	l = append(l, "Τύπος: "+rbType(it)+" · Μέγεθος: "+sizeGR(it.Size()))
+	l = append(l, Tf("Τύπος: %s · Μέγεθος: %s", rbType(it), sizeGR(it.Size())))
 	if !it.Info.Deleted.IsZero() {
-		l = append(l, "Διαγράφηκε: "+it.Info.Deleted.Local().Format("02/01/2006 15:04:05"))
+		l = append(l, Tf("Διαγράφηκε: %s", it.Info.Deleted.Local().Format("02/01/2006 15:04:05")))
 	}
 	if it.RPath != "" {
-		l = append(l, "Στον δίσκο: "+displayPath(it.RPath))
+		l = append(l, Tf("Στον δίσκο: %s", displayPath(it.RPath)))
 	}
 	switch {
 	case it.Orphan():
-		l = append(l, "Η Εξερεύνηση δεν δείχνει αυτό το στοιχείο (λείπει το ένα από τα δύο αρχεία του), αλλά υπάρχει στον δίσκο.")
+		l = append(l, T("Η Εξερεύνηση δεν δείχνει αυτό το στοιχείο (λείπει το ένα από τα δύο αρχεία του), αλλά υπάρχει στον δίσκο."))
 	case it.Info.Path != "" && !core.ValidRestorePath(it.Info.Path):
-		l = append(l, "Η αρχική θέση δεν είναι έγκυρη: επαναφορά μόνο με «Επαναφορά σε…».")
+		l = append(l, T("Η αρχική θέση δεν είναι έγκυρη: επαναφορά μόνο με «Επαναφορά σε…»."))
 	}
 	rb.details.SetText(strings.Join(l, "\n"))
 }
@@ -376,7 +385,7 @@ func (a *app) rbPreview() {
 	it := sel[0]
 	name := it.Name()
 	if it.RPath == "" || it.IsDir {
-		walk.MsgBox(a.mw, appName, "Αυτό το στοιχείο δεν έχει προεπισκόπηση.\n\n"+rb.details.Text(), walk.MsgBoxIconInformation)
+		walk.MsgBox(a.mw, appName, Tf("Αυτό το στοιχείο δεν έχει προεπισκόπηση.\n\n%s", rb.details.Text()), walk.MsgBoxIconInformation)
 		return
 	}
 	if core.IsViewableImage(name) {
@@ -402,11 +411,11 @@ func (a *app) rbPreview() {
 	}
 	kind := memKind(name)
 	if kind == "" {
-		walk.MsgBox(a.mw, appName, "Αυτός ο τύπος αρχείου δεν ανοίγει μέσα στο Zzip, και από τον Κάδο δεν ανοίγει με άλλο πρόγραμμα (θα έγραφε αντίγραφο ή ίχνη).\n\nΓια να το δεις: «Επαναφορά».\n\n"+rb.details.Text(), walk.MsgBoxIconInformation)
+		walk.MsgBox(a.mw, appName, Tf("Αυτός ο τύπος αρχείου δεν ανοίγει μέσα στο Zzip, και από τον Κάδο δεν ανοίγει με άλλο πρόγραμμα (θα έγραφε αντίγραφο ή ίχνη).\n\nΓια να το δεις: «Επαναφορά».\n\n%s", rb.details.Text()), walk.MsgBoxIconInformation)
 		return
 	}
 	if kind == "pdf" && !webView2Available() {
-		a.warn("Για να ανοίγουν τα PDF μέσα στο Zzip χρειάζεται το Microsoft Edge WebView2, που δεν βρέθηκε. Από τον Κάδο δεν γράφεται ποτέ προσωρινό αντίγραφο: για να το δεις, «Επαναφορά».")
+		a.warn(T("Για να ανοίγουν τα PDF μέσα στο Zzip χρειάζεται το Microsoft Edge WebView2, που δεν βρέθηκε. Από τον Κάδο δεν γράφεται ποτέ προσωρινό αντίγραφο: για να το δεις, «Επαναφορά»."))
 		return
 	}
 	if !a.idle() {
@@ -418,21 +427,21 @@ func (a *app) rbPreview() {
 	}
 	gen := a.lockGen
 	var data []byte
-	a.runThen("Ανάγνωση στη μνήμη…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Ανάγνωση στη μνήμη…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var err error
 		data, err = core.ReadRecycleFile(it, limit)
 		if errors.Is(err, core.ErrRecycleTooBig) {
-			return "", fmt.Errorf("Το «%s» είναι πολύ μεγάλο για προεπισκόπηση μέσα στο Zzip (όριο %d MB).", displayPath(name), limit>>20)
+			return "", errors.New(Tf("Το «%s» είναι πολύ μεγάλο για προεπισκόπηση μέσα στο Zzip (όριο %d MB).", displayPath(name), limit>>20))
 		}
 		if err != nil {
 			return "", err
 		}
-		return quietPrefix + "Το «" + displayPath(name) + "» άνοιξε μέσα στο Zzip, από τη μνήμη.", nil
+		return quietPrefix + Tf("Το «%s» άνοιξε μέσα στο Zzip, από τη μνήμη.", displayPath(name)), nil
 	}, func() {
 		defer func() {
 			if r := recover(); r != nil { // a viewer bug never takes Zzip down
 				core.Zero(data)
-				a.fail(errors.New("Το παράθυρο προβολής δεν άνοιξε λόγω εσωτερικού σφάλματος."))
+				a.fail(errors.New(T("Το παράθυρο προβολής δεν άνοιξε λόγω εσωτερικού σφάλματος.")))
 			}
 		}()
 		if gen != a.lockGen { // panic / screen lock meanwhile: never show it
@@ -471,9 +480,9 @@ func (a *app) rbRestore(choose bool) {
 	folder := ""
 	if need {
 		if !choose {
-			walk.MsgBox(a.mw, appName, "Για κάποια στοιχεία η αρχική θέση δεν είναι γνωστή ή δεν είναι έγκυρη. Διάλεξε φάκελο για αυτά (στον ίδιο δίσκο με τον Κάδο τους).", walk.MsgBoxIconInformation)
+			walk.MsgBox(a.mw, appName, T("Για κάποια στοιχεία η αρχική θέση δεν είναι γνωστή ή δεν είναι έγκυρη. Διάλεξε φάκελο για αυτά (στον ίδιο δίσκο με τον Κάδο τους)."), walk.MsgBoxIconInformation)
 		}
-		fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Πού να επαναφερθούν; (στον ίδιο δίσκο)"}
+		fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Πού να επαναφερθούν; (στον ίδιο δίσκο)")}
 		if ok, _ := fd.ShowBrowseFolder(a.mw); !ok {
 			return
 		}
@@ -487,22 +496,22 @@ func (a *app) rbRestore(choose bool) {
 		}
 		p, err := core.RestoreRecycleItem(it, target)
 		if err != nil {
-			failed = append(failed, displayPath(it.Name())+": "+err.Error())
+			failed = append(failed, displayPath(it.Name())+": "+errText(err))
 			continue
 		}
 		done = append(done, displayPath(p))
 	}
 	core.RecycleBinChanged(core.RecycleBinDirs())
 	a.rbScan()
-	msg := fmt.Sprintf("Επαναφέρθηκαν %d από %d.", len(done), len(sel))
+	msg := Tf("Επαναφέρθηκαν %d από %d.", len(done), len(sel))
 	if len(done) > 0 {
 		msg += "\n\n" + strings.Join(done[:min(len(done), 10)], "\n")
 		if len(done) > 10 {
-			msg += fmt.Sprintf("\n… και άλλα %d", len(done)-10)
+			msg += Tf("\n… και άλλα %d", len(done)-10)
 		}
 	}
 	if len(failed) > 0 {
-		msg += "\n\nΔεν επαναφέρθηκαν:\n" + strings.Join(failed[:min(len(failed), 10)], "\n")
+		msg += Tf("\n\nΔεν επαναφέρθηκαν:\n%s", strings.Join(failed[:min(len(failed), 10)], "\n"))
 	}
 	walk.MsgBox(a.mw, appName, msg, walk.MsgBoxIconInformation)
 }
@@ -514,7 +523,7 @@ func (a *app) rbShredSelected() {
 	if len(sel) == 0 {
 		return
 	}
-	a.rbShred(sel, fmt.Sprintf("Θα σβηστούν ΟΡΙΣΤΙΚΑ από τον Κάδο, χωρίς επαναφορά (%d):", len(sel)))
+	a.rbShred(sel, Tf("Θα σβηστούν ΟΡΙΣΤΙΚΑ από τον Κάδο, χωρίς επαναφορά (%d):", len(sel)))
 }
 
 // rbEmptyAll is «Οριστικό άδειασμα (Gutmann 35)…»: every item of the list (orphans
@@ -525,14 +534,14 @@ func (a *app) rbEmptyAll() {
 		return
 	}
 	if len(rb.all) == 0 {
-		walk.MsgBox(a.mw, appName, "Ο Κάδος σου είναι ήδη άδειος.", walk.MsgBoxIconInformation)
+		walk.MsgBox(a.mw, appName, T("Ο Κάδος σου είναι ήδη άδειος."), walk.MsgBoxIconInformation)
 		return
 	}
 	var n int64
 	for _, it := range rb.all {
 		n += it.Size()
 	}
-	a.rbShred(rb.all, fmt.Sprintf("Να αδειάσει ΟΡΙΣΤΙΚΑ ο Κάδος; %s, %s, χωρίς επαναφορά:", countGR(len(rb.all), "στοιχείο", "στοιχεία"), sizeGR(n)))
+	a.rbShred(rb.all, Tf("Να αδειάσει ΟΡΙΣΤΙΚΑ ο Κάδος; %s, %s, χωρίς επαναφορά:", Tn(len(rb.all), "%d στοιχείο", "%d στοιχεία"), sizeGR(n)))
 }
 
 // rbShred asks once (default «Άκυρο»), listing every item, then destroys them in a job
@@ -542,7 +551,7 @@ func (a *app) rbShred(items []core.RecycleItem, title string) {
 		return
 	}
 	if rb.autoRunning {
-		a.warn("Τρέχει το αυτόματο άδειασμα του Κάδου. Δοκίμασε ξανά σε λίγο.")
+		a.warn(T("Τρέχει το αυτόματο άδειασμα του Κάδου. Δοκίμασε ξανά σε λίγο."))
 		return
 	}
 	chosen := rbMethod()
@@ -551,33 +560,33 @@ func (a *app) rbShred(items []core.RecycleItem, title string) {
 	for _, it := range items {
 		s := displayPath(it.Name())
 		if it.OrigDir() != "" {
-			s += "   (από " + displayPath(it.OrigDir()) + ")"
+			s += Tf("   (από %s)", displayPath(it.OrigDir()))
 		}
 		if it.IsDir {
-			s += "   [φάκελος, " + countGR(it.Files, "αρχείο", "αρχεία") + "]"
+			s += Tf("   [φάκελος, %s]", Tn(it.Files, "%d αρχείο", "%d αρχεία"))
 		}
 		list = append(list, s+"   "+sizeGR(it.Size()))
 	}
-	details := "Μέθοδος: «" + method.Name() + "», " + verifyLine() + ". Κάθε αρχείο γράφεται από πάνω και σβήνεται μαζί με τα στοιχεία του ($I, με το αρχικό όνομα)."
+	details := Tf("Μέθοδος: «%s», %s. Κάθε αρχείο γράφεται από πάνω και σβήνεται μαζί με τα στοιχεία του ($I, με το αρχικό όνομα).", method.Name(), verifyLine())
 	if method == core.WipeGutmann35 {
-		details += " 35 περάσματα: πιο αργό από τα 7."
+		details += T(" 35 περάσματα: πιο αργό από τα 7.")
 	}
 	if chosen != method {
-		details += " (Η μέθοδος της εφαρμογής είναι Gutmann, οπότε και ο Κάδος σβήνεται με Gutmann: ποτέ λιγότερα περάσματα.)"
+		details += T(" (Η μέθοδος της εφαρμογής είναι Gutmann, οπότε και ο Κάδος σβήνεται με Gutmann: ποτέ λιγότερα περάσματα.)")
 	}
-	details += "\n\n" + rbHonest
+	details += "\n\n" + T(rbHonest)
 	if !a.askShred(title, list, details) || !a.idle() {
 		return
 	}
 	a.keepPw = true
-	a.runThen("Οριστικό άδειασμα του Κάδου…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Οριστικό άδειασμα του Κάδου…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		cert := newCert(core.CertRecycleBin, method)
-		cert.Description = "Κάδος ανακύκλωσης του τρέχοντος χρήστη"
+		cert.Description = T("Κάδος ανακύκλωσης του τρέχοντος χρήστη")
 		res, err := core.ShredRecycleItems(ctx, items, chosen, prog, cert)
 		core.RecycleBinChanged(core.RecycleBinDirs())
 		cancelled := errors.Is(err, context.Canceled)
 		if err != nil && !cancelled {
-			cert.Errors = append(cert.Errors, err.Error())
+			cert.Errors = append(cert.Errors, errText(err))
 		}
 		return rbResult(res, cancelled) + a.keepCert(cert, cancelled), nil
 	}, func() {
@@ -592,13 +601,13 @@ func (a *app) rbShred(items []core.RecycleItem, title string) {
 func rbResult(res core.RecycleShredResult, cancelled bool) string {
 	var msg string
 	if cancelled {
-		msg = "Σταμάτησε με «Ακύρωση». Σβήστηκαν " + countGR(res.Files, "αρχείο", "αρχεία") + "· τα υπόλοιπα έμειναν στον Κάδο."
+		msg = Tf("Σταμάτησε με «Ακύρωση». Σβήστηκαν %s· τα υπόλοιπα έμειναν στον Κάδο.", Tn(res.Files, "%d αρχείο", "%d αρχεία"))
 	} else {
-		msg = fmt.Sprintf("Άδειασαν οριστικά %s από τον Κάδο (%s, %s, μέθοδος «%s», %s).", countGR(res.Items, "στοιχείο", "στοιχεία"),
-			countGR(res.Files, "αρχείο", "αρχεία"), sizeGR(res.Bytes), res.Method.Name(), verifiedLine())
+		msg = Tf("Άδειασαν οριστικά %s από τον Κάδο (%s, %s, μέθοδος «%s», %s).", Tn(res.Items, "%d στοιχείο", "%d στοιχεία"),
+			Tn(res.Files, "%d αρχείο", "%d αρχεία"), sizeGR(res.Bytes), res.Method.Name(), verifiedLine())
 	}
 	if res.DeletedOnly > 0 {
-		msg += fmt.Sprintf("\n\nΔιαγράφηκαν χωρίς αντικατάσταση (συμπιεσμένα, αραιά, αρχεία cloud ή hard links): %d", res.DeletedOnly)
+		msg += Tf("\n\nΔιαγράφηκαν χωρίς αντικατάσταση (συμπιεσμένα, αραιά, αρχεία cloud ή hard links): %d", res.DeletedOnly)
 	}
 	if len(res.Failed) > 0 {
 		n := min(len(res.Failed), 8)
@@ -606,12 +615,12 @@ func rbResult(res core.RecycleShredResult, cancelled bool) string {
 		for i := range safe {
 			safe[i] = displayPath(res.Failed[i])
 		}
-		msg += fmt.Sprintf("\n\nΔεν σβήστηκαν (%d), έμειναν στον Κάδο:\n%s", len(res.Failed), strings.Join(safe, "\n"))
+		msg += Tf("\n\nΔεν σβήστηκαν (%d), έμειναν στον Κάδο:\n%s", len(res.Failed), strings.Join(safe, "\n"))
 	}
 	if len(res.OtherLinks) > 0 {
-		msg += fmt.Sprintf("\n\n⚠ %s με κι άλλα ονόματα (hard links): τα δεδομένα διαβάζονται ακόμα από εκεί.", countGR(len(res.OtherLinks), "αρχείο", "αρχεία"))
+		msg += Tf("\n\n⚠ %s με κι άλλα ονόματα (hard links): τα δεδομένα διαβάζονται ακόμα από εκεί.", Tn(len(res.OtherLinks), "%d αρχείο", "%d αρχεία"))
 	}
-	return msg + "\n\n" + rbHonest
+	return msg + "\n\n" + T(rbHonest)
 }
 
 // ---------- «--empty-bin» ----------
@@ -643,7 +652,7 @@ func (a *app) takeBinRequest(paths []string) []string {
 	a.restoreFromTray()
 	a.showPage(pageRecycleBin) // reads the list
 	if a.busy || shredAsking > 0 {
-		a.warn("Περίμενε να τελειώσει η τρέχουσα εργασία και ξαναδοκίμασε το «Οριστικό άδειασμα».")
+		a.warn(T("Περίμενε να τελειώσει η τρέχουσα εργασία και ξαναδοκίμασε το «Οριστικό άδειασμα»."))
 		return rest
 	}
 	rb.pendingEmpty = true
@@ -661,7 +670,7 @@ func (a *app) rbAutoChanged() {
 		return
 	}
 	d := rbAutoDays[i]
-	if d > 0 && walk.MsgBox(a.mw, appName, fmt.Sprintf("Στο τέλος κάθε συνεδρίας (Win+L, αναστολή, αδράνεια, Πανικός, κλείσιμο) το Zzip θα σβήνει ΟΡΙΣΤΙΚΑ, χωρίς άλλη ερώτηση, ό,τι είναι στον Κάδο σου πάνω από %d ημέρες (μέθοδος «%s»). Θα φαίνεται στο πιστοποιητικό τελευταίας διαγραφής.\n\nΝα ενεργοποιηθεί;", d, core.RecycleMethod(rbMethod()).Name()),
+	if d > 0 && walk.MsgBox(a.mw, appName, Tf("Στο τέλος κάθε συνεδρίας (Win+L, αναστολή, αδράνεια, Πανικός, κλείσιμο) το Zzip θα σβήνει ΟΡΙΣΤΙΚΑ, χωρίς άλλη ερώτηση, ό,τι είναι στον Κάδο σου πάνω από %d ημέρες (μέθοδος «%s»). Θα φαίνεται στο πιστοποιητικό τελευταίας διαγραφής.\n\nΝα ενεργοποιηθεί;", d, core.RecycleMethod(rbMethod()).Name()),
 		walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		rb.autoCB.SetCurrentIndex(indexOf(rbAutoDays, rbAutoSetting()))
 		return
@@ -688,7 +697,7 @@ func (a *app) rbSessionEnd(force bool) {
 		var res core.RecycleShredResult
 		if len(old) > 0 {
 			cert = newCert(core.CertRecycleBin, core.RecycleMethod(method))
-			cert.Description = fmt.Sprintf("Αυτόματο άδειασμα: ό,τι ήταν στον Κάδο πάνω από %d ημέρες", days)
+			cert.Description = Tf("Αυτόματο άδειασμα: ό,τι ήταν στον Κάδο πάνω από %d ημέρες", days)
 			res, _ = core.ShredRecycleItems(context.Background(), old, method, nil, cert)
 			core.RecycleBinChanged(core.RecycleBinDirs())
 		}
@@ -699,7 +708,7 @@ func (a *app) rbSessionEnd(force bool) {
 			}
 			if cert != nil {
 				keepCertUI(cert, false)
-				a.setStatus(fmt.Sprintf("Αυτόματο άδειασμα του Κάδου: σβήστηκαν οριστικά %s.", countGR(res.Items, "στοιχείο", "στοιχεία")))
+				a.setStatus(Tf("Αυτόματο άδειασμα του Κάδου: σβήστηκαν οριστικά %s.", Tn(res.Items, "%d στοιχείο", "%d στοιχεία")))
 			}
 			if rb.shown && rb.page.Visible() {
 				a.rbScan()
@@ -716,6 +725,8 @@ func (a *app) rbSessionEnd(force bool) {
 // περισσότερων επιλογών» (the compact menu shows only packaged IExplorerCommand verbs).
 const binVerbKey = `CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\shell\ZzipEmpty`
 
+// binVerbText is a catalogue key: what is written into the registry (and shown in the
+// question before it) is the translation, so the verb is in the user's language.
 const binVerbText = "Οριστικό άδειασμα με Zzip (Gutmann 35)"
 
 func binMenuCommand() string { return `"` + exePath() + `" --empty-bin` }
@@ -730,7 +741,7 @@ func binMenuAdd() error {
 	if err != nil {
 		return err
 	}
-	k.SetStringValue("", binVerbText)
+	k.SetStringValue("", T(binVerbText))
 	k.SetStringValue("Icon", `"`+exePath()+`",0`)
 	k.Close()
 	if err := setDefault(binVerbKey+`\command`, binMenuCommand()); err != nil {
@@ -773,7 +784,7 @@ func (a *app) rbMenuChanged() {
 		return
 	}
 	if on {
-		if !mayRegister(a.mw, binVerbText) {
+		if !mayRegister(a.mw, T(binVerbText)) {
 			rb.menuCB.SetChecked(false)
 			return
 		}
@@ -783,7 +794,7 @@ func (a *app) rbMenuChanged() {
 			return
 		}
 		setSetting("BinMenu", "yes")
-		walk.MsgBox(a.mw, appName, "Προστέθηκε στο δεξί κλικ του Κάδου ανακύκλωσης. Στα Windows 11 είναι στο «Εμφάνιση περισσότερων επιλογών» (ή Shift+δεξί κλικ). Πάντα ρωτά πριν σβήσει.", walk.MsgBoxIconInformation)
+		walk.MsgBox(a.mw, appName, T("Προστέθηκε στο δεξί κλικ του Κάδου ανακύκλωσης. Στα Windows 11 είναι στο «Εμφάνιση περισσότερων επιλογών» (ή Shift+δεξί κλικ). Πάντα ρωτά πριν σβήσει."), walk.MsgBoxIconInformation)
 		return
 	}
 	binMenuRemove()

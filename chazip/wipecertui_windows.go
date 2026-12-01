@@ -22,7 +22,8 @@ import (
 // lastCert is the certificate of the last finished wipe job (UI thread only).
 var lastCert *core.WipeCertificate
 
-// certHint is added to a job's result when its certificate was kept.
+// certHint is added to a job's result when its certificate was kept (a catalogue key:
+// keepCert returns it translated).
 const certHint = "\n\nΠιστοποιητικό διαγραφής (PDF): «Πιστοποιητικό τελευταίας διαγραφής…» στην κάρτα «Οριστική διαγραφή»."
 
 // newCert starts the certificate of a job that starts now.
@@ -44,7 +45,7 @@ func (a *app) keepCert(c *core.WipeCertificate, cancelled bool) string {
 	c.Finish(cancelled)
 	actRecord(actShred, areaWipe)
 	a.mw.Synchronize(func() { lastCert = c })
-	return certHint
+	return T(certHint)
 }
 
 // keepCertUI is keepCert on the UI thread.
@@ -55,12 +56,12 @@ func keepCertUI(c *core.WipeCertificate, cancelled bool) string {
 	c.Finish(cancelled)
 	actRecord(actShred, areaWipe)
 	lastCert = c
-	return certHint
+	return T(certHint)
 }
 
 // certFileName suggests a file name: «Πιστοποιητικό διαγραφής 2026-11-20 1755.pdf».
 func certFileName(c *core.WipeCertificate) string {
-	return "Πιστοποιητικό διαγραφής " + c.Finished.Format("2006-01-02 1504") + ".pdf"
+	return Tf("Πιστοποιητικό διαγραφής %s.pdf", c.Finished.Format("2006-01-02 1504"))
 }
 
 // showLastCert is the card button.
@@ -70,15 +71,15 @@ func (a *app) showLastCert() {
 	var dlg *walk.Dialog
 	var hide *walk.CheckBox
 	var saveBtn, closeBtn *walk.PushButton
-	summary := "Σε αυτή τη συνεδρία του Zzip δεν έχει γίνει ακόμα οριστική διαγραφή. Μετά από κάθε διαγραφή (αρχεία, ελεύθερος χώρος, ίχνη, υπολείμματα, δίσκος, βαθύς καθαρισμός, «Οριστική διαγραφή (Zzip)» από την Εξερεύνηση) το πιστοποιητικό της αποθηκεύεται από εδώ. Τα στοιχεία του κρατιούνται μόνο στη μνήμη, ως το κλείσιμο του Zzip."
+	summary := T("Σε αυτή τη συνεδρία του Zzip δεν έχει γίνει ακόμα οριστική διαγραφή. Μετά από κάθε διαγραφή (αρχεία, ελεύθερος χώρος, ίχνη, υπολείμματα, δίσκος, βαθύς καθαρισμός, «Οριστική διαγραφή (Zzip)» από την Εξερεύνηση) το πιστοποιητικό της αποθηκεύεται από εδώ. Τα στοιχεία του κρατιούνται μόνο στη μνήμη, ως το κλείσιμο του Zzip.")
 	if c != nil {
 		t := c.Totals
-		summary = fmt.Sprintf("%s · %s\nΤέλος: %s\n%s, %s (%s)\nΣτοιχεία: %d · αντικαταστάθηκαν/ολοκληρώθηκαν %d · μόνο διαγράφηκαν %d · παραλείφθηκαν %d · απέτυχαν %d",
+		summary = Tf("%s · %s\nΤέλος: %s\n%s, %s (%s)\nΣτοιχεία: %d · αντικαταστάθηκαν/ολοκληρώθηκαν %d · μόνο διαγράφηκαν %d · παραλείφθηκαν %d · απέτυχαν %d",
 			core.CertTargetName(c.Target), c.Description, c.Finished.Format("02/01/2006 15:04"),
-			c.Method.Name, map[bool]string{true: "πλήρης επαλήθευση", false: "επαλήθευση δειγμάτων"}[c.Verify == "full"], sizeGR(t.Bytes),
+			c.Method.Name, map[bool]string{true: T("πλήρης επαλήθευση"), false: T("επαλήθευση δειγμάτων")}[c.Verify == "full"], sizeGR(t.Bytes),
 			t.Items, t.Overwritten+t.Done, t.DeletedOnly, t.Skipped, t.Failed)
 		if c.Cancelled {
-			summary += "\nΔιακόπηκε με «Ακύρωση»: καταγράφεται ό,τι έγινε ως τότε."
+			summary += "\n" + T("Διακόπηκε με «Ακύρωση»: καταγράφεται ό,τι έγινε ως τότε.")
 		}
 		summary = strings.Replace(summary, " · \n", "\n", 1)
 	}
@@ -88,28 +89,28 @@ func (a *app) showLastCert() {
 	}
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:         "Zzip — πιστοποιητικό διαγραφής",
+		Title:         T("Zzip — πιστοποιητικό διαγραφής"),
 		DefaultButton: &saveBtn,
 		CancelButton:  &closeBtn,
 		MinSize:       Size{Width: 620},
 		Layout:        VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
-			Label{Text: "Πιστοποιητικό τελευταίας διαγραφής", Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("Πιστοποιητικό τελευταίας διαγραφής"), Font: Font{Family: fontSemibold, PointSize: 12}},
 			TextLabel{Text: summary, MinSize: Size{Width: 580}},
-			CheckBox{AssignTo: &hide, Alignment: AlignHNearVCenter, Text: "Χωρίς ονόματα αρχείων, με αποτύπωμα (μπορεί να επιβεβαιωθεί αν κάποιος μαντέψει τη διαδρομή)", Enabled: c != nil},
-			TextLabel{Text: "Στη θέση κάθε ονόματος μπαίνει ένα αποτύπωμα της διαδρομής (HMAC-SHA256 με τυχαίο κλειδί που γράφεται μέσα στο ίδιο το πιστοποιητικό). Το όνομα δεν φαίνεται, αλλά όποιος έχει το πιστοποιητικό και μαντέψει μια διαδρομή (π.χ. C:\\Users\\…\\Μισθοδοσία 2026.xlsx) μπορεί να επιβεβαιώσει ότι σβήστηκε («Έλεγχος αρχείου…»). Υπολογιστής και χρήστης γράφονται πάντα.", TextColor: muted, MinSize: Size{Width: 580}},
-			TextLabel{Text: "Το PDF υπογράφεται (Ed25519) με το κλειδί αυτής της εγκατάστασης και δίπλα του γράφεται το ίδιο πιστοποιητικό σε .json, για έλεγχο. Αποτύπωμα κλειδιού: " + fp, TextColor: muted, MinSize: Size{Width: 580}},
+			CheckBox{AssignTo: &hide, Alignment: AlignHNearVCenter, Text: T("Χωρίς ονόματα αρχείων, με αποτύπωμα (μπορεί να επιβεβαιωθεί αν κάποιος μαντέψει τη διαδρομή)"), Enabled: c != nil},
+			TextLabel{Text: T("Στη θέση κάθε ονόματος μπαίνει ένα αποτύπωμα της διαδρομής (HMAC-SHA256 με τυχαίο κλειδί που γράφεται μέσα στο ίδιο το πιστοποιητικό). Το όνομα δεν φαίνεται, αλλά όποιος έχει το πιστοποιητικό και μαντέψει μια διαδρομή (π.χ. C:\\Users\\…\\Μισθοδοσία 2026.xlsx) μπορεί να επιβεβαιώσει ότι σβήστηκε («Έλεγχος αρχείου…»). Υπολογιστής και χρήστης γράφονται πάντα."), TextColor: muted, MinSize: Size{Width: 580}},
+			TextLabel{Text: Tf("Το PDF υπογράφεται (Ed25519) με το κλειδί αυτής της εγκατάστασης και δίπλα του γράφεται το ίδιο πιστοποιητικό σε .json, για έλεγχο. Αποτύπωμα κλειδιού: %s", fp), TextColor: muted, MinSize: Size{Width: 580}},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
-					PushButton{Text: "Έλεγχος πιστοποιητικού…", OnClicked: func() { a.verifyCertFile(dlg) }},
+					PushButton{Text: T("Έλεγχος πιστοποιητικού…"), OnClicked: func() { a.verifyCertFile(dlg) }},
 					HSpacer{},
-					PushButton{AssignTo: &saveBtn, Text: "Αποθήκευση PDF…", Enabled: c != nil, OnClicked: func() {
+					PushButton{AssignTo: &saveBtn, Text: T("Αποθήκευση PDF…"), Enabled: c != nil, OnClicked: func() {
 						if a.saveCert(dlg, c, hide.Checked()) {
 							dlg.Accept()
 						}
 					}},
-					PushButton{AssignTo: &closeBtn, Text: "Κλείσιμο", OnClicked: func() { dlg.Cancel() }},
+					PushButton{AssignTo: &closeBtn, Text: T("Κλείσιμο"), OnClicked: func() { dlg.Cancel() }},
 				},
 			},
 		},
@@ -125,7 +126,7 @@ func (a *app) saveCert(owner walk.Form, c *core.WipeCertificate, hideNames bool)
 		return false
 	}
 	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT | win.OFN_OVERWRITEPROMPT,
-		Title: "Αποθήκευση πιστοποιητικού διαγραφής", Filter: "PDF (*.pdf)|*.pdf", FilePath: certFileName(c)}
+		Title: T("Αποθήκευση πιστοποιητικού διαγραφής"), Filter: "PDF (*.pdf)|*.pdf", FilePath: certFileName(c)}
 	if ok, _ := fd.ShowSave(owner); !ok {
 		return false
 	}
@@ -135,33 +136,33 @@ func (a *app) saveCert(owner walk.Form, c *core.WipeCertificate, hideNames bool)
 	}
 	jp := core.CertJSONPath(out)
 	if _, err := os.Stat(jp); err == nil {
-		if walk.MsgBox(owner, appName, "Υπάρχει ήδη το αρχείο ελέγχου:\n"+jp+"\n\nΑντικατάσταση;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+		if walk.MsgBox(owner, appName, Tf("Υπάρχει ήδη το αρχείο ελέγχου:\n%s\n\nΑντικατάσταση;", jp), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return false
 		}
 	}
 	if _, err := core.SaveCertificate(c, out, hideNames); err != nil {
-		walk.MsgBox(owner, appName, "Το πιστοποιητικό δεν αποθηκεύτηκε: "+err.Error(), walk.MsgBoxIconError)
+		walk.MsgBox(owner, appName, Tf("Το πιστοποιητικό δεν αποθηκεύτηκε: %s", errText(err)), walk.MsgBoxIconError)
 		return false
 	}
-	a.setStatus("Το πιστοποιητικό αποθηκεύτηκε: " + out)
-	walk.MsgBox(owner, appName, "Το πιστοποιητικό αποθηκεύτηκε:\n\n"+out+"\n\nΚαι για έλεγχο της υπογραφής (κράτα τα μαζί):\n"+jp, walk.MsgBoxIconInformation)
+	a.setStatus(Tf("Το πιστοποιητικό αποθηκεύτηκε: %s", out))
+	walk.MsgBox(owner, appName, Tf("Το πιστοποιητικό αποθηκεύτηκε:\n\n%s\n\nΚαι για έλεγχο της υπογραφής (κράτα τα μαζί):\n%s", out, jp), walk.MsgBoxIconInformation)
 	return true
 }
 
 // verifyCertFile checks a saved certificate (.json) and says whose key signed it.
 func (a *app) verifyCertFile(owner walk.Form) {
-	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Έλεγχος πιστοποιητικού (το .json δίπλα στο PDF)", Filter: "Πιστοποιητικό Zzip (*.json)|*.json"}
+	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Έλεγχος πιστοποιητικού (το .json δίπλα στο PDF)"), Filter: T("Πιστοποιητικό Zzip (*.json)|*.json")}
 	if ok, _ := fd.ShowOpen(owner); !ok {
 		return
 	}
 	data, err := readLimited(fd.FilePath, 64<<20)
 	if err != nil {
-		walk.MsgBox(owner, appName, err.Error(), walk.MsgBoxIconError)
+		walk.MsgBox(owner, appName, errText(err), walk.MsgBoxIconError)
 		return
 	}
 	c, fp, err := core.VerifyCertificate(data)
 	if err != nil {
-		walk.MsgBox(owner, appName, err.Error(), walk.MsgBoxIconError)
+		walk.MsgBox(owner, appName, errText(err), walk.MsgBoxIconError)
 		return
 	}
 	a.certCheckDialog(owner, c, fp)
@@ -171,11 +172,11 @@ func (a *app) verifyCertFile(owner walk.Form) {
 // fingerprint is that of the computer that issued it. A path can be looked up in it
 // (also when the names are hidden).
 func (a *app) certCheckDialog(owner walk.Form, c *core.WipeCertificate, fp string) {
-	match := "Δεν ταιριάζει με αυτόν τον υπολογιστή: σύγκρινέ το με το αποτύπωμα που δείχνει το Zzip του υπολογιστή που το έβγαλε (κάρτα «Οριστική διαγραφή» → «Πιστοποιητικό τελευταίας διαγραφής…»)."
+	match := T("Δεν ταιριάζει με αυτόν τον υπολογιστή: σύγκρινέ το με το αποτύπωμα που δείχνει το Zzip του υπολογιστή που το έβγαλε (κάρτα «Οριστική διαγραφή» → «Πιστοποιητικό τελευταίας διαγραφής…»).")
 	if mine, err := core.CertKeyFingerprint(); err == nil && mine == fp {
-		match = "Το αποτύπωμα ταιριάζει με αυτόν τον υπολογιστή."
+		match = T("Το αποτύπωμα ταιριάζει με αυτόν τον υπολογιστή.")
 	}
-	info := fmt.Sprintf("Ακέραιο — δεν έχει αλλάξει. Είναι γνήσιο μόνο αν το αποτύπωμα κλειδιού ταιριάζει με του υπολογιστή που το έβγαλε: %s\n\n%s\n\nΑρ.: %s\n%s\nΤέλος: %s\nΥπολογιστής: %s\nΣτοιχεία: %d",
+	info := Tf("Ακέραιο — δεν έχει αλλάξει. Είναι γνήσιο μόνο αν το αποτύπωμα κλειδιού ταιριάζει με του υπολογιστή που το έβγαλε: %s\n\n%s\n\nΑρ.: %s\n%s\nΤέλος: %s\nΥπολογιστής: %s\nΣτοιχεία: %d",
 		fp, match, c.ID, core.CertTargetName(c.Target), c.Finished.Format("02/01/2006 15:04"), c.Computer, c.Totals.Items)
 	var dlg *walk.Dialog
 	var path *walk.LineEdit
@@ -184,7 +185,7 @@ func (a *app) certCheckDialog(owner walk.Form, c *core.WipeCertificate, fp strin
 	check := func() {
 		p := strings.TrimSpace(path.Text())
 		if p == "" {
-			res.SetText("Γράψε ολόκληρη τη διαδρομή του αρχείου, π.χ. C:\\Users\\…\\έγγραφο.pdf")
+			res.SetText(T("Γράψε ολόκληρη τη διαδρομή του αρχείου, π.χ. C:\\Users\\…\\έγγραφο.pdf"))
 			return
 		}
 		nums := core.CertFindPath(c, p)
@@ -194,23 +195,23 @@ func (a *app) certCheckDialog(owner walk.Form, c *core.WipeCertificate, fp strin
 			for _, n := range nums {
 				l = append(l, fmt.Sprint(n))
 			}
-			res.SetText("Περιλαμβάνεται: γραμμή " + strings.Join(l, ", ") + " του πίνακα «Στοιχεία» του PDF (δες εκεί το αποτέλεσμα).")
+			res.SetText(Tf("Περιλαμβάνεται: γραμμή %s του πίνακα «Στοιχεία» του PDF (δες εκεί το αποτέλεσμα).", strings.Join(l, ", ")))
 		case c.Totals.Omitted > 0:
-			res.SetText(fmt.Sprintf("Δεν βρέθηκε στα στοιχεία που αναφέρονται ένα ένα (άλλα %d μετριούνται μόνο στα σύνολα). Έλεγξε ότι η διαδρομή είναι ακριβώς όπως ήταν.", c.Totals.Omitted))
+			res.SetText(Tf("Δεν βρέθηκε στα στοιχεία που αναφέρονται ένα ένα (άλλα %d μετριούνται μόνο στα σύνολα). Έλεγξε ότι η διαδρομή είναι ακριβώς όπως ήταν.", c.Totals.Omitted))
 		default:
-			res.SetText("Δεν περιλαμβάνεται σε αυτό το πιστοποιητικό (ή η διαδρομή δεν είναι γραμμένη ακριβώς όπως ήταν· κεφαλαία/πεζά δεν μετράνε).")
+			res.SetText(T("Δεν περιλαμβάνεται σε αυτό το πιστοποιητικό (ή η διαδρομή δεν είναι γραμμένη ακριβώς όπως ήταν· κεφαλαία/πεζά δεν μετράνε)."))
 		}
 	}
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:        "Zzip — έλεγχος πιστοποιητικού",
+		Title:        T("Zzip — έλεγχος πιστοποιητικού"),
 		CancelButton: &closeBtn,
 		MinSize:      Size{Width: 620},
 		Layout:       VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
 			TextLabel{Text: info, MinSize: Size{Width: 580}},
-			Label{Text: "Έλεγχος αρχείου (προαιρετικά): ήταν ένα συγκεκριμένο αρχείο σε αυτή τη διαγραφή;", Font: Font{Family: fontSemibold, PointSize: 10}},
-			LineEdit{AssignTo: &path, CueBanner: "Ολόκληρη διαδρομή, π.χ. C:\\Users\\…\\έγγραφο.pdf", OnKeyDown: func(k walk.Key) {
+			Label{Text: T("Έλεγχος αρχείου (προαιρετικά): ήταν ένα συγκεκριμένο αρχείο σε αυτή τη διαγραφή;"), Font: Font{Family: fontSemibold, PointSize: 10}},
+			LineEdit{AssignTo: &path, CueBanner: T("Ολόκληρη διαδρομή, π.χ. C:\\Users\\…\\έγγραφο.pdf"), OnKeyDown: func(k walk.Key) {
 				if k == walk.KeyReturn {
 					check()
 				}
@@ -219,9 +220,9 @@ func (a *app) certCheckDialog(owner walk.Form, c *core.WipeCertificate, fp strin
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
-					PushButton{Text: "Έλεγχος αρχείου…", OnClicked: check},
+					PushButton{Text: T("Έλεγχος αρχείου…"), OnClicked: check},
 					HSpacer{},
-					PushButton{AssignTo: &closeBtn, Text: "Κλείσιμο", OnClicked: func() { dlg.Cancel() }},
+					PushButton{AssignTo: &closeBtn, Text: T("Κλείσιμο"), OnClicked: func() { dlg.Cancel() }},
 				},
 			},
 		},
@@ -239,7 +240,7 @@ func readLimited(path string, limit int64) ([]byte, error) {
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err == nil && int64(len(b)) > limit {
-		err = errors.New("το αρχείο είναι υπερβολικά μεγάλο για πιστοποιητικό")
+		err = errors.New(T("το αρχείο είναι υπερβολικά μεγάλο για πιστοποιητικό"))
 	}
 	return b, err
 }

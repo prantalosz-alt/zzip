@@ -65,11 +65,12 @@ func TestRev24InvitePoCs(t *testing.T) {
 	} else if d, ok := victim.ClassifyInvite(c).(SameKeysRename); !ok || d.Renamed {
 		t.Fatalf("same name via v4: %#v", victim.ClassifyInvite(c))
 	}
-	// a contact that itself came from a v4 code may still be renamed by one
+	// a contact that itself came from a v4 code is NOT renamed by one either (hardening
+	// A6: a pre-v5 code's name is unsigned, so it never renames; the name is kept)
 	oldC, _ := ParseInvite(rvForgeV4("Bob", bob.Public(), bob))
 	victim.Contacts = []Contact{oldC}
-	if d, ok := victim.ClassifyInvite(got).(SameKeysRename); !ok || !d.Renamed || d.New.Verified {
-		t.Fatal("v4 contact rename")
+	if d, ok := victim.ClassifyInvite(got).(SameKeysRename); !ok || d.Renamed || d.New.Name != "Bob" {
+		t.Fatal("v4 contact renamed by a v4 code")
 	}
 	victim.Contacts = []Contact{bobC}
 	// v5 name tamper

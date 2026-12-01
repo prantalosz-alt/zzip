@@ -34,25 +34,35 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// libreOfficeNote explains the protected LibreOffice to the user.
-const libreOfficeNote = "Τα έγγραφα Word, Excel, PowerPoint και OpenDocument ανοίγουν στο «Προστατευμένο LibreOffice».\n\n" +
-	"• Το Zzip δεν γράφει το έγγραφο ξεκλείδωτο σε αρχείο: το δίνει στο LibreOffice απευθείας από τη μνήμη.\n" +
-	"• Το LibreOffice τρέχει με δικό του ιδιωτικό προφίλ (κρυπτογραφημένο με EFS όπου τα Windows το υποστηρίζουν), χωρίς λίστα πρόσφατων, χωρίς αντίγραφα ασφαλείας και με τις μακροεντολές απενεργοποιημένες. Τα προσωρινά του αρχεία μένουν μόνο εκεί.\n" +
-	"• Κάθε «Αποθήκευση» κλειδώνεται αμέσως μέσα στο .zzip.\n" +
-	"• Όταν κλείσεις το LibreOffice ή πατήσεις το κουμπί πανικού, το έγγραφο κλείνει, η μνήμη μηδενίζεται και το ιδιωτικό προφίλ σβήνεται οριστικά. Ό,τι δεν είχες αποθηκεύσει χάνεται.\n" +
-	"• Μη χρησιμοποιείς «Αποθήκευση ως…» σε φάκελο του υπολογιστή: εκεί το αντίγραφο θα είναι ξεκλείδωτο."
+// libreOfficeNote explains the protected LibreOffice to the user. One string, not a
+// sum of lines, so that the whole note is a single catalogue key (as securityText is);
+// whoever shows it translates it with T.
+const libreOfficeNote = `Τα έγγραφα Word, Excel, PowerPoint και OpenDocument ανοίγουν στο «Προστατευμένο LibreOffice».
 
-// libreOfficeMissingNote is shown where LibreOffice is not installed.
-const libreOfficeMissingNote = "Για να ανοίγουν τα έγγραφα Office με προστασία χρειάζεται το δωρεάν LibreOffice, που δεν βρέθηκε σε αυτόν τον υπολογιστή.\n\n" +
-	"Κατέβασέ το από: " + libreOfficeDownloadURL + "\n\n" +
-	"Μέχρι τότε τα έγγραφα ανοίγουν με το Microsoft Office: ξεκλειδώνονται προσωρινά σε ιδιωτικό φάκελο και ξανακλειδώνονται όταν τα κλείσεις."
+• Το Zzip δεν γράφει το έγγραφο ξεκλείδωτο σε αρχείο: το δίνει στο LibreOffice απευθείας από τη μνήμη.
+• Το LibreOffice τρέχει με δικό του ιδιωτικό προφίλ (κρυπτογραφημένο με EFS όπου τα Windows το υποστηρίζουν), χωρίς λίστα πρόσφατων, χωρίς αντίγραφα ασφαλείας και με τις μακροεντολές απενεργοποιημένες. Τα προσωρινά του αρχεία μένουν μόνο εκεί.
+• Κάθε «Αποθήκευση» κλειδώνεται αμέσως μέσα στο .zzip.
+• Όταν κλείσεις το LibreOffice ή πατήσεις το κουμπί πανικού, το έγγραφο κλείνει, η μνήμη μηδενίζεται και το ιδιωτικό προφίλ σβήνεται οριστικά. Ό,τι δεν είχες αποθηκεύσει χάνεται.
+• Μη χρησιμοποιείς «Αποθήκευση ως…» σε φάκελο του υπολογιστή: εκεί το αντίγραφο θα είναι ξεκλείδωτο.`
+
+// libreOfficeMissingNote is shown where LibreOffice is not installed. One string, so
+// that it is one catalogue key: the download address is written out in it (it is also
+// libreOfficeDownloadURL, which the links use).
+const libreOfficeMissingNote = `Για να ανοίγουν τα έγγραφα Office με προστασία χρειάζεται το δωρεάν LibreOffice, που δεν βρέθηκε σε αυτόν τον υπολογιστή.
+
+Κατέβασέ το από: https://www.libreoffice.org/download/download-libreoffice/
+
+Μέχρι τότε τα έγγραφα ανοίγουν με το Microsoft Office: ξεκλειδώνονται προσωρινά σε ιδιωτικό φάκελο και ξανακλειδώνονται όταν τα κλείσεις.`
 
 const libreOfficeDownloadURL = "https://www.libreoffice.org/download/download-libreoffice/"
 
-// libreOfficeOldNote: LibreOffice is installed but older than loMinVersion.
-const libreOfficeOldNote = "Η έκδοση του LibreOffice είναι παλιά — ενημέρωσέ τη.\n\n" +
-	"Το Προστατευμένο LibreOffice χρειάζεται έκδοση τουλάχιστον " + loMinVersionText + ", που λαμβάνει ακόμα ενημερώσεις ασφαλείας. Κατέβασε τη νεότερη από: " + libreOfficeDownloadURL + "\n\n" +
-	"Μέχρι τότε τα έγγραφα ανοίγουν με τον παλιό τρόπο: ξεκλειδώνονται προσωρινά σε ιδιωτικό φάκελο και ξανακλειδώνονται όταν τα κλείσεις."
+// libreOfficeOldNote: LibreOffice is installed but older than loMinVersion. A function
+// (not a const sum): the version and the address go into one format string, which is
+// what a translator can work with.
+func libreOfficeOldNote() string {
+	return Tf("Η έκδοση του LibreOffice είναι παλιά — ενημέρωσέ τη.\n\nΤο Προστατευμένο LibreOffice χρειάζεται έκδοση τουλάχιστον %s, που λαμβάνει ακόμα ενημερώσεις ασφαλείας. Κατέβασε τη νεότερη από: %s\n\nΜέχρι τότε τα έγγραφα ανοίγουν με τον παλιό τρόπο: ξεκλειδώνονται προσωρινά σε ιδιωτικό φάκελο και ξανακλειδώνονται όταν τα κλείσεις.",
+		loMinVersionText, libreOfficeDownloadURL)
+}
 
 // loMinVersion is the oldest LibreOffice the protected mode accepts: the oldest branch
 // The Document Foundation still ships security fixes for. 26.2 is supported until
@@ -332,22 +342,22 @@ func (a *app) tryOpenWithLibreOffice(archive, password, entry string) (handled b
 	for _, s := range loSessions {
 		if s.name == entry && loArcKey(s.arc) == key && !s.isGone() {
 			s.bringToFront()
-			a.setStatus("Το «" + filepath.Base(entry) + "» είναι ήδη ανοιχτό στο Προστατευμένο LibreOffice.")
+			a.setStatus(Tf("Το «%s» είναι ήδη ανοιχτό στο Προστατευμένο LibreOffice.", filepath.Base(entry)))
 			return true
 		}
 	}
 	gen := a.lockGen
 	var data, id []byte
-	a.runThen("Ξεκλείδωμα στη μνήμη για το LibreOffice…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Ξεκλείδωμα στη μνήμη για το LibreOffice…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var err error
 		data, id, err = core.ReadEntry(ctx, archive, password, entry, maxLODoc)
 		if errors.Is(err, core.ErrEntryTooBig) {
-			return "", fmt.Errorf("Το «%s» είναι πολύ μεγάλο για το Προστατευμένο LibreOffice (όριο %d MB). Αποσυμπίεσέ το με «Ξεκλείδωμα σε φάκελο…».", filepath.Base(entry), maxLODoc>>20)
+			return "", errors.New(Tf("Το «%s» είναι πολύ μεγάλο για το Προστατευμένο LibreOffice (όριο %d MB). Αποσυμπίεσέ το με «Ξεκλείδωμα σε φάκελο…».", filepath.Base(entry), maxLODoc>>20))
 		}
 		if err != nil {
 			return "", err
 		}
-		return quietPrefix + "Το «" + filepath.Base(entry) + "» ανοίγει στο Προστατευμένο LibreOffice. Κάθε αποθήκευση κλειδώνεται αμέσως μέσα στο .zzip.", nil
+		return quietPrefix + Tf("Το «%s» ανοίγει στο Προστατευμένο LibreOffice. Κάθε αποθήκευση κλειδώνεται αμέσως μέσα στο .zzip.", filepath.Base(entry)), nil
 	}, func() {
 		if gen != a.lockGen { // panic / screen lock meanwhile: never open it
 			core.Zero(data)
@@ -369,20 +379,26 @@ var loOldWarned bool // UI thread
 func (a *app) libreOfficeUsable() bool {
 	_, ver, st := libreOfficeState()
 	if st == loTooOld {
-		found := "άγνωστη"
+		found := T("άγνωστη")
 		if ver[0] > 0 {
 			found = strconv.Itoa(ver[0]) + "." + strconv.Itoa(ver[1])
 		}
-		a.setStatus("Η έκδοση του LibreOffice είναι παλιά — ενημέρωσέ τη (βρέθηκε " + found + ", χρειάζεται " + loMinVersionText + ").")
+		a.setStatus(Tf("Η έκδοση του LibreOffice είναι παλιά — ενημέρωσέ τη (βρέθηκε %s, χρειάζεται %s).", found, loMinVersionText))
 		if !loOldWarned {
 			loOldWarned = true
-			a.warn(libreOfficeOldNote)
+			a.warn(libreOfficeOldNote())
 		}
 	}
 	return st == loOK
 }
 
-var errNoLibreOffice = errors.New("Δεν βρέθηκε γνήσιο LibreOffice σε αυτόν τον υπολογιστή.\n\nΚατέβασέ το από: " + libreOfficeDownloadURL)
+// msgNoLibreOffice is the text of errNoLibreOffice and a catalogue key; the error
+// itself is a sentinel other files return, so errText translates it where it is shown.
+const msgNoLibreOffice = `Δεν βρέθηκε γνήσιο LibreOffice σε αυτόν τον υπολογιστή.
+
+Κατέβασέ το από: https://www.libreoffice.org/download/download-libreoffice/`
+
+var errNoLibreOffice = errors.New(msgNoLibreOffice)
 
 // openInLibreOffice (UI thread) serves data (the decrypted entry, read from the archive
 // version wantID) to a new, isolated LibreOffice. From here on the session owns data
@@ -399,7 +415,7 @@ func (a *app) openInLibreOffice(archive, password, entry string, data []byte, wa
 	s := &loSession{a: a, arc: archive, pw: password, name: entry, progDir: progDir}
 	s.shown = filepath.Base(filepath.FromSlash(entry))
 	if !loNameOK(s.shown) {
-		s.shown = "Έγγραφο" + strings.ToLower(filepath.Ext(entry))
+		s.shown = T("Έγγραφο") + strings.ToLower(filepath.Ext(entry))
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.shared = loArcGet(archive, wantID)
@@ -415,19 +431,19 @@ func (a *app) openInLibreOffice(archive, password, entry string, data []byte, wa
 
 	s.profile, err = makeLOProfile(progDir)
 	if err != nil {
-		return fmt.Errorf("Δεν φτιάχτηκε ο ιδιωτικός φάκελος του LibreOffice: %w", err)
+		return fmt.Errorf(T("Δεν φτιάχτηκε ο ιδιωτικός φάκελος του LibreOffice: %w"), err)
 	}
 	cleanup = append(cleanup, func() { go wipeLOProfile(s.profile) })
 
 	s.job, err = newKillJob()
 	if err != nil {
-		return fmt.Errorf("Δεν ξεκίνησε το LibreOffice: %w", err)
+		return fmt.Errorf(T("Δεν ξεκίνησε το LibreOffice: %w"), err)
 	}
 	cleanup = append(cleanup, func() { windows.CloseHandle(s.job) })
 
 	url, stop, err := core.ServeDocWith(s.ctx, s.shown, data, s.save, core.DocServerOptions{AllowConn: loPeerCheck(progDir, s.job, &s.served)})
 	if err != nil {
-		return fmt.Errorf("Δεν ξεκίνησε η τοπική σύνδεση με το LibreOffice: %w", err)
+		return fmt.Errorf(T("Δεν ξεκίνησε η τοπική σύνδεση με το LibreOffice: %w"), err)
 	}
 	s.stop = stop
 	cleanup = append(cleanup, stop)
@@ -440,7 +456,7 @@ func (a *app) openInLibreOffice(archive, password, entry string, data []byte, wa
 	tmp := filepath.Join(s.profile, "tmp")
 	s.proc, err = startInJob(exe, args, loEnv(tmp), progDir, s.job)
 	if err != nil {
-		return fmt.Errorf("Δεν ξεκίνησε το LibreOffice: %w", err)
+		return fmt.Errorf(T("Δεν ξεκίνησε το LibreOffice: %w"), err)
 	}
 	loSessions = append(loSessions, s)
 	addViewer(s) // the panic key, screen lock, sleep and exit close it (closeViewers / exitSave)
@@ -495,12 +511,12 @@ func (s *loSession) save(newData []byte) error {
 		}
 		a := s.a
 		if err != nil {
-			msg := "Οι αλλαγές στο «" + name + "» ΔΕΝ αποθηκεύτηκαν μέσα στο .zzip: " + saveErrText(err)
+			msg := Tf("Οι αλλαγές στο «%s» ΔΕΝ αποθηκεύτηκαν μέσα στο .zzip: %s", name, saveErrText(err))
 			var elsewhere *core.ErrEntrySavedElsewhere
 			if errors.Is(err, core.ErrArchiveSwapped) && !errors.As(err, &elsewhere) {
-				msg += "\n\nΤο .zzip άλλαξε από άλλο πρόγραμμα. Αποθήκευσε το έγγραφο αλλού μόνο αν είναι απαραίτητο και κλείδωσέ το ξανά."
+				msg += "\n\n" + T("Το .zzip άλλαξε από άλλο πρόγραμμα. Αποθήκευσε το έγγραφο αλλού μόνο αν είναι απαραίτητο και κλείδωσέ το ξανά.")
 			}
-			a.setStatus("Σφάλμα: " + strings.ReplaceAll(msg, "\n\n", " "))
+			a.setStatus(Tf("Σφάλμα: %s", strings.ReplaceAll(msg, "\n\n", " ")))
 			if a.tray != nil {
 				a.tray.ShowError(appName, msg)
 			} else {
@@ -508,9 +524,9 @@ func (s *loSession) save(newData []byte) error {
 			}
 			return
 		}
-		a.setStatus("«" + name + "»: Αποθηκεύτηκε και κλειδώθηκε " + time.Now().Format("15:04") + ".")
+		a.setStatus(Tf("«%s»: Αποθηκεύτηκε και κλειδώθηκε %s.", name, time.Now().Format("15:04")))
 		if a.tray != nil {
-			a.tray.ShowInfo(appName, "Αποθηκεύτηκε και κλειδώθηκε: «"+name+"»")
+			a.tray.ShowInfo(appName, Tf("Αποθηκεύτηκε και κλειδώθηκε: «%s»", name))
 		}
 	})
 	return err
@@ -643,10 +659,10 @@ func (s *loSession) end() {
 			}
 			name := filepath.Base(s.name)
 			if !served {
-				s.a.setStatus("Το LibreOffice έκλεισε χωρίς να ανοίξει το «" + name + "». Τα προσωρινά του αρχεία σβήστηκαν.")
+				s.a.setStatus(Tf("Το LibreOffice έκλεισε χωρίς να ανοίξει το «%s». Τα προσωρινά του αρχεία σβήστηκαν.", name))
 				return
 			}
-			s.a.setStatus("Το «" + name + "» έκλεισε. Ό,τι αποθήκευσες είναι κλειδωμένο στο .zzip· τα προσωρινά αρχεία του LibreOffice σβήστηκαν οριστικά.")
+			s.a.setStatus(Tf("Το «%s» έκλεισε. Ό,τι αποθήκευσες είναι κλειδωμένο στο .zzip· τα προσωρινά αρχεία του LibreOffice σβήστηκαν οριστικά.", name))
 		})
 	})
 }
@@ -1038,7 +1054,8 @@ func loInstallWritable(exe string) error {
 	}
 	for _, p := range paths {
 		if userCanWrite(p, me) {
-			return errors.New("ο χρήστης μπορεί να αλλάξει το " + p)
+			// never shown to anyone: libreOfficeState only looks at whether it is nil
+			return fmt.Errorf("the user can modify %s", p)
 		}
 	}
 	return nil

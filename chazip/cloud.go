@@ -16,6 +16,11 @@ type cloudTarget struct {
 // Dir is where Zzip saves archives inside the cloud folder.
 func (c cloudTarget) Dir() string { return filepath.Join(c.Root, "Zzip") }
 
+// gdriveMyDriveEL is the name Google Drive gives «My Drive» on a Greek Windows. It is
+// a folder name on disk, matched against what is there, so it is never translated and
+// never shown to the user.
+const gdriveMyDriveEL = "Το Drive μου"
+
 func isDir(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
@@ -40,12 +45,12 @@ func detectClouds(env func(string) string, drives []string) []cloudTarget {
 
 	// OneDrive sets these variables for the signed-in user.
 	add("OneDrive", env("OneDriveConsumer"))
-	add("OneDrive (εργασία)", env("OneDriveCommercial"))
+	add(T("OneDrive (εργασία)"), env("OneDriveCommercial"))
 	add("OneDrive", env("OneDrive"))
 
 	// Google Drive for desktop: a virtual drive (usually G:) whose root holds
 	// ".shortcut-targets-by-id" and the "My Drive" folder (name depends on language).
-	myDrive := []string{"My Drive", "Το Drive μου", "Mi unidad", "Meine Ablage", "Mon Drive", "Il mio Drive"}
+	myDrive := []string{"My Drive", gdriveMyDriveEL, "Mi unidad", "Meine Ablage", "Mon Drive", "Il mio Drive"}
 	for _, d := range drives {
 		if !isDir(filepath.Join(d, ".shortcut-targets-by-id")) {
 			continue
@@ -78,7 +83,7 @@ func detectClouds(env func(string) string, drives []string) []cloudTarget {
 		}
 		if json.Unmarshal(b, &info) == nil {
 			add("Dropbox", info["personal"].Path)
-			add("Dropbox (εργασία)", info["business"].Path)
+			add(T("Dropbox (εργασία)"), info["business"].Path)
 		}
 	}
 	return out

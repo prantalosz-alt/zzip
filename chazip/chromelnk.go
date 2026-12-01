@@ -17,7 +17,11 @@ import (
 	"unicode/utf16"
 )
 
-var errNotLnk = errors.New("δεν είναι συντόμευση")
+// msgNotLnk: the text of errNotLnk. Internal — it says that a file is not a .lnk, which
+// only the code reads; nothing shows it to a user, so it is not in the catalogue.
+const msgNotLnk = "δεν είναι συντόμευση"
+
+var errNotLnk = errors.New(msgNotLnk)
 
 type lnkInfo struct {
 	Target, Args, WorkDir, Icon, RelPath string
@@ -190,11 +194,20 @@ type shortcutPlan struct {
 	InPlace bool
 }
 
+// lockedSuffix marks our replacement of a browser shortcut. It is part of a file name on
+// disk and of the registered-application name in the registry (chromemigrate.go builds
+// the same text), so it must stay the same in every language and is never translated:
+// where it appears inside a sentence, lockedName gives it to Tf as an argument.
+const lockedSuffix = " (κλειδωμένο)"
+
+// lockedName is how the locked browser is named to the user: «Chrome (κλειδωμένο)».
+func lockedName(browserName string) string { return browserName + lockedSuffix }
+
 func planShortcut(path string, taskbar bool, browserName string) shortcutPlan {
 	if taskbar {
 		return shortcutPlan{Path: path, NewPath: path, InPlace: true}
 	}
-	return shortcutPlan{Path: path, NewPath: filepath.Join(filepath.Dir(path), browserName+" (κλειδωμένο).lnk")}
+	return shortcutPlan{Path: path, NewPath: filepath.Join(filepath.Dir(path), lockedName(browserName)+".lnk")}
 }
 
 // shortcutBackup: one replaced shortcut (vault folder, shortcuts\manifest.json).
@@ -209,7 +222,13 @@ type sealedShortcuts struct {
 	MAC     string           `json:"mac"`
 }
 
-var errShortcutsMAC = errors.New("ο κατάλογος των συντομεύσεων δεν είναι γραμμένος από το Zzip: δεν τον χρησιμοποιώ")
+// msgShortcutsMAC is the text of errShortcutsMAC, which is shown to the user (the
+// «Επαναφορά» of the shortcuts refuses a manifest that is not ours). A package-level
+// error cannot call T, so the Greek is the error's text and its catalogue entry, and
+// errText translates it where it is shown.
+const msgShortcutsMAC = "ο κατάλογος των συντομεύσεων δεν είναι γραμμένος από το Zzip: δεν τον χρησιμοποιώ"
+
+var errShortcutsMAC = errors.New(msgShortcutsMAC)
 
 func shortcutsMAC(key []byte, entries []byte) string {
 	h := hmac.New(sha256.New, key)

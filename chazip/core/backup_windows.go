@@ -342,7 +342,7 @@ func EjectBackupDrive(root string) error {
 			time.Sleep(500 * time.Millisecond)
 		}
 		if who := windows.UTF16ToString(name); who != "" {
-			return errors.New("Τα Windows δεν άφησαν την αποσύνδεση: κάτι χρησιμοποιεί ακόμα τον δίσκο (" + who + "). Κλείσε ό,τι έχει ανοιχτά αρχεία του και ξαναδοκίμασε.")
+			return errors.New(msgf("Τα Windows δεν άφησαν την αποσύνδεση: κάτι χρησιμοποιεί ακόμα τον δίσκο (%s). Κλείσε ό,τι έχει ανοιχτά αρχεία του και ξαναδοκίμασε.", who))
 		}
 		return errors.New("Τα Windows δεν άφησαν την αποσύνδεση: κάτι χρησιμοποιεί ακόμα τον δίσκο. Κλείσε ό,τι έχει ανοιχτά αρχεία του και ξαναδοκίμασε.")
 	}

@@ -142,7 +142,7 @@ func TestFillApprovalChangedWhileAsking(t *testing.T) {
 // same address, dropped when the address changes and by ForgetFillApprovals.
 func TestFillApprovalsKept(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "pw.zzip")
-	const pw = "correct horse battery staple 2026!"
+	const pw = "Kx9#mQ2$vL7!pR4@wZ8&nB-Ψω-vault"
 	v, err := CreatePwVault(p, pw, fast)
 	if err != nil {
 		t.Fatal(err)

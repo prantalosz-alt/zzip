@@ -8,11 +8,11 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -79,10 +79,9 @@ func (a *app) sessionPassword() (string, bool) {
 // f must return quickly: start a goroutine for slow work (take the password first).
 func (a *app) onSessionEnd(f func(force bool)) { a.sess.onEnd = append(a.sess.onEnd, f) }
 
-// sessionNote is the honest note shown wherever a session is started.
-const sessionNote = "Όσο η συνεδρία είναι ενεργή, όποιος χρησιμοποιεί αυτόν τον υπολογιστή (ή κακόβουλο πρόγραμμα που τρέχει ως εσύ) μπορεί να ανοίξει τα αρχεία σου. " +
-	"Ο κωδικός μένει μόνο στη μνήμη αυτού του υπολογιστή, προστατευμένος (κρυπτογραφημένος και κλειδωμένος στη RAM, ποτέ στον δίσκο ή στο πρόχειρο), αλλά όχι άτρωτος. " +
-	"Η συνεδρία λήγει με Win+L, αναστολή, αδράνεια, Πανικό και κλείσιμο του Zzip: τότε όλα κλείνουν και ξανακλειδώνουν."
+// sessionNote is the honest note shown wherever a session is started. Its text is a
+// catalogue key, translated at every use site (T(sessionNote)).
+const sessionNote = "Όσο η συνεδρία είναι ενεργή, όποιος χρησιμοποιεί αυτόν τον υπολογιστή (ή κακόβουλο πρόγραμμα που τρέχει ως εσύ) μπορεί να ανοίξει τα αρχεία σου. Ο κωδικός μένει μόνο στη μνήμη αυτού του υπολογιστή, προστατευμένος (κρυπτογραφημένος και κλειδωμένος στη RAM, ποτέ στον δίσκο ή στο πρόχειρο), αλλά όχι άτρωτος. Η συνεδρία λήγει με Win+L, αναστολή, αδράνεια, Πανικό και κλείσιμο του Zzip: τότε όλα κλείνουν και ξανακλειδώνουν."
 
 func pathKey(p string) string { return strings.ToLower(filepath.Clean(p)) }
 
@@ -94,18 +93,61 @@ func relockJournalPath() string {
 	return filepath.Join(base, "Zzip", "relock.journal")
 }
 
+// trackGate gives the tracking of extracted files a context that the session end
+// cancels: Track opens one file per entry, and a 50,000-entry archive must not keep
+// Zzip from relocking and exiting (fix25 #3). Armed at the start and after every
+// session end, cancelled when a session end begins.
+type trackGate struct {
+	mu     sync.Mutex
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+var trackStop trackGate
+
+func (g *trackGate) arm() {
+	ctx, cancel := context.WithCancel(context.Background())
+	g.mu.Lock()
+	old := g.cancel
+	g.ctx, g.cancel = ctx, cancel
+	g.mu.Unlock()
+	if old != nil {
+		old()
+	}
+}
+
+func (g *trackGate) stop() {
+	g.mu.Lock()
+	cancel := g.cancel
+	g.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// context: never nil (before the first arm: a plain background context).
+func (g *trackGate) context() context.Context {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.ctx == nil {
+		return context.Background()
+	}
+	return g.ctx
+}
+
 // sessionInit opens the relock journal (files left unlocked by a crash are in it).
 func (a *app) sessionInit() {
+	trackStop.arm()
 	a.sess.known, a.sess.probed = map[string]int{}, map[string]bool{}
 	t, err := core.OpenTracker(relockJournalPath(), core.DPAPIJournal)
 	a.sess.tracker = t
 	if err != nil {
-		a.setStatus("⚠ " + err.Error())
+		a.setStatus("⚠ " + errText(err))
 	}
 	// half-written extraction folders are recorded before anything is written into them
 	pl, err := core.OpenPartialList(filepath.Join(filepath.Dir(relockJournalPath()), "partial.list"), core.DPAPIJournal)
 	if err != nil {
-		a.setStatus("⚠ " + err.Error())
+		a.setStatus("⚠ " + errText(err))
 	}
 	core.SetPartialList(pl)
 	a.sess.partials = pl
@@ -120,11 +162,14 @@ func (a *app) wipePartialLeftovers() {
 		return
 	}
 	safeGoRecoverJob(&bgJobs, "partial extraction leftovers", nil, func() {
-		wiped, kept := pl.WipeLeftovers()
-		if len(wiped)+len(kept) == 0 {
+		wiped, kept, err := pl.WipeLeftovers()
+		if len(wiped)+len(kept) == 0 && err == nil {
 			return
 		}
 		msg := partialLeftoversText(wiped, kept)
+		if err != nil { // the list could not be written: the entries are tried again
+			msg = strings.TrimSpace(msg + "\n⚠ " + errText(err))
+		}
 		a.mw.Synchronize(func() {
 			a.setStatus(strings.ReplaceAll(msg, "\n", " "))
 			if a.tray != nil {
@@ -198,9 +243,9 @@ func sessionTry(kr *core.Keyring, open func(pw string) error) (int, error) {
 func (a *app) probeArchive(arc string, then func()) {
 	kr := a.sess.kr
 	found := -1
-	a.runThen("Δοκιμάζω τον κωδικό της συνεδρίας…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Δοκιμάζω τον κωδικό της συνεδρίας…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		if err := core.ArchiveKDFOK(arc); errors.Is(err, core.ErrWeakKDF) {
-			return quietPrefix + err.Error() + ".", nil // never tried silently: asked instead
+			return quietPrefix + errText(err) + ".", nil // never tried silently: asked instead
 		}
 		i, err := sessionTry(kr, func(pw string) error { return core.CheckSessionPassword(arc, pw) })
 		if err != nil {
@@ -208,9 +253,9 @@ func (a *app) probeArchive(arc string, then func()) {
 		}
 		found = i
 		if i < 0 {
-			return quietPrefix + "Ο κωδικός της συνεδρίας δεν ανοίγει αυτό το αρχείο. Γράψε τον κωδικό του (με «Κράτα τον στη συνεδρία» δεν θα ξαναζητηθεί).", nil
+			return quietPrefix + T("Ο κωδικός της συνεδρίας δεν ανοίγει αυτό το αρχείο. Γράψε τον κωδικό του (με «Κράτα τον στη συνεδρία» δεν θα ξαναζητηθεί)."), nil
 		}
-		return quietPrefix + "Άνοιξε με τον κωδικό της συνεδρίας.", nil
+		return quietPrefix + T("Άνοιξε με τον κωδικό της συνεδρίας."), nil
 	}, func() {
 		if a.sess.kr != kr || kr == nil {
 			return // the session ended meanwhile
@@ -268,7 +313,7 @@ func (a *app) showArchiveBanner(arc string) (shared bool) {
 	if info, err := core.Inspect(arc); err == nil {
 		shared, recipients = info.Shared, len(info.Recipients)
 	}
-	info := "Πληροφορίες αρχείου: δεν είναι αρχείο Zzip ή είναι κατεστραμμένο."
+	info := T("Πληροφορίες αρχείου: δεν είναι αρχείο Zzip ή είναι κατεστραμμένο.")
 	if ok {
 		info = formatInfo(ver, recipients)
 	}
@@ -343,7 +388,7 @@ func (a *app) unlockOthersFromSession() {
 			if id != nil {
 				if !stale && a.identity == nil { // otherwise simply dropped
 					a.identityOpened(id, idPw, nil)
-					opened = append(opened, "η ταυτότητα")
+					opened = append(opened, T("η ταυτότητα"))
 				}
 			}
 			if cv != nil {
@@ -351,18 +396,18 @@ func (a *app) unlockOthersFromSession() {
 					cv.Lock()
 				} else {
 					a.cvOpened(cv)
-					opened = append(opened, "ο φάκελος cloud")
+					opened = append(opened, T("ο φάκελος cloud"))
 				}
 			}
 			if pv != nil {
 				if stale || !a.pwOpened(pv, pwGen) {
 					pv.Lock()
 				} else {
-					opened = append(opened, "οι Κωδικοί")
+					opened = append(opened, T("οι Κωδικοί"))
 				}
 			}
 			if len(opened) > 0 {
-				a.setStatus("Με τον κωδικό της συνεδρίας ξεκλείδωσαν και " + strings.Join(opened, ", ") + ".")
+				a.setStatus(Tf("Με τον κωδικό της συνεδρίας ξεκλείδωσαν και %s.", strings.Join(opened, ", ")))
 			}
 		})
 	})
@@ -389,7 +434,7 @@ func (a *app) refreshSessionUI() {
 	}
 	if a.sessHint != nil {
 		if a.sessionActive() {
-			a.sessHint.SetText("🔓 Συνεδρία ενεργή: άφησε τον κωδικό κενό, δοκιμάζεται πρώτα ο κωδικός της συνεδρίας.")
+			a.sessHint.SetText(T("🔓 Συνεδρία ενεργή: άφησε τον κωδικό κενό, δοκιμάζεται πρώτα ο κωδικός της συνεδρίας."))
 		} else {
 			a.sessHint.SetText("")
 		}
@@ -435,14 +480,14 @@ func (a *app) showSessionDialog() {
 	active := a.sessionActive()
 	action := 0 // 1 start/add, 2 lock all, 3 my files
 	pw := ""
-	head := "Γράψε τον κωδικό σου μία φορά"
-	text := "Όσο είναι ανοιχτό το Zzip, όλα τα αρχεία .zzip με αυτόν τον κωδικό ανοίγουν χωρίς να τον ξαναγράψεις: διπλό κλικ, «Τα αρχεία μου», Word/Excel/PDF. Αν ο φάκελος cloud ή η ταυτότητά σου έχουν τον ίδιο κωδικό, ξεκλειδώνουν κι αυτά."
-	btn := "Έναρξη συνεδρίας"
+	head := T("Γράψε τον κωδικό σου μία φορά")
+	text := T("Όσο είναι ανοιχτό το Zzip, όλα τα αρχεία .zzip με αυτόν τον κωδικό ανοίγουν χωρίς να τον ξαναγράψεις: διπλό κλικ, «Τα αρχεία μου», Word/Excel/PDF. Αν ο φάκελος cloud ή η ταυτότητά σου έχουν τον ίδιο κωδικό, ξεκλειδώνουν κι αυτά.")
+	btn := T("Έναρξη συνεδρίας")
 	if active {
 		title, sub := a.sessionFooterText()
-		head = fmt.Sprintf("%s · %s · %d κωδικοί", title, sub, a.sessionLen())
-		text = "Μπορείς να προσθέσεις κι άλλον κωδικό (έως 8), για αρχεία με διαφορετικό κωδικό."
-		btn = "Πρόσθεσε τον κωδικό"
+		head = Tf("%s · %s · %s", title, sub, Tn(a.sessionLen(), "%d κωδικός", "%d κωδικοί"))
+		text = T("Μπορείς να προσθέσεις κι άλλον κωδικό (έως 8), για αρχεία με διαφορετικό κωδικό.")
+		btn = T("Πρόσθεσε τον κωδικό")
 	}
 	hs := sessionHero(active, head, text)
 	hero := newPanel(func(w int, sc, fs float64) *uiScene { return uiHeroScene(hs, w, sc, fs, uiM()) },
@@ -451,11 +496,11 @@ func (a *app) showSessionDialog() {
 		uiCardBox(nil,
 			hero.widget(),
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-				LineEdit{AssignTo: &pwE, PasswordMode: true, CueBanner: "Ο κωδικός σου"},
-				CheckBox{AssignTo: &show, Text: "Εμφάνιση", OnCheckedChanged: func() { pwE.SetPasswordMode(!show.Checked()) }},
+				LineEdit{AssignTo: &pwE, PasswordMode: true, CueBanner: T("Ο κωδικός σου")},
+				CheckBox{AssignTo: &show, Text: T("Εμφάνιση"), OnCheckedChanged: func() { pwE.SetPasswordMode(!show.Checked()) }},
 			}},
 		),
-		TextLabel{Text: sessionNote, TextColor: gdiColor(cMuted), MinSize: Size{Width: 520}},
+		TextLabel{Text: T(sessionNote), TextColor: gdiColor(cMuted), MinSize: Size{Width: 520}},
 	}
 	buttons := []Widget{
 		PushButton{AssignTo: &startBtn, Text: btn, OnClicked: func() {
@@ -467,20 +512,20 @@ func (a *app) showSessionDialog() {
 			action = 1
 			dlg.Accept()
 		}},
-		PushButton{Text: "Τα αρχεία μου…", OnClicked: func() { action = 3; pw = ""; pwE.SetText(""); dlg.Accept() }},
+		PushButton{Text: T("Τα αρχεία μου…"), OnClicked: func() { action = 3; pw = ""; pwE.SetText(""); dlg.Accept() }},
 	}
 	if active {
-		buttons = append(buttons, PushButton{Text: "🔒 Κλείδωμα όλων", OnClicked: func() { action = 2; pwE.SetText(""); dlg.Accept() }})
+		buttons = append(buttons, PushButton{Text: T("🔒 Κλείδωμα όλων"), OnClicked: func() { action = 2; pwE.SetText(""); dlg.Accept() }})
 	}
-	closeText := "Όχι τώρα"
+	closeText := T("Όχι τώρα")
 	if active {
-		closeText = "Κλείσιμο"
+		closeText = T("Κλείσιμο")
 	}
 	buttons = append(buttons, HSpacer{}, PushButton{AssignTo: &cancelBtn, Text: closeText, OnClicked: func() { pwE.SetText(""); dlg.Cancel() }})
 	children = append(children, Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: buttons})
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:         "Zzip — Συνεδρία εργασίας",
+		Title:         T("Zzip — Συνεδρία εργασίας"),
 		DefaultButton: &startBtn, CancelButton: &cancelBtn,
 		MinSize:  Size{Width: 560},
 		Layout:   VBox{Margins: Margins{Left: 20, Top: 20, Right: 20, Bottom: 16}, Spacing: 12},
@@ -492,10 +537,11 @@ func (a *app) showSessionDialog() {
 	switch action {
 	case 1:
 		if _, err := a.sessionAdd(pw); err != nil {
-			a.warn(err.Error())
+			a.warn(errText(err))
 			return
 		}
-		a.setStatus(fmt.Sprintf("🔓 Συνεδρία ενεργή (%d κωδικοί). Τα αρχεία ανοίγουν χωρίς κωδικό μέχρι να κλειδώσεις.", a.sessionLen()))
+		a.setStatus(Tf("🔓 Συνεδρία ενεργή (%s). Τα αρχεία ανοίγουν χωρίς κωδικό μέχρι να κλειδώσεις.",
+			Tn(a.sessionLen(), "%d κωδικός", "%d κωδικοί")))
 		if a.sess.tracker != nil && a.sess.tracker.Len() > 0 && !a.sess.offered {
 			a.sess.offered = true
 			a.offerLeftoverRelock()
@@ -510,7 +556,7 @@ func (a *app) showSessionDialog() {
 // lockAllButton is «Κλείδωμα όλων»: no question. Unsaved text in Zzip's viewers is
 // saved into its archive first (as Ctrl+S would), then the session ends.
 func (a *app) lockAllButton() {
-	a.lockEverything(lockOpts{reason: endButton, why: "Κλείδωμα όλων"})
+	a.lockEverything(lockOpts{reason: endButton, why: T("Κλείδωμα όλων")})
 }
 
 // exitAndLock is how Zzip closes (window, tray «Έξοδος», update restart, Windows shutting
@@ -523,7 +569,7 @@ func (a *app) exitAndLock() {
 	if a.panicking { // a session end is running: it closes Zzip itself if needed
 		return
 	}
-	a.lockEverything(lockOpts{reason: endExit, why: "κλείσιμο του Zzip", done: func() {
+	a.lockEverything(lockOpts{reason: endExit, why: T("κλείσιμο του Zzip"), done: func() {
 		a.exitReady = true
 		a.mw.Close()
 	}})
@@ -569,7 +615,7 @@ func (a *app) saveViewersThen(wait time.Duration, note *progressNote, next func(
 	if left() == 0 {
 		return
 	}
-	note.set(fmt.Sprintf("Αποθηκεύω τις αλλαγές και κλειδώνω… (%d)", left()))
+	note.set(Tf("Αποθηκεύω τις αλλαγές και κλειδώνω… (%d)", left()))
 	time.AfterFunc(wait, func() { a.mw.Synchronize(expire) })
 }
 
@@ -589,7 +635,8 @@ func viewerSaveGroup(v memViewer) string {
 	return ""
 }
 
-// jobWaitNote is shown while the session end waits for a running job.
+// jobWaitNote is shown while the session end waits for a running job. Its text is a
+// catalogue key, translated where it is shown.
 const jobWaitNote = "Περιμένω να σταματήσει η εργασία…"
 
 // viewerName names a viewer in a report.
@@ -602,7 +649,7 @@ func viewerName(v memViewer) string {
 	case *loSession:
 		return filepath.Base(t.name)
 	}
-	return "παράθυρο προβολής"
+	return T("παράθυρο προβολής")
 }
 
 // ---- files Zzip unlocks onto the disk ----
@@ -615,25 +662,29 @@ func (a *app) trackingOn() bool {
 // trackExtracted remembers exactly the files «Ξεκλείδωμα σε φάκελο» wrote into dest
 // (worker goroutine).
 func trackExtracted(tr *core.Tracker, files []core.ExtractedFile, dest, arc string, id []byte) string {
-	if err := tr.Track(core.TrackedFromExtract(files, arc, dest, id)...); err != nil {
-		return "\n\n⚠ Δεν καταγράφηκαν για αυτόματο ξανακλείδωμα (" + err.Error() + "): σβήσ' τα οριστικά όταν τελειώσεις."
+	if err := tr.Track(trackStop.context(), core.TrackedFromExtract(files, arc, dest, id)...); err != nil {
+		return "\n\n⚠ " + Tf("Δεν καταγράφηκαν για αυτόματο ξανακλείδωμα (%s): σβήσ' τα οριστικά όταν τελειώσεις.", errText(err))
 	}
-	return "\n\nΘα ξανακλειδωθούν μόνα τους όταν τελειώσει η συνεδρία: όσα δεν άλλαξαν σβήνονται οριστικά, όσα άλλαξαν γράφονται πίσω στο .zzip τους."
+	return "\n\n" + T("Θα ξανακλειδωθούν μόνα τους όταν τελειώσει η συνεδρία: όσα δεν άλλαξαν σβήνονται οριστικά, όσα άλλαξαν γράφονται πίσω στο .zzip τους.")
 }
 
 // trackCloudExport remembers what «Εξαγωγή» from the cloud folder wrote.
 func trackCloudExport(tr *core.Tracker, out, entries []string, vaultDir, dest string) string {
 	files, err := core.TrackedFromFiles(out, entries, vaultDir, dest)
 	if err == nil {
-		err = tr.Track(files...)
+		err = tr.Track(trackStop.context(), files...)
 	}
 	if err != nil {
-		return "\n\n⚠ Δεν καταγράφηκαν για αυτόματο ξανακλείδωμα (" + err.Error() + ")."
+		return "\n\n⚠ " + Tf("Δεν καταγράφηκαν για αυτόματο ξανακλείδωμα (%s).", errText(err))
 	}
-	return "\n\nΘα ξανακλειδωθούν μόνα τους όταν τελειώσει η συνεδρία (όσα αλλάξεις κλειδώνονται σε νέο .zzip δίπλα τους)."
+	return "\n\n" + T("Θα ξανακλειδωθούν μόνα τους όταν τελειώσει η συνεδρία (όσα αλλάξεις κλειδώνονται σε νέο .zzip δίπλα τους).")
 }
 
-var errNoSession = errors.New("δεν υπάρχει ενεργή συνεδρία με κωδικό για αυτό το αρχείο")
+// errNoSessionMsg is a catalogue key: the error is built before the language is known,
+// so it is translated where it is shown (errText).
+const errNoSessionMsg = "δεν υπάρχει ενεργή συνεδρία με κωδικό για αυτό το αρχείο"
+
+var errNoSession = errors.New(errNoSessionMsg)
 
 // relockEnv is how the tracker reaches the session's passwords and the programs.
 // force (Panic): programs Zzip started may be ended even if they show other windows.
@@ -646,7 +697,7 @@ func relockEnv(kr *core.Keyring, p core.Params, closeWait time.Duration, force b
 			}
 			i, err := sessionTry(kr, try)
 			if err == nil && i < 0 {
-				err = errors.New("κανένας κωδικός της συνεδρίας δεν ανοίγει το .zzip του")
+				err = errors.New(T("κανένας κωδικός της συνεδρίας δεν ανοίγει το .zzip του"))
 			}
 			return err
 		},
@@ -678,28 +729,28 @@ func (a *app) offerLeftoverRelock() {
 	shown := ""
 	for i, f := range list {
 		if i == 10 {
-			shown += fmt.Sprintf("\n… και άλλα %d", len(list)-10)
+			shown += "\n" + Tn(len(list)-10, "… και άλλο %d", "… και άλλα %d")
 			break
 		}
 		shown += "\n• " + f.Path
 	}
-	msg := fmt.Sprintf("Έμειναν %d ξεκλείδωτα αρχεία που είχε ξεκλειδώσει το Zzip (π.χ. διακοπή ρεύματος, αναστολή ή ήταν ανοιχτά):%s\n\n"+
-		"Να κλειδωθούν τώρα; Όσα δεν άλλαξαν σβήνονται οριστικά (υπάρχουν ήδη μέσα στο .zzip τους)· όσα άλλαξαν γράφονται πίσω με τον κωδικό της συνεδρίας.\n\n"+
-		"Αν δεν αναγνωρίζεις κάποια διαδρομή, πάτα «Όχι»: δεν αγγίζεται τίποτα και θα ξαναρωτηθείς.", len(list), shown)
+	msg := Tf("%s%s\n\nΝα κλειδωθούν τώρα; Όσα δεν άλλαξαν σβήνονται οριστικά (υπάρχουν ήδη μέσα στο .zzip τους)· όσα άλλαξαν γράφονται πίσω με τον κωδικό της συνεδρίας.\n\nΑν δεν αναγνωρίζεις κάποια διαδρομή, πάτα «Όχι»: δεν αγγίζεται τίποτα και θα ξαναρωτηθείς.",
+		Tn(len(list), "Έμεινε %d ξεκλείδωτο αρχείο που είχε ξεκλειδώσει το Zzip (π.χ. διακοπή ρεύματος, αναστολή ή ήταν ανοιχτό):",
+			"Έμειναν %d ξεκλείδωτα αρχεία που είχε ξεκλειδώσει το Zzip (π.χ. διακοπή ρεύματος, αναστολή ή ήταν ανοιχτά):"), shown)
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
 	tr.ConfirmAll()
 	kr, p := a.sess.kr, lockParams()
 	var rep core.RelockReport
-	a.runThen(fmt.Sprintf("Κλειδώνω %d αρχεία…", len(list)), func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tn(len(list), "Κλειδώνω %d αρχείο…", "Κλειδώνω %d αρχεία…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		env := relockEnv(kr, p, 4*time.Second, false)
 		env.Progress = func(d, t int) { prog(int64(d), int64(t)) }
 		rep = tr.Relock(ctx, env)
 		actRecord(actRelock, areaSession)
 		s := relockSummary(rep, 0)
 		if s == "" && rep.AllLocked() {
-			s = "Δεν έμεινε τίποτα να κλειδωθεί."
+			s = T("Δεν έμεινε τίποτα να κλειδωθεί.")
 		}
 		return s, nil
 	}, func() {
@@ -738,7 +789,7 @@ func (a *app) lockEverything(o lockOpts) {
 	a.panicking = true
 	if steps.autoSave && !o.saved { // first the unsaved edits, as Ctrl+S would: no question
 		if steps.progress && o.note == nil && (o.reason == endExit || a.lockCount() > 0) {
-			o.note = a.showProgressNote(fmt.Sprintf("Κλειδώνω όλα… (%d)", a.lockCount()))
+			o.note = a.showProgressNote(Tf("Κλειδώνω όλα… (%d)", a.lockCount()))
 		}
 		wait := 2 * time.Minute // LibreOffice may be asking about its unsaved changes
 		if a.shuttingDown {
@@ -751,8 +802,8 @@ func (a *app) lockEverything(o lockOpts) {
 			}
 			if !lockAfterSaves(o.reason, len(failed), a.shuttingDown) {
 				o.note.close()
-				msg := "Δεν κλείδωσα ακόμα: οι αλλαγές στο «" + strings.Join(failed, "», «") + "» ΔΕΝ αποθηκεύτηκαν μέσα στο .zzip (δες το παράθυρό του). " +
-					"Το παράθυρο έμεινε ανοιχτό για να μη χαθεί το κείμενο· αντίγραψέ το ή διόρθωσε το πρόβλημα και ξαναπάτα «Κλείδωμα όλων» ή κλείσε το Zzip."
+				msg := Tf("Δεν κλείδωσα ακόμα: οι αλλαγές στο «%s» ΔΕΝ αποθηκεύτηκαν μέσα στο .zzip (δες το παράθυρό του). Το παράθυρο έμεινε ανοιχτό για να μη χαθεί το κείμενο· αντίγραψέ το ή διόρθωσε το πρόβλημα και ξαναπάτα «Κλείδωμα όλων» ή κλείσε το Zzip.",
+					strings.Join(failed, "», «"))
 				a.setStatus("⚠ " + msg)
 				if a.tray != nil {
 					a.tray.ShowError(appName, msg)
@@ -771,6 +822,7 @@ func (a *app) lockEverything(o lockOpts) {
 		}()
 	}
 	a.lockGen++ // jobs still running (unlocking, extracting, opening) give up at their end
+	trackStop.stop()
 	a.autofillDropConns()
 	if a.cancel != nil {
 		a.cancel()
@@ -831,7 +883,7 @@ func (a *app) lockEverything(o lockOpts) {
 	params := lockParams()
 	note := o.note
 	if note == nil && steps.progress && (len(temps)+len(tracked)+userJobs.running()+bgJobs.running() > 0) {
-		note = a.showProgressNote(fmt.Sprintf("Κλειδώνω όλα… (%d)", len(temps)+len(tracked)))
+		note = a.showProgressNote(Tf("Κλειδώνω όλα… (%d)", len(temps)+len(tracked)))
 	}
 	// The session end itself runs with safeGoRecover, never safeGo: a panic here must not
 	// call the emergency hook (which is this very function). Each step runs in endStep:
@@ -862,8 +914,14 @@ func (a *app) lockEverything(o lockOpts) {
 		// shreds its half-written folder; a finished one has tracked its files) before
 		// anything is relocked, and before Zzip exits (rev24 B2)
 		if userJobs.running() > 0 {
-			note.set(jobWaitNote)
-			endStep("running jobs", func() { userJobs.wait(exitJobWait(exit, shuttingDown)) })
+			note.set(T(jobWaitNote))
+			endStep("running jobs", func() {
+				if !userJobs.waitNote(exitJobWait(exit, shuttingDown), func(names []string, left time.Duration) {
+					note.set(jobWaitText(names, left))
+				}) {
+					noteJobsLeft(userJobs.blocking()) // given up on: finished at the next start
+				}
+			})
 		}
 		// programs: WM_CLOSE to those showing our files, force-close only ours
 		var held holdersResult
@@ -874,7 +932,7 @@ func (a *app) lockEverything(o lockOpts) {
 			if !endStep("relock", func() {
 				env := relockEnv(kr, params, time.Second, force)
 				if note != nil {
-					env.Progress = func(d, t int) { note.set(fmt.Sprintf("Κλειδώνω τα αρχεία… %d από %d", d, t)) }
+					env.Progress = func(d, t int) { note.set(Tf("Κλειδώνω τα αρχεία… %d από %d", d, t)) }
 				}
 				rep = tr.Relock(context.Background(), env)
 				actRecord(actRelock, areaSession)
@@ -947,12 +1005,25 @@ func (a *app) lockEverything(o lockOpts) {
 		}
 		if exit { // every job, also those the session end started (Recycle Bin, locked folders)
 			if userJobs.running()+bgJobs.running() > 0 {
-				note.set(jobWaitNote)
+				note.set(T(jobWaitNote))
 			}
 			endStep("running jobs", func() {
-				d := exitJobWait(true, shuttingDown) // shutting down: the rest from the journals at the next start
-				userJobs.wait(d)
-				bgJobs.wait(d)
+				// capped (exitJobWaitMax), so one stuck job can never hold the exit for
+				// ever: what it leaves is in the relock journal and in the list of
+				// half-written extraction folders and is finished at the next start
+				d := exitJobWait(true, shuttingDown) // shutting down: even shorter
+				onWait := func(names []string, left time.Duration) { note.set(jobWaitText(names, left)) }
+				start := time.Now()
+				if !userJobs.waitNote(d, onWait) {
+					noteJobsLeft(userJobs.blocking())
+				}
+				if left := d - time.Since(start); left > 0 {
+					if !bgJobs.waitNote(left, onWait) {
+						noteJobsLeft(bgJobs.blocking())
+					}
+				} else {
+					noteJobsLeft(bgJobs.blocking())
+				}
 			})
 		}
 	})
@@ -965,6 +1036,7 @@ func (a *app) sessionEnded(o lockOpts, steps endSteps, rep core.RelockReport, fa
 		note.close()
 	}
 	a.panicking = false
+	trackStop.arm()      // a later session tracks its extractions again
 	if a.sess.upgraded { // a Panic came meanwhile: no question, no dialog, no exit change
 		steps.quiet, steps.quit = true, false // quit only silences the warning box below
 		a.sess.upgraded = false
@@ -993,25 +1065,30 @@ func (a *app) sessionEnded(o lockOpts, steps endSteps, rep core.RelockReport, fa
 	if t := askingText(asking); t != "" {
 		detail += " " + t
 	}
-	short := "Όλα έκλεισαν και κλειδώθηκαν"
+	// a job the exit gave up waiting for (exitJobWaitMax): said once, here
+	leftJobs := takeJobsLeftText()
+	if leftJobs != "" {
+		detail = strings.TrimSpace(detail + " " + leftJobs)
+	}
+	short := T("Όλα έκλεισαν και κλειδώθηκαν")
 	if o.reason == endPanic {
-		short = "Πανικός: όλα τα ανοιχτά αρχεία κλείσανε και κλειδώθηκαν"
+		short = T("Πανικός: όλα τα ανοιχτά αρχεία κλείσανε και κλειδώθηκαν")
 	} else if o.why != "" {
-		short += " (" + o.why + ")"
+		short = Tf("%s (%s)", short, o.why)
 	}
 	short += "."
 	if len(o.unsaved) > 0 { // never «Όλα κλειδώθηκαν» when a save failed or was cut short
-		detail = strings.TrimSpace("⚠ Οι αλλαγές στο «" + strings.Join(o.unsaved, "», «") + "» ΔΕΝ αποθηκεύτηκαν μέσα στο .zzip. " + detail)
+		detail = strings.TrimSpace("⚠ " + Tf("Οι αλλαγές στο «%s» ΔΕΝ αποθηκεύτηκαν μέσα στο .zzip.", strings.Join(o.unsaved, "», «")) + " " + detail)
 	}
 	if o.reason == endEmergency { // the emergency relock after a bug (safeGo): always this
 		short = emergencyText
-	} else if !rep.AllLocked() || failed > 0 || len(o.unsaved) > 0 {
-		short = "⚠ Κάποια αρχεία δεν ξανακλειδώθηκαν· άνοιξε το Zzip για λεπτομέρειες."
+	} else if !rep.AllLocked() || failed > 0 || len(o.unsaved) > 0 || leftJobs != "" {
+		short = "⚠ " + T("Κάποια αρχεία δεν ξανακλειδώθηκαν· άνοιξε το Zzip για λεπτομέρειες.")
 		if onlyNewFilesLeft(rep, failed) {
-			short = "⚠ Έμειναν νέα αρχεία στον φάκελο εξαγωγής· άνοιξε το Zzip για να τα κλειδώσεις ή να τα σβήσεις."
+			short = "⚠ " + T("Έμειναν νέα αρχεία στον φάκελο εξαγωγής· άνοιξε το Zzip για να τα κλειδώσεις ή να τα σβήσεις.")
 		}
 		if o.reason == endPanic {
-			short = "Πανικός: " + short
+			short = Tf("Πανικός: %s", short)
 		}
 	}
 	// new files in an extraction folder: kept (sealed) at once, also when Zzip is
@@ -1027,7 +1104,7 @@ func (a *app) sessionEnded(o lockOpts, steps endSteps, rep core.RelockReport, fa
 	}
 	if o.reason == endEmergency {
 		if keptViewers > 0 {
-			detail += fmt.Sprintf(" ⚠ %d παράθυρα με αλλαγές που δεν αποθηκεύτηκαν έμειναν ανοιχτά.", keptViewers)
+			detail += " ⚠ " + Tn(keptViewers, "%d παράθυρο με αλλαγές που δεν αποθηκεύτηκαν έμεινε ανοιχτό.", "%d παράθυρα με αλλαγές που δεν αποθηκεύτηκαν έμειναν ανοιχτά.")
 		}
 		if a.mw.Visible() {
 			walk.MsgBox(a.mw, appName, strings.TrimSpace(short+"\n\n"+strings.TrimSpace(detail)), walk.MsgBoxIconWarning)
@@ -1105,7 +1182,9 @@ func keepInJournal(tr *core.Tracker, s *openSession) {
 	if tr == nil || s.sha == "" {
 		return // stays in the private folder: the start-up «ξεκλείδωτα αντίγραφα» dialog finds it
 	}
-	tr.Track(core.TrackedFile{Path: s.path, Archive: s.arc, Entry: s.name, ArchiveID: s.id,
+	// context.Background(): this runs inside the session end itself (one file, and it
+	// must be in the journal before Zzip exits), so it is never the thing to cancel
+	tr.Track(context.Background(), core.TrackedFile{Path: s.path, Archive: s.arc, Entry: s.name, ArchiveID: s.id,
 		Size: s.size, SHA256: s.sha, Added: time.Now(), Root: s.dir})
 }
 
@@ -1175,9 +1254,9 @@ func (a *app) buildProgressNote(n *progressNote, text string) {
 				Children: []Widget{
 					iw,
 					Composite{Layout: VBox{MarginsZero: true, Spacing: 4}, Children: []Widget{
-						secLabel("Συνεδρία · κλείδωμα"),
+						secLabel(T("Συνεδρία · κλείδωμα")),
 						Label{AssignTo: &n.lbl, Text: text, Font: Font{Family: fontSemibold, PointSize: 11}},
-						TextLabel{Text: "Χωρίς ερωτήσεις: ό,τι δεν κλειδώσει τώρα θα σου το δείξει το Zzip την επόμενη φορά.", TextColor: gdiColor(cMuted), MinSize: Size{Width: 280}},
+						TextLabel{Text: T("Χωρίς ερωτήσεις: ό,τι δεν κλειδώσει τώρα θα σου το δείξει το Zzip την επόμενη φορά."), TextColor: gdiColor(cMuted), MinSize: Size{Width: 280}},
 					}},
 				},
 			}),
@@ -1285,7 +1364,7 @@ func (a *app) offerNewFiles() {
 	choice := a.newFilesDialog(files, more)
 	a.sess.newFilesAsking = false
 	if choice != 0 && a.busy {
-		a.warn("Περίμενε να τελειώσει η τρέχουσα εργασία· τα αρχεία θα τα βρεις στην Επισκόπηση («Χρειάζεσαι εσύ»).")
+		a.warn(T("Περίμενε να τελειώσει η τρέχουσα εργασία· τα αρχεία θα τα βρεις στην Επισκόπηση («Χρειάζεσαι εσύ»)."))
 		return
 	}
 	switch choice {
@@ -1294,7 +1373,7 @@ func (a *app) offerNewFiles() {
 	case 2:
 		a.shredNewFiles(files)
 	default:
-		a.setStatus("Τα νέα αρχεία έμειναν ως έχουν (ξεκλείδωτα)· θα τα βρεις στην Επισκόπηση («Χρειάζεσαι εσύ»).")
+		a.setStatus(T("Τα νέα αρχεία έμειναν ως έχουν (ξεκλείδωτα)· θα τα βρεις στην Επισκόπηση («Χρειάζεσαι εσύ»)."))
 	}
 	a.dashRefresh(false)
 }
@@ -1306,20 +1385,19 @@ func (a *app) newFilesDialog(files []core.NewFile, more bool) int {
 	choice := 0
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
 		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg,
-		Title:        "Zzip — " + core.NewFilesTitle,
+		Title:        Tf("Zzip — %s", T(core.NewFilesTitle)),
 		CancelButton: &leaveBtn, DefaultButton: &leaveBtn,
 		MinSize: Size{Width: 640, Height: 360},
 		Layout:  VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 10},
 		Children: []Widget{
-			Label{Text: fmt.Sprintf("%s: %d ξεκλείδωτα αρχεία", core.NewFilesTitle, len(files)), Font: Font{Family: fontSemibold, PointSize: 12}},
-			TextLabel{MinSize: Size{Width: 600}, MaxSize: Size{Width: 600}, Text: "Κάποιο πρόγραμμα αποθήκευσε αυτά τα αρχεία εκεί που είχες ξεκλειδώσει αρχεία από .zzip (π.χ. «Αποθήκευση ως» με νέο όνομα, αντίγραφο αυτόματης αποθήκευσης). " +
-				"Το Zzip δεν τα άνοιξε, γι' αυτό δεν τα κλείδωσε. Αν δεν αναγνωρίζεις κάποιο, πάτα «Άφησέ τα»: δεν αγγίζεται τίποτα."},
+			Label{Text: Tf("%s: %s", T(core.NewFilesTitle), Tn(len(files), "%d ξεκλείδωτο αρχείο", "%d ξεκλείδωτα αρχεία")), Font: Font{Family: fontSemibold, PointSize: 12}},
+			TextLabel{MinSize: Size{Width: 600}, MaxSize: Size{Width: 600}, Text: T("Κάποιο πρόγραμμα αποθήκευσε αυτά τα αρχεία εκεί που είχες ξεκλειδώσει αρχεία από .zzip (π.χ. «Αποθήκευση ως» με νέο όνομα, αντίγραφο αυτόματης αποθήκευσης). Το Zzip δεν τα άνοιξε, γι' αυτό δεν τα κλείδωσε. Αν δεν αναγνωρίζεις κάποιο, πάτα «Άφησέ τα»: δεν αγγίζεται τίποτα.")},
 			TextEdit{ReadOnly: true, VScroll: true, HScroll: true, MinSize: Size{Height: 160}, Text: newFilesListText(files, more)},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{Text: "Κλείδωσέ τα", OnClicked: func() { choice = 1; dlg.Accept() }},
-				PushButton{Text: "Σβήσ' τα", OnClicked: func() { choice = 2; dlg.Accept() }},
+				PushButton{Text: T("Κλείδωσέ τα"), OnClicked: func() { choice = 1; dlg.Accept() }},
+				PushButton{Text: T("Σβήσ' τα"), OnClicked: func() { choice = 2; dlg.Accept() }},
 				HSpacer{},
-				PushButton{AssignTo: &leaveBtn, Text: "Άφησέ τα", OnClicked: func() { choice = 0; dlg.Cancel() }},
+				PushButton{AssignTo: &leaveBtn, Text: T("Άφησέ τα"), OnClicked: func() { choice = 0; dlg.Cancel() }},
 			}},
 		},
 	}.Run(a.mw)
@@ -1332,15 +1410,16 @@ func (a *app) newFilesDialog(files []core.NewFile, more bool) int {
 // lockNewFiles is «Κλείδωσέ τα»: each file into a new .zzip next to it, with a password
 // asked now (the session's keys are gone after a session end).
 func (a *app) lockNewFiles(files []core.NewFile) {
-	pw, ok := a.askNewPassword("Κλείδωμα νέων αρχείων",
-		fmt.Sprintf("Γράψε τον κωδικό για τα %d νέα .zzip (κάθε αρχείο κλειδώνεται δίπλα του, ελέγχεται και μετά το ξεκλείδωτο σβήνεται οριστικά).", len(files)))
+	pw, ok := a.askNewPassword(T("Κλείδωμα νέων αρχείων"),
+		Tn(len(files), "Γράψε τον κωδικό για το %d νέο .zzip (το αρχείο κλειδώνεται δίπλα του, ελέγχεται και μετά το ξεκλείδωτο σβήνεται οριστικά).",
+			"Γράψε τον κωδικό για τα %d νέα .zzip (κάθε αρχείο κλειδώνεται δίπλα του, ελέγχεται και μετά το ξεκλείδωτο σβήνεται οριστικά)."))
 	if !ok {
 		return // still waiting
 	}
 	env := core.RelockEnv{Params: lockParams(), WithMainPassword: func(f func(string) error) error { return f(pw) }}
 	var locked []string
 	var kept []core.KeptFile
-	a.runThen(fmt.Sprintf("Κλειδώνω %d νέα αρχεία…", len(files)), func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tn(len(files), "Κλειδώνω %d νέο αρχείο…", "Κλειδώνω %d νέα αρχεία…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		locked, kept = core.LockNewFiles(ctx, env, files)
 		if len(locked) > 0 {
 			actRecord(actLock, areaSession)
@@ -1357,18 +1436,19 @@ func (a *app) shredNewFiles(files []core.NewFile) {
 	list := ""
 	for i, f := range files {
 		if i == 10 {
-			list += fmt.Sprintf("\n… και άλλα %d", len(files)-10)
+			list += "\n" + Tn(len(files)-10, "… και άλλο %d", "… και άλλα %d")
 			break
 		}
 		list += "\n• " + f.Path
 	}
-	msg := fmt.Sprintf("Να σβηστούν ΟΡΙΣΤΙΚΑ %d αρχεία; Δεν ανακτώνται ποτέ ξανά, ούτε από τον Κάδο.%s", len(files), list)
+	msg := Tf("%s%s", Tn(len(files), "Να σβηστεί ΟΡΙΣΤΙΚΑ %d αρχείο; Δεν ανακτάται ποτέ ξανά, ούτε από τον Κάδο.",
+		"Να σβηστούν ΟΡΙΣΤΙΚΑ %d αρχεία; Δεν ανακτώνται ποτέ ξανά, ούτε από τον Κάδο."), list)
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return // still waiting
 	}
 	var shredded []string
 	var kept []core.KeptFile
-	a.runThen(fmt.Sprintf("Σβήνω οριστικά %d αρχεία…", len(files)), func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tn(len(files), "Σβήνω οριστικά %d αρχείο…", "Σβήνω οριστικά %d αρχεία…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		shredded, kept = core.ShredNewFiles(files, nil)
 		return newFilesResult(false, shredded, kept), nil
 	}, func() {
@@ -1386,25 +1466,25 @@ func (a *app) askNewPassword(title, why string) (pw string, ok bool) {
 	var okBtn, cancelBtn *walk.PushButton
 	update := func() { str.SetText(strengthText(p1.Text(), p2.Text())) }
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Zzip — " + title,
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: Tf("Zzip — %s", title),
 		DefaultButton: &okBtn, CancelButton: &cancelBtn, MinSize: Size{Width: 500},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 14}, Spacing: 8},
 		Children: []Widget{
 			TextLabel{Text: why, MinSize: Size{Width: 460}, MaxSize: Size{Width: 460}},
-			LineEdit{AssignTo: &p1, PasswordMode: true, CueBanner: fmt.Sprintf("Κωδικός (%d+ χαρακτήρες)", core.MinPasswordLen), OnTextChanged: func() { update() }},
-			LineEdit{AssignTo: &p2, PasswordMode: true, CueBanner: "Ξανά ο κωδικός", OnTextChanged: func() { update() }},
+			LineEdit{AssignTo: &p1, PasswordMode: true, CueBanner: Tf("Κωδικός (%d+ χαρακτήρες)", core.MinPasswordLen), OnTextChanged: func() { update() }},
+			LineEdit{AssignTo: &p2, PasswordMode: true, CueBanner: T("Ξανά ο κωδικός"), OnTextChanged: func() { update() }},
 			Label{AssignTo: &str, TextColor: gdiColor(cMuted)},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{AssignTo: &okBtn, Text: "Κλείδωσε", OnClicked: func() {
+				PushButton{AssignTo: &okBtn, Text: T("Κλείδωσε"), OnClicked: func() {
 					a1, a2 := p1.Text(), p2.Text()
 					switch {
 					case core.PasswordLen(a1) < core.MinPasswordLen:
-						walk.MsgBox(dlg, appName, core.ErrShortPassword.Error()+".", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, errText(core.ErrShortPassword)+".", walk.MsgBoxIconWarning)
 					case core.StrengthBits(a1) < core.MinStrengthBits:
-						walk.MsgBox(dlg, appName, "Ο κωδικός είναι μακρύς αλλά εύκολος να μαντευτεί (λέξεις, ονόματα, σειρές πλήκτρων ή επαναλήψεις).\n\nΠρόσθεσε τυχαίους χαρακτήρες.", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, T("Ο κωδικός είναι μακρύς αλλά εύκολος να μαντευτεί (λέξεις, ονόματα, σειρές πλήκτρων ή επαναλήψεις).\n\nΠρόσθεσε τυχαίους χαρακτήρες."), walk.MsgBoxIconWarning)
 					case a1 != a2:
-						walk.MsgBox(dlg, appName, "Οι δύο κωδικοί δεν ταιριάζουν.", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, T("Οι δύο κωδικοί δεν ταιριάζουν."), walk.MsgBoxIconWarning)
 					default:
 						pw, ok = a1, true
 						p1.SetText("")
@@ -1412,7 +1492,7 @@ func (a *app) askNewPassword(title, why string) (pw string, ok bool) {
 						dlg.Accept()
 					}
 				}},
-				PushButton{AssignTo: &cancelBtn, Text: "Ακύρωση", OnClicked: func() { p1.SetText(""); p2.SetText(""); dlg.Cancel() }},
+				PushButton{AssignTo: &cancelBtn, Text: T("Ακύρωση"), OnClicked: func() { p1.SetText(""); p2.SetText(""); dlg.Cancel() }},
 			}},
 		},
 	}.Run(a.mw)

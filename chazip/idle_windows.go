@@ -37,17 +37,17 @@ func (a *app) idleLock() {
 	}
 	if len(openViewers) > 0 { // in-memory text/PDF windows: closed unsaved, memory zeroed
 		closeViewers()
-		a.setStatus("Τα ανοιχτά κείμενα και PDF έκλεισαν αυτόματα μετά από 10 λεπτά αδράνειας.")
+		a.setStatus(T("Τα ανοιχτά κείμενα και PDF έκλεισαν αυτόματα μετά από 10 λεπτά αδράνειας."))
 	}
 	if a.vaultPw != nil { // the passwords lock even while a job runs
 		a.pwLock()
-		a.setStatus("Οι κωδικοί κλειδώθηκαν αυτόματα μετά από 10 λεπτά αδράνειας.")
+		a.setStatus(T("Οι κωδικοί κλειδώθηκαν αυτόματα μετά από 10 λεπτά αδράνειας."))
 	}
 	if a.sessionActive() {
 		return // the cloud folder and the identity follow the session (its own idle limit)
 	}
 	if cvs.v != nil { // «Φάκελος cloud»: locks even while a job runs (the job stops)
-		a.cvLock("Ο φάκελος cloud κλειδώθηκε αυτόματα μετά από 10 λεπτά αδράνειας.")
+		a.cvLock(T("Ο φάκελος cloud κλειδώθηκε αυτόματα μετά από 10 λεπτά αδράνειας."))
 	}
 	if a.busy {
 		return
@@ -57,6 +57,6 @@ func (a *app) idleLock() {
 		core.SetActiveIdentity(nil)
 		a.identity, a.identityPw = nil, ""
 		a.refreshIdentity()
-		a.setStatus("Η ταυτότητα κλειδώθηκε αυτόματα μετά από 10 λεπτά αδράνειας.")
+		a.setStatus(T("Η ταυτότητα κλειδώθηκε αυτόματα μετά από 10 λεπτά αδράνειας."))
 	}
 }

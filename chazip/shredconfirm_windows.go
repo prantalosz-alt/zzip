@@ -50,11 +50,11 @@ func (a *app) askShred(title string, items []string, details string) bool {
 	a.beginShredQuestion()
 	defer a.endShredQuestion()
 	return a.askList(listAsk{
-		hero:     heroSpec{Icon: iconTrash, Tone: toneDanger, Label: "Οριστική διαγραφή", Title: title, Chip: "Δεν αναιρείται"},
-		heroName: title + ". Δεν αναιρείται.",
-		title:    "Zzip — οριστική διαγραφή",
-		what:     "Τι σβήνεται",
-		yes:      "Οριστική διαγραφή",
+		hero:     heroSpec{Icon: iconTrash, Tone: toneDanger, Label: T("Οριστική διαγραφή"), Title: title, Chip: T("Δεν αναιρείται")},
+		heroName: Tf("%s. Δεν αναιρείται.", title),
+		title:    T("Zzip — οριστική διαγραφή"),
+		what:     T("Τι σβήνεται"),
+		yes:      T("Οριστική διαγραφή"),
 		danger:   true,
 	}, items, details)
 }
@@ -98,7 +98,7 @@ func (a *app) askList(q listAsk, items []string, details string) bool {
 				hero.widget(),
 				secLabel(q.what),
 				TextEdit{ReadOnly: true, VScroll: true, Text: strings.Join(lines, "\r\n"), MinSize: Size{Height: 160}},
-				secLabel("Τι πρέπει να ξέρεις"),
+				secLabel(T("Τι πρέπει να ξέρεις")),
 				TextEdit{ReadOnly: true, VScroll: true, Text: strings.ReplaceAll(details, "\n", "\r\n"), MinSize: Size{Height: 120}},
 			),
 			Composite{
@@ -106,7 +106,7 @@ func (a *app) askList(q listAsk, items []string, details string) bool {
 				Children: []Widget{
 					HSpacer{},
 					yesBtn,
-					PushButton{AssignTo: &cancel, Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+					PushButton{AssignTo: &cancel, Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 				},
 			},
 		},
@@ -119,11 +119,11 @@ func (a *app) askLockFiles(paths []string, inCloud int, del bool) bool {
 	n := len(paths)
 	title := lockAskTitle(n)
 	return a.askList(listAsk{
-		hero:     heroSpec{Icon: iconLock, Tone: toneWarn, Label: "Κλείδωμα αρχείων", Title: title, Chip: lockAskChip(del)},
+		hero:     heroSpec{Icon: iconLock, Tone: toneWarn, Label: T("Κλείδωμα αρχείων"), Title: title, Chip: lockAskChip(del)},
 		heroName: title + ".",
-		title:    "Zzip — κλείδωμα αρχείων",
-		what:     "Τι κλειδώνεται",
-		yes:      "Κλείδωμα",
+		title:    T("Zzip — κλείδωμα αρχείων"),
+		what:     T("Τι κλειδώνεται"),
+		yes:      T("Κλείδωμα"),
 		danger:   del, // the originals are shredded afterwards
 	}, lockAskItems(paths), lockAskDetails(inCloud, del))
 }

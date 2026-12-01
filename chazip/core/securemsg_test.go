@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const msgTestPW = "abacus-dried-zipper-ladle-oyster-guppy"
+const msgTestPW = "abacus-dried-zippy-ladle-oyster-gulp" // a generated shape: 6 words of the EFF list
 
 func msgSample(t *testing.T) MsgContent {
 	t.Helper()
@@ -72,7 +72,7 @@ func TestMsgRoundTrip(t *testing.T) {
 		t.Fatalf("header %+v", h)
 	}
 	// typed on a phone: auto-capital, spaces instead of dashes, NBSP at the end
-	if _, _, err := OpenMsg(blob, " Abacus Dried zipper LADLE oyster guppy "); err != nil {
+	if _, _, err := OpenMsg(blob, " Abacus Dried zippy LADLE oyster gulp "); err != nil {
 		t.Fatalf("canonical password: %v", err)
 	}
 	if _, _, err := OpenMsg(blob, msgTestPW+"x"); !errors.Is(err, ErrMsgOpen) {

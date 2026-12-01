@@ -11,7 +11,7 @@ import (
 
 func TestChromeVault(t *testing.T) {
 	v := chromeVault{dir: filepath.Join(t.TempDir(), "chrome")}
-	const pw = "Chrome-Vault-Pass-2026!!"
+	const pw = "Kx9#mQ2$vL7!pR4@wZ8&nB-Ωχ-chrome"
 	if v.state() != vaultNotSetup {
 		t.Fatal("state")
 	}

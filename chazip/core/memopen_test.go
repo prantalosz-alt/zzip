@@ -14,7 +14,7 @@ import (
 
 func TestReadEntryAndReplaceBytes(t *testing.T) {
 	dir := t.TempDir()
-	pw := "correct horse battery staple 2026!"
+	pw := "correct horse battery staple 2026!Qz7#vLm2"
 	a := filepath.Join(dir, "a.txt")
 	b := filepath.Join(dir, "b.pdf")
 	os.WriteFile(a, []byte("γεια σου\r\nκόσμε"), 0o644)
@@ -128,7 +128,7 @@ func writeRawArchive(t *testing.T, path, pw string, names []string, bodies []str
 
 func TestMemOpenRefusesDuplicateNames(t *testing.T) {
 	dir := t.TempDir()
-	pw := "correct horse battery staple 2026!"
+	pw := "correct horse battery staple 2026!Qz7#vLm2"
 	arc := filepath.Join(dir, "d.zzip")
 	writeRawArchive(t, arc, pw, []string{"a.txt", "b.txt", "a.txt"}, []string{"shown", "other", "hidden"})
 	ctx := context.Background()
@@ -145,7 +145,7 @@ func TestMemOpenRefusesDuplicateNames(t *testing.T) {
 
 func TestReplaceBytesCancelledKeepsArchive(t *testing.T) {
 	dir := t.TempDir()
-	pw := "correct horse battery staple 2026!"
+	pw := "correct horse battery staple 2026!Qz7#vLm2"
 	arc := filepath.Join(dir, "c.zzip")
 	writeRawArchive(t, arc, pw, []string{"a.txt"}, []string{"old"})
 	ctx, cancel := context.WithCancel(context.Background())

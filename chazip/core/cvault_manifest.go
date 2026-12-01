@@ -19,7 +19,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -186,7 +185,7 @@ func (v *CVault) loadHWM() (*cvMan, []CVWarning) {
 			}
 			if err != nil || len(m.hwm.Device) != cvIDLen {
 				m.hwm = cvHWM{}
-				warns = append(warns, CVWarning{Kind: CVWarnLocal, Text: "Το τοπικό σημάδι ελέγχου αυτού του υπολογιστή για τον φάκελο ήταν αλλοιωμένο· ξαναφτιάχτηκε από την τωρινή κατάσταση."})
+				warns = append(warns, CVWarning{Kind: CVWarnLocal, Text: msg("Το τοπικό σημάδι ελέγχου αυτού του υπολογιστή για τον φάκελο ήταν αλλοιωμένο· ξαναφτιάχτηκε από την τωρινή κατάσταση.")})
 			}
 		}
 	}
@@ -231,7 +230,7 @@ func (v *CVault) readManifests() ([]cvDiskMan, []CVWarning, error) {
 		}
 		raw, _, ok := cvParseNameExt(name, cvManExt)
 		bad := func() {
-			warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: "Ο κατάλογος ελέγχου m/" + name + " είναι αλλοιωμένος ή άγνωστος και αγνοήθηκε."})
+			warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: msgf("Ο κατάλογος ελέγχου m/%s είναι αλλοιωμένος ή άγνωστος και αγνοήθηκε.", name)})
 		}
 		if !ok {
 			bad()
@@ -282,7 +281,7 @@ func cvShortPath(p, id string) string {
 	if p != "" {
 		return p
 	}
-	return "αρχείο " + id[:8] + "…"
+	return msgf("αρχείο %s…", id[:8])
 }
 
 // checkManifest compares the files just listed with the manifests and this PC's
@@ -327,21 +326,21 @@ func (v *CVault) checkManifest(recs map[string]*cvRec, seen map[string]bool) err
 		switch {
 		case !ok:
 			devBack = true
-			warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: "Λείπει ο κατάλογος ελέγχου m/" + dev[:8] + "…: το cloud τον έσβησε ή επέστρεψε παλιά κατάσταση του φακέλου."})
+			warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: msgf("Λείπει ο κατάλογος ελέγχου m/%s…: το cloud τον έσβησε ή επέστρεψε παλιά κατάσταση του φακέλου.", dev[:8])})
 		case got < known:
 			devBack = true
-			warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: fmt.Sprintf("Ο κατάλογος ελέγχου m/%s… γύρισε σε παλιά έκδοση (%d αντί για %d): το cloud επέστρεψε παλιά κατάσταση του φακέλου.", dev[:8], got, known)})
+			warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: msgf("Ο κατάλογος ελέγχου m/%s… γύρισε σε παλιά έκδοση (%d αντί για %d): το cloud επέστρεψε παλιά κατάσταση του φακέλου.", dev[:8], got, known)})
 		}
 	}
 	for dev, s := range seenBy {
 		if got, ok := diskSeq[dev]; ok && got < s && got >= m.hwm.Devs[dev] && m.hwm.Ok[dev] != got && dev != own {
 			devBack = true
-			warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: fmt.Sprintf("Ο κατάλογος ελέγχου m/%s… είναι παλιότερος απ' ό,τι έχουν δει οι άλλοι υπολογιστές: το cloud επέστρεψε παλιά έκδοσή του.", dev[:8])})
+			warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: msgf("Ο κατάλογος ελέγχου m/%s… είναι παλιότερος απ' ό,τι έχουν δει οι άλλοι υπολογιστές: το cloud επέστρεψε παλιά έκδοσή του.", dev[:8])})
 		}
 	}
 	if len(m.hwm.Devs) > 0 && maxEpoch < m.hwm.Epoch && !devBack {
 		devBack = true
-		warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: "Οι κατάλογοι ελέγχου του φακέλου γύρισαν σε παλιά κατάσταση: το cloud επέστρεψε παλιά έκδοσή τους."})
+		warns = append(warns, CVWarning{Kind: CVWarnManifestBack, Text: msg("Οι κατάλογοι ελέγχου του φακέλου γύρισαν σε παλιά κατάσταση: το cloud επέστρεψε παλιά έκδοσή τους.")})
 	}
 
 	// files
@@ -365,9 +364,9 @@ func (v *CVault) checkManifest(recs map[string]*cvRec, seen map[string]bool) err
 		}
 		stale = append(stale, r.File)
 		if e.D {
-			warns = append(warns, CVWarning{Kind: CVWarnReappeared, Path: r.Path, Text: "Το «" + r.Path + "» είχε σβηστεί ή αντικατασταθεί από νεότερο, αλλά εμφανίστηκε ξανά: το cloud επέστρεψε παλιό αρχείο."})
+			warns = append(warns, CVWarning{Kind: CVWarnReappeared, Path: r.Path, Text: msgf("Το «%s» είχε σβηστεί ή αντικατασταθεί από νεότερο, αλλά εμφανίστηκε ξανά: το cloud επέστρεψε παλιό αρχείο.", r.Path)})
 		} else {
-			warns = append(warns, CVWarning{Kind: CVWarnRolledBack, Path: r.Path, Text: "Το cloud επέστρεψε παλιά έκδοση του «" + cvShortPath(e.P, id) + "»: η νεότερη που ξέρει το Zzip λείπει."})
+			warns = append(warns, CVWarning{Kind: CVWarnRolledBack, Path: r.Path, Text: msgf("Το cloud επέστρεψε παλιά έκδοση του «%s»: η νεότερη που ξέρει το Zzip λείπει.", cvShortPath(e.P, id))})
 		}
 	}
 	var missing []string
@@ -379,7 +378,7 @@ func (v *CVault) checkManifest(recs map[string]*cvRec, seen map[string]bool) err
 	sort.Slice(missing, func(i, j int) bool { return expected[missing[i]].P < expected[missing[j]].P })
 	for _, id := range missing {
 		p := cvShortPath(expected[id].P, id)
-		warns = append(warns, CVWarning{Kind: CVWarnMissing, Path: expected[id].P, Text: "Λείπει το «" + p + "»: το cloud δεν το έχει (σβήστηκε έξω από το Zzip, επέστρεψε παλιά κατάσταση ή δεν έχει συγχρονιστεί ακόμα)."})
+		warns = append(warns, CVWarning{Kind: CVWarnMissing, Path: expected[id].P, Text: msgf("Λείπει το «%s»: το cloud δεν το έχει (σβήστηκε έξω από το Zzip, επέστρεψε παλιά κατάσταση ή δεν έχει συγχρονιστεί ακόμα).", p)})
 	}
 
 	// what is on disk now (authentic, so never lower than a version it has) joins the state
@@ -442,7 +441,7 @@ func (v *CVault) commit() {
 	fail := func(err error) {
 		v.mu.Lock()
 		m.dirty = true
-		m.warns = append(m.warns, CVWarning{Kind: CVWarnLocal, Text: "Ο κατάλογος ελέγχου του φακέλου δεν γράφτηκε (" + err.Error() + "): θα ξαναδοκιμαστεί στην επόμενη αλλαγή."})
+		m.warns = append(m.warns, CVWarning{Kind: CVWarnLocal, Text: msgf("Ο κατάλογος ελέγχου του φακέλου δεν γράφτηκε (%s): θα ξαναδοκιμαστεί στην επόμενη αλλαγή.", err.Error())})
 		v.mu.Unlock()
 	}
 	pt, err := json.Marshal(man)
@@ -498,7 +497,7 @@ func (v *CVault) saveHWM() {
 	}
 	if err != nil {
 		v.mu.Lock()
-		m.warns = append(m.warns, CVWarning{Kind: CVWarnLocal, Text: "Το τοπικό σημάδι ελέγχου δεν αποθηκεύτηκε: " + err.Error()})
+		m.warns = append(m.warns, CVWarning{Kind: CVWarnLocal, Text: msgf("Το τοπικό σημάδι ελέγχου δεν αποθηκεύτηκε: %s", err.Error())})
 		v.mu.Unlock()
 	}
 }

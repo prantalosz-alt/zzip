@@ -40,21 +40,21 @@ func (a *app) aboutPage(section Font, muted walk.Color) Composite {
 		Layout:     VBox{Margins: Margins{Left: 18, Top: 14, Right: 18, Bottom: 14}, Spacing: 8},
 		Children: []Widget{
 			Label{Text: "Zzip " + appVersion + " · " + versionDate, Font: Font{Family: fontSemibold, PointSize: 16}},
-			Label{Text: "Δημιουργός: " + appAuthor, TextColor: muted},
+			Label{Text: Tf("Δημιουργός: %s", appAuthor), TextColor: muted},
 			Label{AssignTo: &a.licLbl, Font: section, MinSize: Size{Width: 500}},
 			Composite{
 				Layout: HBox{MarginsZero: true},
 				Children: []Widget{
-					PushButton{AssignTo: &a.buyBtn, Text: "Αγορά Zzip Pro · " + priceText, MinSize: Size{Height: 34}, OnClicked: func() { shellOpen(buyURL) }},
-					PushButton{AssignTo: &a.licKeyBtn, Text: "Εισαγωγή κλειδιού άδειας…", OnClicked: a.enterLicense},
-					PushButton{Text: "Έλεγχος για ενημέρωση", OnClicked: a.checkUpdateNow},
+					PushButton{AssignTo: &a.buyBtn, Text: Tf("Αγορά Zzip Pro · %s", priceText), MinSize: Size{Height: 34}, OnClicked: func() { shellOpen(buyURL) }},
+					PushButton{AssignTo: &a.licKeyBtn, Text: T("Εισαγωγή κλειδιού άδειας…"), OnClicked: a.enterLicense},
+					PushButton{Text: T("Έλεγχος για ενημέρωση"), OnClicked: a.checkUpdateNow},
 					HSpacer{},
 				},
 			},
 			VSpacer{Size: 6},
-			secLabel("Ασφάλεια"),
-			TextEdit{Text: strings.ReplaceAll(securityText, "\n", "\r\n"), ReadOnly: true, VScroll: true, MinSize: Size{Height: 260}},
-			Label{Text: "© 2026 " + appAuthor + ". Όλα τα δικαιώματα διατηρούνται.", TextColor: muted},
+			secLabel(T("Ασφάλεια")),
+			TextEdit{Text: strings.ReplaceAll(T(securityText), "\n", "\r\n"), ReadOnly: true, VScroll: true, MinSize: Size{Height: 260}},
+			Label{Text: Tf("© 2026 %s. Όλα τα δικαιώματα διατηρούνται.", appAuthor), TextColor: muted},
 		},
 	}
 }
@@ -81,19 +81,41 @@ func trialStart() time.Time {
 	return time.Unix(t, 0)
 }
 
+// licSeenSetting holds the latest time (unix seconds) the app has seen; see effectiveNow.
+const licSeenSetting = "LicSeen"
+
+// licenseNow is max(clock, latest time seen), and moves «latest time seen» forward.
+// Recorded in the free edition too, so a later paid version starts with a history.
+// TODO before a paid edition (freeEdition = false): bound the jump forward. A clock
+// once set far ahead by mistake (e.g. 2099) is remembered here for good and keeps every
+// licence and trial expired; e.g. ignore a lastSeen far beyond the licence server's
+// time, or let a fresh signed licence reset it.
+func licenseNow() time.Time {
+	var seen time.Time
+	if v, err := strconv.ParseInt(getSetting(licSeenSetting), 10, 64); err == nil && v > 0 {
+		seen = time.Unix(v, 0)
+	}
+	now := effectiveNow(time.Now(), seen)
+	if now.Unix() > seen.Unix() {
+		setSetting(licSeenSetting, strconv.FormatInt(now.Unix(), 10))
+	}
+	return now
+}
+
 func (a *app) refreshLicense() {
+	now := licenseNow()
 	if freeEdition {
 		a.lic = licStatus{}
 		if a.licLbl != nil {
-			a.licLbl.SetText("Δωρεάν έκδοση " + appVersion + " · για πάντα, χωρίς λήξη και χωρίς πληρωμή")
+			a.licLbl.SetText(Tf("Δωρεάν έκδοση %s · για πάντα, χωρίς λήξη και χωρίς πληρωμή", appVersion))
 			a.buyBtn.SetVisible(false)
 			a.licKeyBtn.SetVisible(false)
 		}
 		return
 	}
-	a.lic = licenseStatus(time.Now(), a.trial, getSetting("License"))
+	a.lic = licenseStatus(now, a.trial, getSetting("License"))
 	if a.licLbl != nil {
-		a.licLbl.SetText(a.lic.text(time.Now()))
+		a.licLbl.SetText(a.lic.text(now))
 		a.buyBtn.SetVisible(!a.lic.Licensed)
 	}
 }
@@ -107,7 +129,7 @@ func (a *app) requirePro() bool {
 	if !a.lic.Expired {
 		return true
 	}
-	msg := a.lic.text(time.Now()) + "\n\nΑγορά Zzip Pro (" + priceText + ") τώρα;"
+	msg := Tf("%s\n\nΑγορά Zzip Pro (%s) τώρα;", a.lic.text(licenseNow()), priceText)
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconInformation) == walk.DlgCmdYes {
 		shellOpen(buyURL)
 		a.showPage(pageAbout)
@@ -120,15 +142,15 @@ func (a *app) enterLicense() {
 	var te *walk.TextEdit
 	var key string
 	Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Κλειδί άδειας Zzip Pro", MinSize: Size{Width: 520, Height: 240},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Κλειδί άδειας Zzip Pro"), MinSize: Size{Width: 520, Height: 240},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "Επικόλλησε το κλειδί που ήρθε με email μετά την πληρωμή (ZZIP-LIC-1…):"},
+			Label{Text: T("Επικόλλησε το κλειδί που ήρθε με email μετά την πληρωμή (ZZIP-LIC-1…):")},
 			TextEdit{AssignTo: &te, VScroll: true},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{HSpacer{},
-				PushButton{Text: "Ενεργοποίηση", OnClicked: func() {
+				PushButton{Text: T("Ενεργοποίηση"), OnClicked: func() {
 					if _, err := parseLicense(te.Text()); err != nil {
-						walk.MsgBox(dlg, appName, err.Error(), walk.MsgBoxIconError)
+						walk.MsgBox(dlg, appName, errText(err), walk.MsgBoxIconError)
 						return
 					}
 					key = strings.Join(strings.Fields(te.Text()), "")
@@ -141,5 +163,5 @@ func (a *app) enterLicense() {
 	}
 	setSetting("License", key)
 	a.refreshLicense()
-	walk.MsgBox(a.mw, appName, a.lic.text(time.Now()), walk.MsgBoxIconInformation)
+	walk.MsgBox(a.mw, appName, a.lic.text(licenseNow()), walk.MsgBoxIconInformation)
 }

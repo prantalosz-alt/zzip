@@ -4,7 +4,6 @@ package main
 // shared with the preview tests.
 
 import (
-	"fmt"
 	"strings"
 	"time"
 )
@@ -28,12 +27,12 @@ const (
 func afAskQuestion(title, host string) string {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		title = "(χωρίς τίτλο)"
+		title = T("(χωρίς τίτλο)")
 	}
 	if r := []rune(title); len(r) > 80 {
 		title = string(r[:80]) + "…"
 	}
-	return "Να συμπληρωθεί ο κωδικός «" + title + "» στο " + host + ";"
+	return Tf("Να συμπληρωθεί ο κωδικός «%s» στο %s;", title, host)
 }
 
 // afAskLeft is the countdown line.
@@ -42,13 +41,13 @@ func afAskLeft(d time.Duration) string {
 	if s < 0 {
 		s = 0
 	}
-	return fmt.Sprintf("Χωρίς απάντηση σε %d″ σημαίνει «Όχι».", s)
+	return Tf("Χωρίς απάντηση σε %d″ σημαίνει «Όχι».", s)
 }
 
 // pwApprovalsText: where the browser fills entry without asking.
 func pwApprovalsText(hosts []string) string {
 	if len(hosts) == 0 {
-		return "Ρωτά την πρώτη φορά σε κάθε site"
+		return T("Ρωτά την πρώτη φορά σε κάθε site")
 	}
-	return "Χωρίς ερώτηση σε: " + strings.Join(hosts, ", ")
+	return Tf("Χωρίς ερώτηση σε: %s", strings.Join(hosts, ", "))
 }

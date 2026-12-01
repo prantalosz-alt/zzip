@@ -88,7 +88,7 @@ func checkParams(p Params) error {
 // as reading, so Zzip never writes a file it would refuse to open).
 func ValidateParams(p Params) error {
 	if err := checkParams(p); err != nil {
-		return fmt.Errorf("μη έγκυρες ρυθμίσεις κλειδιού: %w", err)
+		return fmt.Errorf("%s: %w", msg("μη έγκυρες ρυθμίσεις κλειδιού"), err)
 	}
 	return nil
 }
@@ -153,7 +153,7 @@ func readHeader(r io.Reader) (*header, error) {
 		return readHeaderDeniable(r, b)
 	}
 	if b[4] != Version || b[5] != kdfArgon2id {
-		return nil, fmt.Errorf("Μη υποστηριζόμενη έκδοση αρχείου (%d)", b[4])
+		return nil, errors.New(msgf("Μη υποστηριζόμενη έκδοση αρχείου (%d)", b[4]))
 	}
 	rest := make([]byte, headerLen-6)
 	if _, err := io.ReadFull(r, rest); err != nil {

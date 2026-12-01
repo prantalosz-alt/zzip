@@ -331,7 +331,7 @@ func signCertificateWith(c *WipeCertificate, priv ed25519.PrivateKey) (*SignedCe
 func SignCertificate(c *WipeCertificate) (*SignedCertificate, error) {
 	priv, err := certSigningKey()
 	if err != nil {
-		return nil, fmt.Errorf("το κλειδί υπογραφής δεν είναι διαθέσιμο: %w", err)
+		return nil, fmt.Errorf("%s: %w", msg("το κλειδί υπογραφής δεν είναι διαθέσιμο"), err)
 	}
 	return signCertificateWith(c, priv)
 }

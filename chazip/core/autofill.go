@@ -17,7 +17,11 @@ package core
 //     login.bank.gr; a saved www.bank.gr does not), with the same registrable domain
 //     (eTLD+1 of the public suffix list), only for ICANN suffixes, so a.github.io never
 //     matches b.github.io;
-//     An entry with ExactHost (every new entry) never matches "domain";
+//     An entry with ExactHost (every new entry) never matches "domain". An older entry
+//     (no ExactHost) fills by itself only on its own host or its "www."; a "domain"
+//     match is listed but never filled without a fresh approval for that very host
+//     (approvedFor: a «Πάντα» kept for an exact match, or by an older version, does
+//     not count there, and one subdomain's approval never holds on another);
 //   - IP addresses only match exactly;
 //   - an https entry never matches an http page;
 //   - host names are normalised with IDNA (punycode); any error means no match.
@@ -488,18 +492,49 @@ func fillHostPort(page siteHost) string {
 
 // approved: the user answered «Πάντα» for e on this page's exact scheme and host. An
 // approval from an older version (no scheme: legacyFillKey) counts for https only.
+// For a "domain" match (a subdomain of an older entry without ExactHost) only an
+// approval given for that subdomain as such counts (subFillKey).
 func approved(e *PwEntry, page siteHost) bool {
-	key := fillHostKey(page)
-	for _, h := range e.FillOK {
-		if h == key || page.scheme == "https" && legacyFillKey(h) && h == fillHostPort(page) {
-			return true
+	return approvedFor(e, page, matchEntry(page, e.URL, e.ExactHost))
+}
+
+func approvedFor(e *PwEntry, page siteHost, match string) bool {
+	switch match {
+	case "exact":
+		key := fillHostKey(page)
+		for _, h := range e.FillOK {
+			if h == key || page.scheme == "https" && legacyFillKey(h) && h == fillHostPort(page) {
+				return true
+			}
 		}
+	case "domain":
+		return slices.Contains(e.FillOK, subFillKey(page))
 	}
 	return false
 }
 
+// subFillPrefix marks an approval given on a subdomain of an entry's host ("domain"
+// match): "sub:https://help.zendesk.com". It is bound to that exact scheme and host
+// (and port); approvals kept before it existed never count on a subdomain.
+const subFillPrefix = "sub:"
+
+func subFillKey(page siteHost) string { return subFillPrefix + fillHostKey(page) }
+
+// approvalKey is what FillAlways keeps for e on the page ("" when e does not match).
+func approvalKey(page siteHost, match string) string {
+	switch match {
+	case "exact":
+		return fillHostKey(page)
+	case "domain":
+		return subFillKey(page)
+	}
+	return ""
+}
+
 // legacyFillKey: an approval kept without its scheme by an older version (https only).
-func legacyFillKey(h string) bool { return !strings.Contains(h, "://") }
+func legacyFillKey(h string) bool {
+	return !strings.Contains(h, "://") && !strings.HasPrefix(h, subFillPrefix)
+}
 
 func cut(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
@@ -527,7 +562,7 @@ func Lookup(v *PwVault, pageURL string) []AutofillItem {
 		e := &v.Entries[i]
 		if m := matchEntry(page, e.URL, e.ExactHost); m != "" && e.ID != "" && len(e.ID) <= 64 {
 			it := AutofillItem{ID: e.ID, Title: cut(e.Title, maxAutofillString), Match: m}
-			if approved(e, page) {
+			if approvedFor(e, page, m) {
 				it.User = cut(e.Username, maxAutofillString)
 			}
 			out = append(out, it)
@@ -629,20 +664,20 @@ func GetApproved(v *PwVault, id, pageURL string, ask func(title, host string) Fi
 	if !pok || v == nil || id == "" {
 		return "", "", "", false, ErrFillNoMatch
 	}
-	key := fillHostKey(page)
 	v.mu.Lock()
 	e := v.fillEntryLocked(page, id)
 	if e == nil {
 		v.mu.Unlock()
 		return "", "", "", false, ErrFillNoMatch
 	}
-	ok, title, url := approved(e, page), e.Title, e.URL
+	match := matchEntry(page, e.URL, e.ExactHost)
+	ok, title, url, exact := approvedFor(e, page, match), e.Title, e.URL, e.ExactHost
 	v.mu.Unlock()
 	ans := FillAlways
 	if !ok {
 		ans = FillNo
 		if ask != nil {
-			ans = ask(title, key)
+			ans = ask(title, fillHostKey(page))
 		}
 		if ans != FillOnce && ans != FillAlways {
 			return "", "", "", false, ErrFillDenied
@@ -651,10 +686,10 @@ func GetApproved(v *PwVault, id, pageURL string, ask func(title, host string) Fi
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	e = v.fillEntryLocked(page, id)
-	if e == nil || e.URL != url {
+	if e == nil || e.URL != url || e.ExactHost != exact || matchEntry(page, e.URL, e.ExactHost) != match {
 		return "", "", "", false, ErrFillNoMatch // locked, deleted or moved while asking
 	}
-	if ans == FillAlways && !approved(e, page) {
+	if key := approvalKey(page, match); ans == FillAlways && key != "" && !approvedFor(e, page, match) {
 		e.FillOK = append(e.FillOK, key)
 		added = true
 	}
@@ -668,7 +703,7 @@ func GetApproved(v *PwVault, id, pageURL string, ask func(title, host string) Fi
 
 // FillApprovals lists the addresses (scheme and host) where entry id may be filled
 // without asking. An approval kept by an older version, without its scheme, holds for
-// https only and is listed so.
+// https only and is listed so; one given on a subdomain is listed with "(υποτομέας)".
 func (v *PwVault) FillApprovals(id string) []string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -676,7 +711,9 @@ func (v *PwVault) FillApprovals(id string) []string {
 		if e.ID == id {
 			out := make([]string, 0, len(e.FillOK))
 			for _, h := range e.FillOK {
-				if legacyFillKey(h) {
+				if rest, ok := strings.CutPrefix(h, subFillPrefix); ok {
+					h = rest + " (υποτομέας)"
+				} else if legacyFillKey(h) {
 					h = "https://" + h
 				}
 				if !slices.Contains(out, h) {

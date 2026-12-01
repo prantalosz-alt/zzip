@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +19,12 @@ import (
 // confirms it (mayRegister), and registrations whose exe is gone are removed at start
 // (cleanStaleRegistrations).
 
-const notInstalledMsg = "Ο προγραμματισμός με τον Χρονοπρογραμματιστή των Windows χρειάζεται το εγκατεστημένο Zzip (με το πρόγραμμα εγκατάστασης)."
+// The two error texts of installedExe. They stay Greek here, like core's: the error
+// travels, and errText translates it where it is shown.
+const (
+	notInstalledMsg = "Ο προγραμματισμός με τον Χρονοπρογραμματιστή των Windows χρειάζεται το εγκατεστημένο Zzip (με το πρόγραμμα εγκατάστασης)."
+	otherCopyMsg    = "Τρέχει άλλο αντίγραφο του Zzip από το εγκατεστημένο. Άνοιξε το εγκατεστημένο Zzip (μενού Έναρξη) και ξαναδοκίμασε."
+)
 
 // installedExe is the installed Zzip.exe (InstallDir, written by the installer), and
 // only when this process is it.
@@ -38,13 +42,24 @@ func installedExe() (string, error) {
 		return "", errors.New(notInstalledMsg)
 	}
 	if exe := exePath(); !strings.EqualFold(filepath.Clean(exe), filepath.Clean(want)) {
-		return "", errors.New("Τρέχει άλλο αντίγραφο του Zzip από το εγκατεστημένο. Άνοιξε το εγκατεστημένο Zzip (μενού Έναρξη) και ξαναδοκίμασε.")
+		return "", errors.New(otherCopyMsg)
 	}
 	return want, nil
 }
 
 // portableRegSetting keeps the path of the portable copy the user agreed to register.
 const portableRegSetting = "PortableRegistered"
+
+// portableRegWarn is what mayRegister asks before it registers a portable copy. One
+// literal, so it is one catalogue key: %s is the exe, %[2]s the registration asked for.
+const portableRegWarn = `Αυτό δεν είναι το εγκατεστημένο Zzip: τρέχει από
+%s
+
+Το «%s» θα έδειχνε σε αυτό ακριβώς το αρχείο και τα Windows θα το ξεκινούσαν αργότερα χωρίς να ρωτήσουν. Αν ο φάκελός του δεν είναι μόνο δικός σου (Λήψεις, USB, κοινόχρηστος φάκελος), όποιος αντικαταστήσει το αρχείο εκεί θα τρέχει ό,τι θέλει στο όνομά σου.
+
+Καλύτερα: εγκατάστησε το Zzip και κάνε τη ρύθμιση από το εγκατεστημένο.
+
+Να καταχωριστεί παρ' όλα αυτά αυτό το αντίγραφο;`
 
 // mayRegister: this exe may be written into Windows' registrations. The installed
 // Zzip always may; a portable copy only once the user said Yes for exactly this path
@@ -63,11 +78,7 @@ func mayRegister(owner walk.Form, what string) bool {
 	if owner == nil {
 		return false
 	}
-	msg := fmt.Sprintf("Αυτό δεν είναι το εγκατεστημένο Zzip: τρέχει από\n%s\n\n"+
-		"Το «%s» θα έδειχνε σε αυτό ακριβώς το αρχείο και τα Windows θα το ξεκινούσαν αργότερα χωρίς να ρωτήσουν. "+
-		"Αν ο φάκελός του δεν είναι μόνο δικός σου (Λήψεις, USB, κοινόχρηστος φάκελος), όποιος αντικαταστήσει το αρχείο εκεί θα τρέχει ό,τι θέλει στο όνομά σου.\n\n"+
-		"Καλύτερα: εγκατάστησε το Zzip και κάνε τη ρύθμιση από το εγκατεστημένο.\n\n"+
-		"Να καταχωριστεί παρ' όλα αυτά αυτό το αντίγραφο;", exe, what)
+	msg := Tf(portableRegWarn, exe, what)
 	if walk.MsgBox(owner, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return false
 	}

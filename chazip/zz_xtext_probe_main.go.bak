@@ -1,0 +1,15 @@
+package main
+import (
+  "fmt"
+  "golang.org/x/text/message"
+  "golang.org/x/text/language"
+  "golang.org/x/text/feature/plural"
+)
+func main() {
+  message.Set(language.English, "%d files", plural.Selectf(1, "%d",
+    "one", "%d file", "other", "%d files"))
+  p := message.NewPrinter(language.English)
+  fmt.Println(p.Sprintf("%d files", 1), "|", p.Sprintf("%d files", 3))
+  p2 := message.NewPrinter(language.Greek)
+  fmt.Println(p2.Sprintf("%d files", 1))
+}

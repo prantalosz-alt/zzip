@@ -32,6 +32,26 @@ func copyMOTW(archive, target string) {
 	})
 }
 
+// markTreeFromInternet gives every regular file under dir the Mark of the Web. Used
+// after a full extraction of a shared archive someone else made, so the files carry it
+// even when the .zzip itself had none (e.g. it synced down from OneDrive without one).
+func markTreeFromInternet(dir string) {
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return
+	}
+	if !st.IsDir() {
+		markFromInternet(dir)
+		return
+	}
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			markFromInternet(p)
+		}
+		return nil
+	})
+}
+
 // markFromInternet gives target the Mark of the Web (zone 3, Internet) unless it
 // already has one: a file from a shared archive someone else made opens as if it had
 // been downloaded (Office Protected View, SmartScreen for programs).

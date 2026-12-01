@@ -43,7 +43,7 @@ func secureCopy(owner walk.Form, text string, ttl time.Duration) error {
 		}
 		raw := unsafe.Slice((*byte)(unsafe.Pointer(&u[0])), len(u)*2)
 		if win.SetClipboardData(win.CF_UNICODETEXT, globalBytes(raw)) == 0 {
-			return errors.New("Η αντιγραφή απέτυχε")
+			return errors.New(T("Η αντιγραφή απέτυχε"))
 		}
 		return nil
 	})
@@ -56,7 +56,7 @@ func secureCopy(owner walk.Form, text string, ttl time.Duration) error {
 // clearOurClipboard (lock, exit) compare with, so they clear exactly this copy.
 func secretToClipboard(owner walk.Form, ttl time.Duration, put func() error) error {
 	if !win.OpenClipboard(owner.Handle()) {
-		return errors.New("Δεν άνοιξε το πρόχειρο")
+		return errors.New(T("Δεν άνοιξε το πρόχειρο"))
 	}
 	win.EmptyClipboard()
 	if err := put(); err != nil {

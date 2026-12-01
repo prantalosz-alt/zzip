@@ -26,7 +26,7 @@ func TestMsgOwnPasswordParams(t *testing.T) {
 	if _, err := SealMsg(c, msgTestPW, MsgOwnParams, 0, time.Time{}); !errors.Is(err, ErrMsgWeakKDF) {
 		t.Fatalf("heavy without flag: %v", err)
 	}
-	pw := "Ένας-δικός-μου-κωδικός-2026!"
+	pw := "Ένας-δικός-μου-κωδικός-2026!Qz7#vLm2" // strong enough (MsgPasswordOK)
 	blob, err := SealMsg(c, pw, MsgOwnParams, MsgFlagOwnPw, time.Time{})
 	if err != nil {
 		t.Fatal(err)

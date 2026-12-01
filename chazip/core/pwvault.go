@@ -58,8 +58,10 @@ type PwEntry struct {
 	Updated  time.Time   `json:"updated"`
 	History  []PwHistory `json:"history,omitempty"` // previous passwords, newest first
 	// ExactHost: the browser fills it only on the very host of URL, never on its
-	// subdomains. New entries have it on; entries saved before it existed keep filling
-	// on subdomains until it is switched on in the editor.
+	// subdomains. New entries have it on. Entries saved before it existed fill by
+	// themselves only on their own host (and its "www."); on a subdomain they are
+	// listed but each subdomain needs its own fresh approval (autofill.go approvedFor),
+	// until ExactHost is switched on in the editor.
 	ExactHost bool `json:"exactHost,omitempty"`
 	// FillOK are the hosts where the user answered «Πάντα σε αυτό το site» to the
 	// browser's first fill of this entry (autofill.go). Kept only inside the encrypted
@@ -99,8 +101,8 @@ func NewPwID() string {
 
 // CreatePwVault makes a new empty vault at path (it must not exist yet).
 func CreatePwVault(path, password string, p Params) (*PwVault, error) {
-	if PasswordLen(password) < MinPasswordLen {
-		return nil, ErrShortPassword
+	if err := CheckNewPassword(password); err != nil {
+		return nil, err
 	}
 	if err := ValidateParams(p); err != nil { // never a vault Zzip itself would refuse to open
 		return nil, err
@@ -279,7 +281,7 @@ func (v *PwVault) saveLocked() error {
 		return err
 	}
 	if err := copyFileAtomic(v.Path, v.Path+".bak"); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("δεν κρατήθηκε αντίγραφο ασφαλείας: %w", err)
+		return fmt.Errorf("%s: %w", msg("δεν κρατήθηκε αντίγραφο ασφαλείας"), err)
 	}
 	if err := os.Rename(tmp, v.Path); err != nil { // replaces the old vault in one step
 		return err
@@ -323,8 +325,8 @@ func copyFileAtomic(src, dst string) error {
 // been re-opened with the new password is the previous version (.bak, which still opens
 // with the OLD password) destroyed.
 func (v *PwVault) ChangePassword(newPassword string, p Params) error {
-	if PasswordLen(newPassword) < MinPasswordLen {
-		return ErrShortPassword
+	if err := CheckNewPassword(newPassword); err != nil {
+		return err
 	}
 	if err := ValidateParams(p); err != nil {
 		return err
@@ -361,7 +363,7 @@ func (v *PwVault) ChangePassword(newPassword string, p Params) error {
 	v.mu.Unlock()
 	check, err := OpenPwVault(path, newPassword)
 	if err != nil {
-		return fmt.Errorf("ο κωδικός άλλαξε αλλά ο έλεγχος απέτυχε (%v): το παλιό αντίγραφο .bak κρατήθηκε", err)
+		return errors.New(msgf("ο κωδικός άλλαξε αλλά ο έλεγχος απέτυχε (%v): το παλιό αντίγραφο .bak κρατήθηκε", err))
 	}
 	check.Lock()
 	if _, err := os.Stat(path + ".bak"); err == nil {
@@ -539,7 +541,7 @@ func ImportCSV(r io.Reader) ([]PwEntry, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("το CSV έχει λάθος (%v): δεν εισήχθη τίποτα", err)
+			return nil, errors.New(msgf("το CSV έχει λάθος (%v): δεν εισήχθη τίποτα", err))
 		}
 		e := PwEntry{
 			Title: get(rec, cTitle), URL: get(rec, cURL), Username: get(rec, cUser), Password: get(rec, cPass),

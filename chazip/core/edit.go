@@ -30,13 +30,16 @@ func ExtractEntry(archive, password, name, destPath string) (err error) {
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return fmt.Errorf("Δεν βρέθηκε το %q μέσα στο αρχείο", name)
+			return errors.New(msgf("Δεν βρέθηκε το %q μέσα στο αρχείο", name))
 		}
 		if err != nil {
 			return wrapErr(err)
 		}
-		if h.Typeflag != tar.TypeReg || strings.TrimSuffix(h.Name, "/") != name {
+		if strings.TrimSuffix(h.Name, "/") != name {
 			continue
+		}
+		if h.Typeflag != tar.TypeReg {
+			return ErrDuplicateEntry // a folder (or anything else) with the file's name
 		}
 		out, err := os.OpenFile(destPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -47,8 +50,15 @@ func ExtractEntry(archive, password, name, destPath string) (err error) {
 		if cerr := out.Close(); err == nil {
 			err = cerr
 		}
-		if err == nil {
-			err = finish() // make sure the whole archive is authentic
+		for err == nil { // the rest of the archive: the same name again is refused, as ReadEntry does
+			var nh *tar.Header
+			if nh, err = tr.Next(); err == io.EOF {
+				err = finish() // make sure the whole archive is authentic
+				break
+			}
+			if err == nil && strings.TrimSuffix(nh.Name, "/") == name {
+				err = ErrDuplicateEntry
+			}
 		}
 		if err != nil {
 			if _, serr := ShredFileEx(destPath); serr != nil {
@@ -222,7 +232,7 @@ func replaceEntriesFrom(ctx context.Context, archive, password string, srcs map[
 	found := map[string]bool{}
 	for {
 		if ctx.Err() != nil {
-			return errors.New("Ακυρώθηκε")
+			return ErrCancelled
 		}
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -232,6 +242,9 @@ func replaceEntriesFrom(ctx context.Context, archive, password string, srcs map[
 			return wrapErr(err)
 		}
 		if name := strings.TrimSuffix(h.Name, "/"); h.Typeflag == tar.TypeReg && srcs[name] != nil {
+			if found[name] {
+				return ErrDuplicateEntry
+			}
 			found[name] = true
 			if err := writeEntryFrom(tw, h.Name, name, srcs[name]); err != nil {
 				return err
@@ -291,7 +304,7 @@ func writeEntryFrom(tw *tar.Writer, tarName, name string, src entrySource) error
 		return err
 	}
 	if n != size {
-		return fmt.Errorf("Το αρχείο άλλαξε όσο διαβαζόταν: %s", name)
+		return errors.New(msgf("Το αρχείο άλλαξε όσο διαβαζόταν: %s", name))
 	}
 	return nil
 }
@@ -300,7 +313,7 @@ func writeEntryFrom(tw *tar.Writer, tarName, name string, src entrySource) error
 func allFound(srcs map[string]entrySource, found map[string]bool) error {
 	for name := range srcs {
 		if !found[name] {
-			return fmt.Errorf("Δεν βρέθηκε το %q μέσα στο αρχείο", name)
+			return errors.New(msgf("Δεν βρέθηκε το %q μέσα στο αρχείο", name))
 		}
 	}
 	return nil
@@ -323,7 +336,7 @@ func EncryptFileInPlaceAs(ctx context.Context, path, out, password string, p Par
 		out = path + ".zzip"
 	}
 	if _, err := os.Lstat(out); err == nil {
-		return "", fmt.Errorf("Υπάρχει ήδη: %s", out)
+		return "", errors.New(msgf("Υπάρχει ήδη: %s", out))
 	}
 	if _, err := Create(ctx, out, []string{path}, password, p, nil); err != nil {
 		return "", err
@@ -331,7 +344,7 @@ func EncryptFileInPlaceAs(ctx context.Context, path, out, password string, p Par
 	if !removeOriginal {
 		if err := Verify(out, password, map[string]string{filepath.Base(path): path}); err != nil {
 			os.Remove(out)
-			return "", fmt.Errorf("Η επαλήθευση απέτυχε, το πρωτότυπο κρατήθηκε: %w", err)
+			return "", fmt.Errorf("%s: %w", msg("Η επαλήθευση απέτυχε, το πρωτότυπο κρατήθηκε"), err)
 		}
 		return out, nil
 	}
@@ -339,7 +352,7 @@ func EncryptFileInPlaceAs(ctx context.Context, path, out, password string, p Par
 	if err != nil {
 		if errors.Is(err, ErrNotVerified) {
 			os.Remove(out)
-			return "", fmt.Errorf("Η επαλήθευση απέτυχε, το πρωτότυπο κρατήθηκε: %w", err)
+			return "", fmt.Errorf("%s: %w", msg("Η επαλήθευση απέτυχε, το πρωτότυπο κρατήθηκε"), err)
 		}
 		return out, err
 	}

@@ -110,7 +110,7 @@ func shamirCombine(xs []byte, ys [][]byte) []byte {
 // SplitRecoveryKey makes n shares, any k of which give back the key (2 ≤ k ≤ n ≤ 10).
 func SplitRecoveryKey(rk RecoveryKey, k, n int) ([]RecoveryShare, error) {
 	if k < 2 || n < k || n > MaxShares {
-		return nil, fmt.Errorf("Τα μερίδια πρέπει να είναι 2 έως %d και να χρειάζονται τουλάχιστον 2", MaxShares)
+		return nil, errors.New(msgf("Τα μερίδια πρέπει να είναι 2 έως %d και να χρειάζονται τουλάχιστον 2", MaxShares))
 	}
 	ys, err := shamirSplit(rk[:], k, n)
 	if err != nil {
@@ -155,7 +155,7 @@ func CombineRecoveryShares(shares []RecoveryShare) (RecoveryKey, error) {
 		}
 	}
 	if len(xs) < int(first.K) {
-		return RecoveryKey{}, fmt.Errorf("Χρειάζονται %d διαφορετικά μερίδια· δόθηκαν %d", first.K, len(xs))
+		return RecoveryKey{}, errors.New(msgf("Χρειάζονται %d διαφορετικά μερίδια· δόθηκαν %d", first.K, len(xs)))
 	}
 	sec := shamirCombine(xs, ys)
 	for _, y := range ys {
@@ -198,9 +198,9 @@ func (s RecoveryShare) Fingerprint() string { return fmt.Sprintf("%X", s.FP[:]) 
 // Label: «Μερίδιο 2 από 3 (χρειάζονται 2)» – n is not stored, so it is passed in.
 func (s RecoveryShare) Label(n int) string {
 	if n > 0 {
-		return fmt.Sprintf("Μερίδιο %d από %d · χρειάζονται %d", s.X, n, s.K)
+		return msgf("Μερίδιο %d από %d · χρειάζονται %d", s.X, n, s.K)
 	}
-	return fmt.Sprintf("Μερίδιο %d · χρειάζονται %d", s.X, s.K)
+	return msgf("Μερίδιο %d · χρειάζονται %d", s.X, s.K)
 }
 
 // ParseRecoveryShare reads a typed or scanned share.
@@ -373,16 +373,16 @@ func SealEmergencyEnvelopeOpt(e EmergencyEnvelope, to Contact, owner *Identity, 
 	if err != nil {
 		return "", err
 	}
-	msg := e.message()
-	block, err := sealText(&buf, w, msg)
+	body := e.message()
+	block, err := sealText(&buf, w, body)
 	if err != nil {
 		return "", err
 	}
-	what := "το κλειδί ανάκτησης"
+	what := msg("το κλειδί ανάκτησης")
 	if e.K > 1 {
-		what = fmt.Sprintf("ένα μερίδιο του κλειδιού ανάκτησης (χρειάζονται %d από %d)", e.K, e.N)
+		what = msgf("ένα μερίδιο του κλειδιού ανάκτησης (χρειάζονται %d από %d)", e.K, e.N)
 	}
-	note := fmt.Sprintf("Φάκελος έκτακτης ανάγκης Zzip\r\nΑπό: %s · Για: %s · Κιτ: %s · %s\r\n\r\n"+
+	note := msgf("Φάκελος έκτακτης ανάγκης Zzip\r\nΑπό: %s · Για: %s · Κιτ: %s · %s\r\n\r\n"+
 		"Περιέχει %s του/της %s. Ανοίγει ΜΟΝΟ με την ταυτότητα Zzip του/της %s:\r\n"+
 		"Zzip → Κοινή χρήση → «Πρόσβαση έκτακτης ανάγκης» → «Άνοιγμα φακέλου».\r\n"+
 		"Φύλαξέ το και μην το ανοίξεις χωρίς λόγο.\r\n\r\n",

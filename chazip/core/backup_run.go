@@ -8,7 +8,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -84,7 +83,7 @@ var (
 type bkDestError struct{ err error }
 
 func (e *bkDestError) Error() string {
-	return "Δεν γράφτηκε στον δίσκο αντιγράφων (" + SafeErrText(e.err) + "): το αντίγραφο ΔΕΝ ολοκληρώθηκε"
+	return msgf("Δεν γράφτηκε στον δίσκο αντιγράφων (%s): το αντίγραφο ΔΕΝ ολοκληρώθηκε", SafeErrText(e.err))
 }
 
 func (e *bkDestError) Unwrap() error { return e.err }
@@ -376,7 +375,7 @@ func (r *BackupRepo) Backup(ctx context.Context, opt BackupOptions, prog func(Ba
 		}
 		if err != nil || !info.IsDir() {
 			st.Unreadable++
-			rep.Errors = append(rep.Errors, fmt.Sprintf("δεν βρέθηκε ο φάκελος «%s»", src.Label))
+			rep.Errors = append(rep.Errors, msgf("δεν βρέθηκε ο φάκελος «%s»", src.Label))
 			continue
 		}
 		if err := r.walkSource(ctx, i, p, &opt, st, &cands, &rep.Errors); err != nil {

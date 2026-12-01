@@ -70,10 +70,33 @@ type Tracker struct {
 	path  string
 	prot  JournalProtector
 	files []TrackedFile
+	// index: pathKey(files[i].Path) -> i. Without it Track compared every new file with
+	// every tracked one (EqualFold on Windows): a 50,000-entry archive meant ~1.25
+	// billion comparisons.
+	index map[string]int
 	// confirmed: tracked in this run, or confirmed by the user after a restart. A
 	// journal entry from an earlier run is never acted on unconfirmed (a forged journal
 	// must not make Zzip shred anything silently).
 	confirmed map[string]bool
+}
+
+// reindexLocked rebuilds index from files. Caller holds mu.
+func (t *Tracker) reindexLocked() {
+	t.index = make(map[string]int, len(t.files))
+	for i := range t.files {
+		t.index[pathKey(t.files[i].Path)] = i
+	}
+}
+
+// at: the position of the entry for path in files (-1: none). Caller holds mu.
+func (t *Tracker) at(path string) int {
+	if t.index == nil {
+		t.reindexLocked()
+	}
+	if i, ok := t.index[pathKey(path)]; ok && i < len(t.files) {
+		return i
+	}
+	return -1
 }
 
 type journalFile struct {
@@ -84,7 +107,7 @@ type journalFile struct {
 // OpenTracker loads the journal at path (missing: empty). A journal that cannot be
 // read (another user, damaged) is reported and kept untouched.
 func OpenTracker(path string, prot JournalProtector) (*Tracker, error) {
-	t := &Tracker{path: path, prot: prot, confirmed: map[string]bool{}}
+	t := &Tracker{path: path, prot: prot, confirmed: map[string]bool{}, index: map[string]int{}}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return t, nil
@@ -94,7 +117,7 @@ func OpenTracker(path string, prot JournalProtector) (*Tracker, error) {
 	}
 	plain, err := prot.Unprotect(b)
 	if err != nil {
-		return t, fmt.Errorf("το ημερολόγιο ξανακλειδώματος δεν διαβάζεται: %w", err)
+		return t, fmt.Errorf("%s: %w", msg("το ημερολόγιο ξανακλειδώματος δεν διαβάζεται"), err)
 	}
 	defer clear(plain)
 	var j journalFile
@@ -102,6 +125,7 @@ func OpenTracker(path string, prot JournalProtector) (*Tracker, error) {
 		return t, errors.New("το ημερολόγιο ξανακλειδώματος είναι κατεστραμμένο")
 	}
 	t.files = j.Files
+	t.reindexLocked() // no other goroutine has t yet
 	return t, nil
 }
 
@@ -148,26 +172,33 @@ func (t *Tracker) save() error {
 
 // Track adds files (a path already tracked is replaced by the new record). Each file is
 // opened (without following a link at its name) to record its identity and final path;
-// files outside their Root are refused.
-func (t *Tracker) Track(files ...TrackedFile) error {
+// files outside their Root are refused. ctx stops it: extracting a 50,000-entry archive
+// opens 50,000 files, and the user cancelling the extraction (or the session ending)
+// must not have to wait for all of them. The journal on the disk is written once, at the
+// end, exactly as before; a cancelled Track writes nothing and tracks nothing.
+func (t *Tracker) Track(ctx context.Context, files ...TrackedFile) error {
 	for i := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := identify(&files[i]); err != nil {
 			return err
 		}
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.index == nil {
+		t.reindexLocked()
+	}
 	for _, nf := range files {
-		t.confirmed[pathKey(nf.Path)] = true
-		replaced := false
-		for i := range t.files {
-			if samePath(t.files[i].Path, nf.Path) {
-				t.files[i], replaced = nf, true
-			}
+		key := pathKey(nf.Path)
+		t.confirmed[key] = true
+		if i := t.at(nf.Path); i >= 0 {
+			t.files[i] = nf
+			continue
 		}
-		if !replaced {
-			t.files = append(t.files, nf)
-		}
+		t.files = append(t.files, nf)
+		t.index[key] = len(t.files) - 1
 	}
 	return t.save()
 }
@@ -175,7 +206,7 @@ func (t *Tracker) Track(files ...TrackedFile) error {
 // identify records the file's identity and final path.
 func identify(f *TrackedFile) error {
 	if f.Root == "" || !under(filepath.Clean(f.Root), filepath.Clean(f.Path)) {
-		return fmt.Errorf("%s: έξω από τον φάκελο εξαγωγής", f.Path)
+		return errors.New(msgf("%s: έξω από τον φάκελο εξαγωγής", f.Path))
 	}
 	h, err := openNoFollow(f.Path)
 	if err != nil {
@@ -205,10 +236,8 @@ func (t *Tracker) update(us ...TrackedFile) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, u := range us {
-		for i := range t.files {
-			if pathKey(t.files[i].Path) == pathKey(u.Path) {
-				t.files[i] = u
-			}
+		if i := t.at(u.Path); i >= 0 { // the key does not change: the index still holds
+			t.files[i] = u
 		}
 	}
 	return t.save()
@@ -218,10 +247,9 @@ func (t *Tracker) update(us ...TrackedFile) error {
 func (t *Tracker) move(old string, nf TrackedFile) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for i := range t.files {
-		if pathKey(t.files[i].Path) == pathKey(old) {
-			t.files[i] = nf
-		}
+	if i := t.at(old); i >= 0 {
+		t.files[i] = nf
+		t.reindexLocked() // the entry's key changed
 	}
 	delete(t.confirmed, pathKey(old))
 	t.confirmed[pathKey(nf.Path)] = true
@@ -317,6 +345,7 @@ func (t *Tracker) finish(done map[string]bool) error {
 		keep = append(keep, f)
 	}
 	t.files = keep
+	t.reindexLocked()
 	return t.save()
 }
 
@@ -464,7 +493,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 	classify := func(list []TrackedFile, last bool) {
 		for _, f := range list {
 			if f.Root == "" || !under(filepath.Clean(f.Root), filepath.Clean(f.Path)) {
-				kept(f, "έξω από τον φάκελο εξαγωγής· δεν το άγγιξα")
+				kept(f, msg("έξω από τον φάκελο εξαγωγής· δεν το άγγιξα"))
 				continue
 			}
 			if _, err := os.Lstat(f.Path); errors.Is(err, fs.ErrNotExist) {
@@ -495,7 +524,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 				continue
 			}
 			if err != nil {
-				kept(f, "δεν ανοίγει: "+err.Error())
+				kept(f, msgf("δεν ανοίγει: %s", err.Error()))
 				continue
 			}
 			id, final, err := fileIdentity(fh)
@@ -508,7 +537,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 			n, err := io.Copy(hsh, fh)
 			if err != nil {
 				fh.Close()
-				kept(f, "δεν διαβάζεται: "+err.Error())
+				kept(f, msgf("δεν διαβάζεται: %s", err.Error()))
 				continue
 			}
 			sum := hex.EncodeToString(hsh.Sum(nil))
@@ -517,7 +546,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 					env.OnShred(f.Path)
 				}
 				if err := shredHandle(fh, f.Path); err != nil {
-					kept(f, "δεν σβήστηκε: "+err.Error())
+					kept(f, msgf("δεν σβήστηκε: %s", err.Error()))
 				} else {
 					rep.Shredded = append(rep.Shredded, f.Path)
 					finished[pathKey(f.Path)] = true
@@ -565,7 +594,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 			env.OnShred(h.Path)
 		}
 		if serr := shredHandle(h.f, h.Path); serr != nil {
-			kept(h.TrackedFile, "κλειδώθηκε, αλλά το ξεκλείδωτο δεν σβήστηκε: "+serr.Error())
+			kept(h.TrackedFile, msgf("κλειδώθηκε, αλλά το ξεκλείδωτο δεν σβήστηκε: %s", serr.Error()))
 			return
 		}
 		finished[pathKey(h.Path)] = true
@@ -576,7 +605,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 		if ctx.Err() != nil {
 			for _, h := range g {
 				h.f.Close()
-				kept(h.TrackedFile, "ακυρώθηκε")
+				kept(h.TrackedFile, msg("ακυρώθηκε"))
 			}
 			continue
 		}
@@ -591,7 +620,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 					us = append(us, u)
 				}
 				if err = t.update(us...); err != nil { // now an unchanged copy of the new version
-					err = fmt.Errorf("γράφτηκε στο .zzip, αλλά το ημερολόγιο όχι (%v)· το ξεκλείδωτο κρατήθηκε", err)
+					err = errors.New(msgf("γράφτηκε στο .zzip, αλλά το ημερολόγιο όχι (%v)· το ξεκλείδωτο κρατήθηκε", err))
 				}
 			}
 			for _, h := range g {
@@ -612,7 +641,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 				u := h.TrackedFile
 				u.SHA256, u.Size, u.ArchiveID, u.Cloud, u.Archive, u.Entry = h.sum, h.n, id, false, into, filepath.Base(h.Path)
 				if err = t.update(u); err != nil {
-					err = fmt.Errorf("κλειδώθηκε στο %s, αλλά το ημερολόγιο δεν γράφτηκε (%v)· το ξεκλείδωτο κρατήθηκε", into, err)
+					err = errors.New(msgf("κλειδώθηκε στο %s, αλλά το ημερολόγιο δεν γράφτηκε (%v)· το ξεκλείδωτο κρατήθηκε", into, err))
 				}
 				rep.NewArchives = append(rep.NewArchives, into)
 			}
@@ -625,7 +654,7 @@ func (t *Tracker) Relock(ctx context.Context, env RelockEnv) (rep RelockReport) 
 		}
 	}
 	if err := t.finish(finished); err != nil {
-		rep.Kept = append(rep.Kept, KeptFile{t.path, "το ημερολόγιο δεν γράφτηκε: " + err.Error()})
+		rep.Kept = append(rep.Kept, KeptFile{t.path, msgf("το ημερολόγιο δεν γράφτηκε: %s", err.Error())})
 	}
 	// untracked files left in the extraction folders: reported, never touched
 	skip := map[string]bool{pathKey(t.path): true}
@@ -697,7 +726,7 @@ func entriesSHA256(archive, password string, names map[string]bool) (map[string]
 	}
 	for n := range names {
 		if sums[n] == "" {
-			return nil, fmt.Errorf("Δεν βρέθηκε το %q μέσα στο αρχείο", n)
+			return nil, errors.New(msgf("Δεν βρέθηκε το %q μέσα στο αρχείο", n))
 		}
 	}
 	return sums, nil
@@ -723,7 +752,7 @@ func writeBackAll(ctx context.Context, env RelockEnv, g []held, want []byte) err
 	names := map[string]bool{}
 	for _, h := range g {
 		if names[h.Entry] {
-			return fmt.Errorf("δύο αρχεία για το ίδιο %q", h.Entry)
+			return errors.New(msgf("δύο αρχεία για το ίδιο %q", h.Entry))
 		}
 		srcs[h.Entry], names[h.Entry] = handleSource(h.f), true
 	}
@@ -838,7 +867,7 @@ func createOneFrom(ctx context.Context, out, name string, f *os.File, password s
 		return cerr
 	}
 	if _, err := os.Lstat(out); err == nil {
-		return fmt.Errorf("Υπάρχει ήδη: %s", out)
+		return errors.New(msgf("Υπάρχει ήδη: %s", out))
 	}
 	return os.Rename(tmpName, out)
 }

@@ -248,7 +248,7 @@ func SendEncrypt(w io.Writer, key []byte, meta SendMeta, r io.Reader) error {
 	clear(cur)
 	clear(next)
 	if extra, _ := real.r.Read(make([]byte, 1)); total != meta.Size+meta.Pad || real.n != meta.Size || extra != 0 {
-		return fmt.Errorf("send: read %d bytes, expected %d (το αρχείο άλλαξε στο μεταξύ;)", real.n+int64(extra), meta.Size)
+		return errors.New(msgf("send: read %d bytes, expected %d (το αρχείο άλλαξε στο μεταξύ;)", real.n+int64(extra), meta.Size))
 	}
 	return nil
 }
@@ -344,7 +344,7 @@ func SafeSendName(name, kind string) string {
 	name = strings.TrimSpace(badNameChars.ReplaceAllString(name, "_"))
 	name = strings.TrimRight(name, ". ")
 	if name == "" {
-		name = "αρχείο"
+		name = msg("αρχείο")
 	}
 	if utf8.RuneCountInString(name) > 120 {
 		r := []rune(name)
@@ -372,6 +372,9 @@ var sendRiskyExt = map[string]bool{
 	".exe": true, ".scr": true, ".com": true, ".bat": true, ".cmd": true, ".ps1": true, ".psm1": true,
 	".vbs": true, ".vbe": true, ".js": true, ".jse": true, ".wsf": true, ".wsh": true, ".hta": true,
 	".msi": true, ".msp": true, ".lnk": true, ".url": true, ".reg": true, ".cpl": true, ".jar": true, ".pif": true,
+	".dll": true, ".msc": true, ".scf": true, ".inf": true, ".chm": true, ".docm": true, ".xlsm": true, ".pptm": true,
+	".iso": true, ".img": true, ".vhd": true, ".vhdx": true, ".appref-ms": true, ".gadget": true, ".xll": true,
+	".sct": true, ".jnlp": true, ".cab": true, ".html": true, ".htm": true, ".svg": true,
 }
 
 // SendRiskyName reports whether a (safe) file name is a program or script.
@@ -421,7 +424,7 @@ func SendPack(ctx context.Context, paths []string) (SendMeta, []byte, error) {
 			return meta, nil, err
 		}
 		if !st.Mode().IsRegular() {
-			return meta, nil, fmt.Errorf("«%s» δεν είναι απλό αρχείο", filepath.Base(p))
+			return meta, nil, errors.New(msgf("«%s» δεν είναι απλό αρχείο", filepath.Base(p)))
 		}
 		sum += st.Size()
 		if sum > SendMaxPlain {
@@ -504,7 +507,7 @@ func zipStoreFile(zw *zip.Writer, p, name string) (int64, error) {
 		return 0, err
 	}
 	if m != n || h2.Sum32() != fh.CRC32 {
-		return 0, fmt.Errorf("Το «%s» άλλαξε όσο διαβαζόταν· δοκίμασε ξανά", filepath.Base(p))
+		return 0, errors.New(msgf("Το «%s» άλλαξε όσο διαβαζόταν· δοκίμασε ξανά", filepath.Base(p)))
 	}
 	return n, nil
 }
@@ -622,13 +625,13 @@ func (e *sendStatusErr) Error() string {
 	case http.StatusConflict:
 		return ErrSendNotReady.Error()
 	case http.StatusTooManyRequests:
-		return "Έφτιαξες πολλά links σε λίγη ώρα· δοκίμασε ξανά σε μία ώρα"
+		return msg("Έφτιαξες πολλά links σε λίγη ώρα· δοκίμασε ξανά σε μία ώρα")
 	case http.StatusInsufficientStorage:
-		return "Ο χώρος για links είναι προσωρινά γεμάτος· δοκίμασε αργότερα"
+		return msg("Ο χώρος για links είναι προσωρινά γεμάτος· δοκίμασε αργότερα")
 	case http.StatusRequestEntityTooLarge:
 		return ErrSendTooBig.Error()
 	}
-	return fmt.Sprintf("Ο διακομιστής απάντησε %d", e.code)
+	return msgf("Ο διακομιστής απάντησε %d", e.code)
 }
 
 func (c *SendClient) fn(route string) string {

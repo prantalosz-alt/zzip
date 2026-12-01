@@ -139,7 +139,7 @@ func setStep(pb *walk.PushButton, done, next bool) {
 		win.InvalidateRect(o.hwnd, nil, false)
 		desc := o.spec.Desc
 		if done {
-			desc = "Έγινε. " + desc
+			desc = Tf("Έγινε. %s", desc)
 		}
 		pb.Accessibility().SetDescription(desc)
 	}
@@ -737,6 +737,10 @@ func uiPageBox(assign **walk.Composite, children ...Widget) Composite {
 
 var secLabels []**walk.Label
 
+// uiMono: the Consolas font the section labels wear now (disposed in uiFontScale when
+// a new scale replaces it, so repeated «A+» does not leak one HFONT per click).
+var uiMono *walk.Font
+
 const secPt = 8
 
 // secLabel: a SECTION LABEL in small monospace capitals.
@@ -765,6 +769,10 @@ func uiFontScale(fs float64) {
 			l.SetFont(mono)
 		}
 	}
+	if uiMono != nil { // every label has the new one now: the old HFONT goes back to GDI
+		uiMono.Dispose()
+	}
+	uiMono = mono
 	for _, p := range uiPanels {
 		p.relayout()
 	}
@@ -782,6 +790,7 @@ func uiFontScale(fs float64) {
 // ---- panels: custom widgets showing a uiScene ----
 
 type uiPanel struct {
+	laying bool // inside relayout: see the latch there
 	cw     *walk.CustomWidget
 	build  func(w int, sc, fs float64) *uiScene
 	name   func() string
@@ -854,10 +863,14 @@ func (p *uiPanel) onResize() {
 }
 
 // relayout rebuilds the scene for the widget's width and sizes it to its height.
+// The latch: SetMinMaxSizePixels and RequestLayout below can bring the size change
+// straight back here, and a second pass would rebuild and repaint for nothing.
 func (p *uiPanel) relayout() {
-	if p.cw == nil || p.cw.IsDisposed() {
+	if p.cw == nil || p.cw.IsDisposed() || p.laying {
 		return
 	}
+	p.laying = true
+	defer func() { p.laying = false }()
 	w := p.cw.ClientBoundsPixels().Width
 	if w <= 0 {
 		return
@@ -888,7 +901,12 @@ func (p *uiPanel) relayout() {
 func (p *uiPanel) font(f dashFont) *walk.Font {
 	if p.fontFS != uiFS || p.fonts[f] == nil {
 		if p.fontFS != uiFS {
-			p.fonts = [dfCount]*walk.Font{}
+			for i, old := range p.fonts { // give the HFONTs of the old scale back to GDI
+				if old != nil {
+					old.Dispose()
+				}
+				p.fonts[i] = nil
+			}
 			p.fontFS = uiFS
 		}
 		spec := dashFontSpec[f]

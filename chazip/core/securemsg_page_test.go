@@ -231,12 +231,12 @@ func TestMsgJSInterop(t *testing.T) {
 	full := msgSample(t)
 	short := MsgContent{Subject: "Γεια", Body: "Σύντομο μήνυμα 👋", Thread: th, Time: time.Unix(1763800000, 0)}
 	add("inline", msgTestPW, short, MsgDefaultParams, 0, time.Time{}, nil, "")
-	add("floor", "Hq7$wN2!pZ9#vK4@mT6&xR8* ελληνικά", short, MsgFloorParams, 0, time.Time{}, nil, "")
+	add("floor", " Zippy Gulp ABACUS oyster\tladle dried ", short, MsgFloorParams, 0, time.Time{}, nil, "")
 	add("attachments", msgTestPW, full, MsgFloorParams, MsgFlagServer|MsgFlagOneRead, time.Unix(1763900000, 0), nil, "")
 	linked := short
 	linked.Link = &MsgFilesLink{URL: MsgSendPageURL + "#AbCdEfGh12345_-Z." + strings.Repeat("B", 43), Files: []SendFile{{Name: "video.mov", Size: 30 << 20}}}
 	add("link", msgTestPW, linked, MsgFloorParams, MsgFlagServer, time.Unix(1763900000, 0), nil, "")
-	add("wrongpw", msgTestPW+"-x", short, MsgFloorParams, 0, time.Time{}, nil, "wrongpw")
+	add("wrongpw", "dried-abacus-zippy-ladle-oyster-gulp", short, MsgFloorParams, 0, time.Time{}, nil, "wrongpw")
 	add("tampered", msgTestPW, full, MsgFloorParams, MsgFlagServer, time.Unix(1763900000, 0), func(b []byte) []byte { b[len(b)-30] ^= 1; return b }, "wrongpw")
 	add("aad", msgTestPW, full, MsgFloorParams, MsgFlagServer, time.Unix(1763900000, 0), func(b []byte) []byte { b[17] ^= 1; return b }, "wrongpw")
 	add("weak", msgTestPW, full, MsgFloorParams, MsgFlagServer, time.Unix(1763900000, 0), func(b []byte) []byte { b[12] = 2; return b }, "weakkdf")
@@ -275,7 +275,7 @@ func TestMsgJSInterop(t *testing.T) {
 	}
 	b, _ = json.Marshal(names)
 	os.WriteFile(filepath.Join(dir, "names.json"), b, 0o600)
-	replyPW := "  Abacus DRIED zipper ladle oyster guppy " // typed differently by the recipient
+	replyPW := "  Abacus DRIED zippy ladle oyster gulp " // typed differently by the recipient
 
 	out := runMsgNode(t, node, dir, `
 (async () => {
@@ -382,9 +382,14 @@ func TestMsgPagePlaywright(t *testing.T) {
 		t.Skip("Playwright not installed (ZZIP_PLAYWRIGHT=<path to the playwright package>)")
 	}
 	dir := t.TempDir()
+	// SealMsg now takes only a generated passphrase (or an own password with MsgFlagOwnPw)
+	pw, err := GenerateMsgPassphrase()
+	if err != nil {
+		t.Fatal(err)
+	}
 	short := MsgContent{Subject: "Συμβόλαιο Ιανουαρίου", Body: "Γεια σου Μαρία,\n\nσου στέλνω τα στοιχεία που ζήτησες. Ο λογαριασμός είναι στο όνομά μου.\n\nΦιλιά,\nΓιάννης", Time: time.Unix(1763800000, 0)}
 	short.Thread, _ = NewMsgThread()
-	blob, err := SealMsg(short, msgTestPW, MsgDefaultParams, 0, time.Time{})
+	blob, err := SealMsg(short, pw, MsgDefaultParams, 0, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +401,7 @@ func TestMsgPagePlaywright(t *testing.T) {
 	full.Subject = "Έγγραφα για το δάνειο"
 	full.Body = "Καλημέρα,\n\nστα συνημμένα η ταυτότητα και το εκκαθαριστικό.\nΤο τρίτο αρχείο είναι πρόγραμμα: μην το ανοίξεις αν δεν το περίμενες."
 	full.Attachments[0].Name = "Εκκαθαριστικό 2025.pdf"
-	srv, err := SealMsg(full, msgTestPW, MsgDefaultParams, MsgFlagServer|MsgFlagOneRead, time.Now().Add(24*time.Hour))
+	srv, err := SealMsg(full, pw, MsgDefaultParams, MsgFlagServer|MsgFlagOneRead, time.Now().Add(24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,7 +409,7 @@ func TestMsgPagePlaywright(t *testing.T) {
 	sum := sha256.Sum256(full.Attachments[0].Data)
 	spec := map[string]any{
 		"page": filepath.Join(mustAbs(t, "../web/msg"), "index.html"), "frag": link[strings.IndexByte(link, '#'):],
-		"pw": msgTestPW, "serverID": "AbCdEfGh12345_-Z", "serverBlob": filepath.Join(dir, "server.bin"),
+		"pw": pw, "serverID": "AbCdEfGh12345_-Z", "serverBlob": filepath.Join(dir, "server.bin"),
 		"attName": "Εκκαθαριστικό 2025.pdf", "attSha": hex.EncodeToString(sum[:]), "out": dir,
 	}
 	sj, _ := json.Marshal(spec)
@@ -425,7 +430,7 @@ func TestMsgPagePlaywright(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reply link from the page: %v (%q)", err, mail)
 	}
-	c, h, err := OpenMsg(ref.Blob, msgTestPW)
+	c, h, err := OpenMsg(ref.Blob, pw)
 	if err != nil || !h.Reply() || c.Thread != short.Thread || !strings.Contains(c.Body, "Ευχαριστώ") || c.Subject != "Re: "+short.Subject {
 		t.Fatalf("reply from the page: %+v %v", c, err)
 	}

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // xorProt stands in for DPAPI: sealed, and the paths are not readable on the disk.
@@ -61,7 +63,7 @@ func relockSetup(t *testing.T) (arc, dest, journal string, tr *Tracker) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Track(TrackedFromExtract(got, arc, dest, id)...); err != nil {
+	if err := tr.Track(context.Background(), TrackedFromExtract(got, arc, dest, id)...); err != nil {
 		t.Fatal(err)
 	}
 	return
@@ -206,7 +208,7 @@ func TestRelockCloudChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr, _ := OpenTracker(filepath.Join(dir, "j"), xorProt{})
-	if err := tr.Track(fs...); err != nil {
+	if err := tr.Track(context.Background(), fs...); err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(p, []byte("pdf με σημειώσεις"), 0o600)
@@ -336,7 +338,107 @@ func TestSec23ForgedJournal(t *testing.T) {
 		t.Fatalf("forged entry shredded %s: %+v", victim, rep)
 	}
 	// and Track refuses a file outside the extraction folder
-	if err := tr2.Track(TrackedFile{Path: victim, Root: filepath.Join(dir, "elsewhere")}); err == nil {
+	if err := tr2.Track(context.Background(), TrackedFile{Path: victim, Root: filepath.Join(dir, "elsewhere")}); err == nil {
 		t.Fatal("Track outside Root")
+	}
+}
+
+// trackManyFiles writes n files under one extraction root and the records for them.
+func trackManyFiles(tb testing.TB, n int) (*Tracker, []TrackedFile) {
+	tb.Helper()
+	dir := tb.TempDir()
+	root := filepath.Join(dir, "εξαγωγή")
+	const perDir = 500
+	for i := 0; i < (n+perDir-1)/perDir; i++ {
+		if err := os.MkdirAll(filepath.Join(root, fmt.Sprintf("φ%03d", i)), 0o700); err != nil {
+			tb.Fatal(err)
+		}
+	}
+	files := make([]TrackedFile, 0, n)
+	for i := 0; i < n; i++ {
+		p := filepath.Join(root, fmt.Sprintf("φ%03d", i/perDir), fmt.Sprintf("Έγγραφο-%05d.txt", i))
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			tb.Fatal(err)
+		}
+		files = append(files, TrackedFile{Path: p, Archive: filepath.Join(dir, "a.zzip"),
+			Entry: fmt.Sprintf("Έγγραφο-%05d.txt", i), Size: 1, Root: root, Added: time.Now()})
+	}
+	tr, err := OpenTracker(filepath.Join(dir, "relock.journal"), xorProt{})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return tr, files
+}
+
+// fix25 #3: Track indexes the journal by path instead of comparing every new file with
+// every tracked one. 50,000 entries used to mean ~1.25 billion EqualFold comparisons on
+// a goroutine nothing could stop; now it is linear and takes a context.
+func TestTrackManyFilesFast(t *testing.T) {
+	if testing.Short() {
+		t.Skip("50,000 files")
+	}
+	const n = 50000
+	tr, files := trackManyFiles(t, n)
+	st := time.Now()
+	if err := tr.Track(context.Background(), files...); err != nil {
+		t.Fatal(err)
+	}
+	took := time.Since(st)
+	t.Logf("%d entries tracked in %v", n, took)
+	if tr.Len() != n {
+		t.Fatalf("tracked %d of %d", tr.Len(), n)
+	}
+	if took > 60*time.Second { // the quadratic version needed many minutes
+		t.Fatalf("%d entries took %v", n, took)
+	}
+	// tracking the same files again replaces the records, it never duplicates them
+	st = time.Now()
+	if err := tr.Track(context.Background(), files...); err != nil {
+		t.Fatal(err)
+	}
+	if tr.Len() != n {
+		t.Fatalf("after tracking them again: %d entries", tr.Len())
+	}
+	if took2 := time.Since(st); took2 > 60*time.Second {
+		t.Fatalf("the second pass took %v", took2)
+	}
+	// the journal on the disk still holds exactly these paths, in its own format
+	again, err := OpenTracker(tr.path, xorProt{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Len() != n {
+		t.Fatalf("journal has %d entries", again.Len())
+	}
+	if p := again.Pending(); p[0].Path != files[0].Path || p[n-1].Path != files[n-1].Path {
+		t.Fatal("the journal's order or paths changed")
+	}
+}
+
+// A cancelled context stops Track before it opens the files: nothing is tracked and
+// nothing is written to the journal (fix25 #3).
+func TestTrackCancelled(t *testing.T) {
+	tr, files := trackManyFiles(t, 4)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := tr.Track(ctx, files...); !errors.Is(err, context.Canceled) {
+		t.Fatalf("%v", err)
+	}
+	if tr.Len() != 0 {
+		t.Fatalf("tracked %d entries after a cancel", tr.Len())
+	}
+	if _, err := os.Stat(tr.path); !os.IsNotExist(err) {
+		t.Fatalf("journal written: %v", err)
+	}
+}
+
+func BenchmarkTrack50k(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		tr, files := trackManyFiles(b, 50000)
+		b.StartTimer()
+		if err := tr.Track(context.Background(), files...); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

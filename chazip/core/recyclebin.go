@@ -415,6 +415,88 @@ func ValidRestorePath(p string) bool {
 	return true
 }
 
+// ErrRestoreSystemFolder: the restore target is in a system folder or a Startup / Start
+// menu folder (anything put there runs, or is offered to run, on its own).
+var ErrRestoreSystemFolder = errors.New("η θέση επαναφοράς είναι μέσα σε φάκελο συστήματος ή εκκίνησης (Startup / μενού Έναρξη): για ασφάλεια η επαναφορά δεν γίνεται εκεί. Διάλεξε άλλη θέση")
+
+// restoreSystemTop: folders at the root of a drive that belong to Windows or to programs.
+var restoreSystemTop = map[string]bool{
+	"windows": true, "winnt": true, "program files": true, "program files (x86)": true,
+	"programdata": true, "$recycle.bin": true, "recycler": true, "system volume information": true,
+	"recovery": true, "boot": true, "efi": true, "config.msi": true, "msocache": true,
+	"$winreagent": true, "$windows.~bt": true, "$windows.~ws": true, "$sysreset": true,
+	"$getcurrent": true, "documents and settings": true, "intel": true, "perflogs": true,
+}
+
+// restoreAutoStart: folder names, anywhere on the path, whose content runs (or is
+// offered to run) by itself: the Start menu with its Startup folder, the Office startup
+// folders, and the Windows/System folders under a user profile.
+var restoreAutoStart = map[string]bool{"start menu": true, "startup": true, "xlstart": true}
+
+// restoreSystemEnv: the system folders as this Windows has them (empty elsewhere).
+var restoreSystemEnv = []string{"SystemRoot", "windir", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432",
+	"ProgramData", "ALLUSERSPROFILE", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432"}
+
+// restoreDenied refuses a restore target inside a system folder (Windows, Program Files,
+// ProgramData, the bin itself, System Volume Information, …, at the root of a drive or
+// where the environment puts them) or inside a Startup / Start menu folder, and any part
+// that looks like an 8.3 short name ("PROGRA~1"), which could name one of them in
+// disguise. Case-insensitive, both separators.
+func restoreDenied(p string) error {
+	clean := strings.ReplaceAll(p, "/", `\`)
+	vol := ""
+	if len(clean) >= 2 && clean[1] == ':' {
+		vol, clean = clean[:2], clean[2:]
+	}
+	var parts []string
+	for _, part := range strings.Split(clean, `\`) {
+		if part != "" && part != "." {
+			parts = append(parts, strings.ToLower(strings.TrimRight(part, ". ")))
+		}
+	}
+	for i, part := range parts {
+		if i == 0 && vol != "" && restoreSystemTop[part] {
+			return ErrRestoreSystemFolder
+		}
+		if restoreAutoStart[part] || shortName83(part) {
+			return ErrRestoreSystemFolder
+		}
+	}
+	if vol != "" {
+		for _, env := range restoreSystemEnv {
+			d := os.Getenv(env)
+			if len(d) < 3 || d[1] != ':' {
+				continue
+			}
+			d = strings.TrimRight(strings.ReplaceAll(d, "/", `\`), `\`)
+			full := vol + `\` + strings.Join(parts, `\`)
+			if strings.EqualFold(full, d) || len(full) > len(d) && strings.EqualFold(full[:len(d)], d) && full[len(d)] == '\\' {
+				return ErrRestoreSystemFolder
+			}
+		}
+	}
+	return nil
+}
+
+// shortName83: "PROGRA~1", "WINDOW~2.OLD": up to 6 characters, "~", digits, and an
+// extension of up to 3.
+func shortName83(s string) bool {
+	stem, ext, _ := strings.Cut(s, ".")
+	if len(ext) > 3 || strings.Contains(ext, ".") {
+		return false
+	}
+	i := strings.LastIndexByte(stem, '~')
+	if i < 1 || i > 6 || i == len(stem)-1 || len(stem) > 8 {
+		return false
+	}
+	for _, c := range stem[i+1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // errLinkOnTheWay: a folder on the way to the restore target is a link or junction.
 var errLinkOnTheWay = errors.New("ένας φάκελος στη διαδρομή προορισμού είναι σύνδεσμος (junction) ή δεν είναι φάκελος: η επαναφορά δεν γίνεται εκεί. Διάλεξε άλλη θέση")
 
@@ -423,7 +505,13 @@ var errLinkOnTheWay = errors.New("ένας φάκελος στη διαδρομ�
 // (any reparse point) or not a folder; a missing one is created (one level at a time,
 // then checked again). A junction anywhere above the target could otherwise move the
 // restored item somewhere else entirely.
-func mkdirNoLinks(dir string) error {
+func mkdirNoLinks(dir string) error { return dirsNoLinks(dir, true) }
+
+// rbAfterCheck is a test hook: called after the last check, right before the move.
+var rbAfterCheck func(cand string)
+
+// dirsNoLinks is mkdirNoLinks; with create false a missing folder is an error.
+func dirsNoLinks(dir string, create bool) error {
 	dir = filepath.Clean(dir)
 	vol := filepath.VolumeName(dir)
 	sep := string(filepath.Separator)
@@ -434,7 +522,7 @@ func mkdirNoLinks(dir string) error {
 		}
 		cur = filepath.Join(cur, part)
 		fi, err := os.Lstat(cur)
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(err, fs.ErrNotExist) && create {
 			if err := os.Mkdir(cur, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 				return err
 			}
@@ -482,9 +570,34 @@ func RestoreRecycleItem(it RecycleItem, target string) (string, error) {
 	if err := insideBin(it, it.RPath); err != nil {
 		return "", err
 	}
+	if err := restoreDenied(target); err != nil { // as written in $I / chosen
+		return "", err
+	}
 	local := recycleLocalPath(target)
 	parent := filepath.Dir(local)
 	if err := mkdirNoLinks(parent); err != nil { // every folder from the drive root down
+		return "", err
+	}
+	// The folder is opened and identified (heldDir; on Windows it then cannot be renamed
+	// while held), the item too, and both are checked again right before each move and
+	// right after it: a folder swapped for a junction in between sends the item back.
+	hd, err := holdDir(parent)
+	if err != nil {
+		return "", errLinkOnTheWay
+	}
+	defer hd.Close()
+	if err := dirsNoLinks(parent, false); err != nil || !hd.same() {
+		return "", errLinkOnTheWay
+	}
+	// and where it really is (8.3 short names, other spellings, a relocated Windows)
+	if err := restoreDenied(filepath.Join(hd.final, filepath.Base(local))); err != nil {
+		return "", err
+	}
+	rst, err := os.Lstat(it.RPath)
+	if err != nil {
+		return "", err
+	}
+	if err := insideBin(it, it.RPath); err != nil {
 		return "", err
 	}
 	ext := filepath.Ext(local)
@@ -498,8 +611,24 @@ func RestoreRecycleItem(it RecycleItem, target string) (string, error) {
 		if n > 1 {
 			cand = fmt.Sprintf("%s (%d)%s", stem, n, ext)
 		}
+		if dirsNoLinks(parent, false) != nil || !hd.same() {
+			return "", errLinkOnTheWay
+		}
+		if st, err := os.Lstat(it.RPath); err != nil || !os.SameFile(st, rst) {
+			return "", errors.New("το περιεχόμενο ($R) άλλαξε στο μεταξύ: δεν επαναφέρθηκε")
+		}
+		if rbAfterCheck != nil {
+			rbAfterCheck(cand)
+		}
 		err := renameNoReplace(it.RPath, cand)
 		if err == nil {
+			if dirsNoLinks(parent, false) != nil || !hd.same() || !hd.holds(filepath.Base(cand), rst) {
+				// moved in the instant after the check: wherever it went, back into the bin
+				if st, e := os.Lstat(cand); e == nil && os.SameFile(st, rst) {
+					renameNoReplace(cand, it.RPath)
+				}
+				return "", errLinkOnTheWay
+			}
 			final = cand
 			break
 		}
@@ -649,7 +778,7 @@ func ShredRecycleItems(ctx context.Context, items []RecycleItem, m WipeMethod, p
 				continue
 			}
 			res.Links++
-			record(p.orig[l], 0, ResDeletedOnly, "σύνδεσμος: αφαιρέθηκε μόνο ο ίδιος, ο προορισμός του δεν πειράχτηκε")
+			record(p.orig[l], 0, ResDeletedOnly, msg("σύνδεσμος: αφαιρέθηκε μόνο ο ίδιος, ο προορισμός του δεν πειράχτηκε"))
 		}
 		// the $R files in batches (each checked again right before), the $I file last
 		content := p.files
@@ -696,7 +825,7 @@ func ShredRecycleItems(ctx context.Context, items []RecycleItem, m WipeMethod, p
 					res.Bytes += sizes[o.Path]
 					why := o.Reason
 					if why == "" {
-						why = "διαγράφηκε χωρίς αντικατάσταση"
+						why = msg("διαγράφηκε χωρίς αντικατάσταση")
 					}
 					record(p.orig[o.Path], sizes[o.Path], ResDeletedOnly, why)
 				}
@@ -735,9 +864,9 @@ func ShredRecycleItems(ctx context.Context, items []RecycleItem, m WipeMethod, p
 	}
 	report(total)
 	if cert != nil {
-		cert.Notes = append(cert.Notes, fmt.Sprintf("Άδειασαν %d στοιχεία του Κάδου ανακύκλωσης του τρέχοντος χρήστη· τα αρχεία στοιχείων τους ($I, με το αρχικό όνομα και τη θέση) σβήστηκαν κι αυτά οριστικά.", res.Items))
+		cert.Notes = append(cert.Notes, msgf("Άδειασαν %d στοιχεία του Κάδου ανακύκλωσης του τρέχοντος χρήστη· τα αρχεία στοιχείων τους ($I, με το αρχικό όνομα και τη θέση) σβήστηκαν κι αυτά οριστικά.", res.Items))
 		if res.Links > 0 {
-			cert.Notes = append(cert.Notes, fmt.Sprintf("%d σύνδεσμοι (junctions/links) αφαιρέθηκαν χωρίς να ακολουθηθούν.", res.Links))
+			cert.Notes = append(cert.Notes, msgf("%d σύνδεσμοι (junctions/links) αφαιρέθηκαν χωρίς να ακολουθηθούν.", res.Links))
 		}
 	}
 	return res, nil
@@ -787,8 +916,8 @@ func (p *rbPlan) collect(ctx context.Context, root, origName string, res *Recycl
 		case fi.IsDir():
 			if depth > recycleDepthMax {
 				p.ok = false
-				res.Failed = append(res.Failed, orig+": πολύ βαθύς φάκελος")
-				record(orig, 0, ResSkipped, "πολύ βαθύς φάκελος")
+				res.Failed = append(res.Failed, msgf("%s: πολύ βαθύς φάκελος", orig))
+				record(orig, 0, ResSkipped, msg("πολύ βαθύς φάκελος"))
 				return
 			}
 			p.dirs = append(p.dirs, path)

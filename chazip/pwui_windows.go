@@ -22,6 +22,40 @@ import (
 
 const pagePasswords = 7
 
+// The long messages of this page, kept here as whole catalogue keys: a translator sees
+// one paragraph at a time and no «+» to reorder around.
+const (
+	// pwExtensionHelp: %[1]s is the extension folder, %[2]s its expected ID.
+	pwExtensionHelp = `Εγκατάσταση της επέκτασης (μία φορά σε κάθε browser):
+
+1. Άνοιξε τη διεύθυνση chrome://extensions (Edge: edge://extensions, Brave: brave://extensions).
+2. Ενεργοποίησε τη «Λειτουργία προγραμματιστή» (Developer mode).
+3. Πάτα «Φόρτωση μη πακεταρισμένης» (Load unpacked).
+4. Διάλεξε τον φάκελο που μόλις άνοιξε:
+     %[1]s
+5. Καρφίτσωσε το εικονίδιο του Zzip στη γραμμή εργαλείων (κουμπί με το κομμάτι παζλ).
+
+Μετά: σε σελίδα σύνδεσης πάτα το εικονίδιο του Zzip ή Ctrl+Shift+L και διάλεξε λογαριασμό.
+
+Η επέκταση πρέπει να δείχνει ID: %[2]s`
+
+	// pwLeakAskMsg asks before anything is sent to the Pwned Passwords service.
+	pwLeakAskMsg = `Έλεγχος αν οι κωδικοί σου εμφανίζονται σε γνωστές διαρροές, με την υπηρεσία «Pwned Passwords» του Have I Been Pwned (api.pwnedpasswords.com), όπως κάνουν το Bitwarden και το 1Password.
+
+Τι στέλνεται: για κάθε κωδικό μόνο τα 5 πρώτα ψηφία ενός αποτυπώματος, όχι ο κωδικός. Το αποτύπωμα (SHA-1) δεν αντιστρέφεται, και τα ίδια 5 ψηφία έχουν εκατοντάδες άλλοι κωδικοί: η υπηρεσία στέλνει πίσω όλους αυτούς και η σύγκριση γίνεται εδώ, στον υπολογιστή σου. Η απάντηση συμπληρώνεται με ψεύτικες εγγραφές, ώστε ούτε το μέγεθός της να μη δείχνει κάτι.
+
+Δεν στέλνονται: κωδικοί, ονόματα χρηστών, σελίδες ή οτιδήποτε άλλο. Η υπηρεσία βλέπει τη διεύθυνση IP σου, όπως σε κάθε σύνδεση.
+
+Να γίνει ο έλεγχος;`
+
+	// pwRollbackMsg: %d is the counter of the file, then the highest one seen.
+	pwRollbackMsg = `ΠΡΟΣΟΧΗ: αυτό το αρχείο κωδικών είναι ΠΑΛΙΟΤΕΡΟ από αυτό που χρησιμοποίησες τελευταία φορά (αποθήκευση #%d, ενώ είχες φτάσει στην #%d).
+
+Ίσως κάποιος (ή ο συγχρονισμός του cloud, ή ένα παλιό αντίγραφο) το αντικατέστησε: αλλαγμένοι κωδικοί μπορεί να έχουν γυρίσει πίσω και νεότεροι να λείπουν.
+
+Να το ανοίξω παρ' όλα αυτά;`
+)
+
 func defaultPwVaultPath() string {
 	base := os.Getenv("APPDATA")
 	if base == "" {
@@ -92,34 +126,34 @@ func (a *app) passwordsPage(section Font, muted walk.Color) Composite {
 	p := &a.pw
 	field := func(label string, w Widget) []Widget { return []Widget{Label{Text: label, TextColor: muted}, w} }
 	details := []Widget{}
-	details = append(details, field("Τίτλος", LineEdit{AssignTo: &p.title, OnTextChanged: a.pwChanged})...)
-	details = append(details, field("Διεύθυνση", LineEdit{AssignTo: &p.url, OnTextChanged: a.pwChanged})...)
-	details = append(details, Label{}, CheckBox{AssignTo: &p.exact, Text: pwExactText, Checked: true, OnClicked: a.pwChanged,
-		ToolTipText: "Ο browser συμπληρώνει μόνο σε αυτή τη διεύθυνση, όχι σε υποτομείς της (π.χ. όχι στο login.τράπεζα.gr για το τράπεζα.gr)."})
-	details = append(details, field("Χρήστης", LineEdit{AssignTo: &p.user, OnTextChanged: a.pwChanged})...)
-	details = append(details, Label{Text: "Κωδικός", TextColor: muted}, Composite{
+	details = append(details, field(T("Τίτλος"), LineEdit{AssignTo: &p.title, OnTextChanged: a.pwChanged})...)
+	details = append(details, field(T("Διεύθυνση"), LineEdit{AssignTo: &p.url, OnTextChanged: a.pwChanged})...)
+	details = append(details, Label{}, CheckBox{AssignTo: &p.exact, Text: T(pwExactText), Checked: true, OnClicked: a.pwChanged,
+		ToolTipText: T("Ο browser συμπληρώνει μόνο σε αυτή τη διεύθυνση, όχι σε υποτομείς της (π.χ. όχι στο login.τράπεζα.gr για το τράπεζα.gr).")})
+	details = append(details, field(T("Χρήστης"), LineEdit{AssignTo: &p.user, OnTextChanged: a.pwChanged})...)
+	details = append(details, Label{Text: T("Κωδικός"), TextColor: muted}, Composite{
 		Layout: HBox{MarginsZero: true, Spacing: 4},
 		Children: []Widget{
 			LineEdit{AssignTo: &p.pass, PasswordMode: true, MinSize: Size{Width: 120}, OnTextChanged: a.pwChanged},
-			CheckBox{AssignTo: &p.show, Text: "Εμφάνιση", OnCheckedChanged: func() { p.pass.SetPasswordMode(!p.show.Checked()) }},
-			PushButton{Text: "Τυχαίος", OnClicked: func() {
+			CheckBox{AssignTo: &p.show, Text: T("Εμφάνιση"), OnCheckedChanged: func() { p.pass.SetPasswordMode(!p.show.Checked()) }},
+			PushButton{Text: T("Τυχαίος"), OnClicked: func() {
 				if s, err := core.GeneratePassword(24); err == nil {
 					p.pass.SetText(s)
 				}
 			}},
 		},
 	})
-	details = append(details, field("Μυστικό 2FA", LineEdit{AssignTo: &p.totp, PasswordMode: true, CueBanner: "προαιρετικό: κλειδί ή otpauth://", OnTextChanged: a.pwChanged})...)
-	details = append(details, Label{Text: "Κωδικός 2FA", TextColor: muted}, Label{AssignTo: &p.code, Font: section})
-	details = append(details, Label{Text: "Σημειώσεις", TextColor: muted}, TextEdit{AssignTo: &p.notes, VScroll: true, MinSize: Size{Height: 54}, OnTextChanged: a.pwChanged})
+	details = append(details, field(T("Μυστικό 2FA"), LineEdit{AssignTo: &p.totp, PasswordMode: true, CueBanner: T("προαιρετικό: κλειδί ή otpauth://"), OnTextChanged: a.pwChanged})...)
+	details = append(details, Label{Text: T("Κωδικός 2FA"), TextColor: muted}, Label{AssignTo: &p.code, Font: section})
+	details = append(details, Label{Text: T("Σημειώσεις"), TextColor: muted}, TextEdit{AssignTo: &p.notes, VScroll: true, MinSize: Size{Height: 54}, OnTextChanged: a.pwChanged})
 	details = append(details, Label{Text: "Browser", TextColor: muted}, Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
 		Label{AssignTo: &p.approvals, TextColor: muted, EllipsisMode: EllipsisEnd, MinSize: Size{Width: 120}},
-		PushButton{AssignTo: &p.forget, Text: pwForgetText, Enabled: false, OnClicked: func() { a.pwForgetApprovals(p.cur) }},
+		PushButton{AssignTo: &p.forget, Text: T(pwForgetText), Enabled: false, OnClicked: func() { a.pwForgetApprovals(p.cur) }},
 	}})
 
 	hero := newPanel(func(w int, sc, fs float64) *uiScene {
-		return uiHeroScene(heroSpec{Icon: iconKey, Tone: toneOK, Label: "Κωδικοί", Title: "Κλειδωμένο αρχείο κωδικών", Chip: "Κλειδωμένο"}, w, sc, fs, uiM())
-	}, func() string { return "Το αρχείο κωδικών είναι κλειδωμένο" })
+		return uiHeroScene(heroSpec{Icon: iconKey, Tone: toneOK, Label: T("Κωδικοί"), Title: T("Κλειδωμένο αρχείο κωδικών"), Chip: T("Κλειδωμένο")}, w, sc, fs, uiM())
+	}, func() string { return T("Το αρχείο κωδικών είναι κλειδωμένο") })
 	return Composite{
 		AssignTo:   &a.pagePasswordsC,
 		Visible:    false,
@@ -131,18 +165,18 @@ func (a *app) passwordsPage(section Font, muted walk.Color) Composite {
 				AssignTo: &p.setup,
 				Layout:   VBox{MarginsZero: true, Spacing: 8},
 				Children: []Widget{
-					Label{Text: "Φτιάξε το αρχείο κωδικών σου", Font: section},
-					TextLabel{TextColor: muted, MinSize: Size{Width: 500}, Text: "Όλοι οι κωδικοί σου σε ένα αρχείο, κρυπτογραφημένο με XChaCha20-Poly1305 και Argon2id (1 GB), όπως κάθε .zzip. Ανοίγει μόνο με τον κύριο κωδικό. Δεν πάει πουθενά στο internet· κράτα αντίγραφο σε στικάκι."},
+					Label{Text: T("Φτιάξε το αρχείο κωδικών σου"), Font: section},
+					TextLabel{TextColor: muted, MinSize: Size{Width: 500}, Text: T("Όλοι οι κωδικοί σου σε ένα αρχείο, κρυπτογραφημένο με XChaCha20-Poly1305 και Argon2id (1 GB), όπως κάθε .zzip. Ανοίγει μόνο με τον κύριο κωδικό. Δεν πάει πουθενά στο internet· κράτα αντίγραφο σε στικάκι.")},
 					Composite{
 						Layout: Grid{Columns: 2, MarginsZero: true, Spacing: 8},
 						Children: []Widget{
-							LineEdit{AssignTo: &p.newPw1, PasswordMode: true, CueBanner: "Κύριος κωδικός (20+ χαρακτήρες)"},
-							LineEdit{AssignTo: &p.newPw2, PasswordMode: true, CueBanner: "Ξανά ο κύριος κωδικός"},
+							LineEdit{AssignTo: &p.newPw1, PasswordMode: true, CueBanner: T("Κύριος κωδικός (20+ χαρακτήρες)")},
+							LineEdit{AssignTo: &p.newPw2, PasswordMode: true, CueBanner: T("Ξανά ο κύριος κωδικός")},
 						},
 					},
 					pillRow(
-						primary(PushButton{Text: "Δημιουργία αρχείου κωδικών", OnClicked: a.pwCreate}),
-						PushButton{Text: "Έχω ήδη αρχείο κωδικών…", OnClicked: a.pwChooseFile},
+						primary(PushButton{Text: T("Δημιουργία αρχείου κωδικών"), OnClicked: a.pwCreate}),
+						PushButton{Text: T("Έχω ήδη αρχείο κωδικών…"), OnClicked: a.pwChooseFile},
 					),
 				},
 			},
@@ -154,16 +188,16 @@ func (a *app) passwordsPage(section Font, muted walk.Color) Composite {
 					hero.widget(),
 					Label{AssignTo: &p.lockedPath, TextColor: muted, EllipsisMode: EllipsisEnd, MaxSize: Size{Width: 640}},
 					Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-						LineEdit{AssignTo: &p.unlockPw, PasswordMode: true, CueBanner: "Κύριος κωδικός", OnKeyDown: func(k walk.Key) {
+						LineEdit{AssignTo: &p.unlockPw, PasswordMode: true, CueBanner: T("Κύριος κωδικός"), OnKeyDown: func(k walk.Key) {
 							if k == walk.KeyReturn {
 								a.pwUnlock()
 							}
 						}},
-						primary(PushButton{Text: "Ξεκλείδωμα", OnClicked: a.pwUnlock}),
+						primary(PushButton{Text: T("Ξεκλείδωμα"), OnClicked: a.pwUnlock}),
 					}},
 					pillRow(
-						PushButton{Text: "Άλλο αρχείο…", OnClicked: a.pwChooseFile},
-						PushButton{Text: "Ξέχασα τον κωδικό", OnClicked: func() { a.showRecoverWithKitDialog(a.mw) }},
+						PushButton{Text: T("Άλλο αρχείο…"), OnClicked: a.pwChooseFile},
+						PushButton{Text: T("Ξέχασα τον κωδικό"), OnClicked: func() { a.showRecoverWithKitDialog(a.mw) }},
 					),
 				},
 			},
@@ -173,21 +207,21 @@ func (a *app) passwordsPage(section Font, muted walk.Color) Composite {
 				Layout:   VBox{MarginsZero: true, Spacing: 8},
 				Children: []Widget{
 					Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-						LineEdit{AssignTo: &p.search, CueBanner: "Αναζήτηση…", OnTextChanged: a.pwFill},
-						PushButton{Text: "+ Νέος", OnClicked: a.pwNew},
-						primary(PushButton{Text: "Κλείδωμα", OnClicked: a.pwLock}),
+						LineEdit{AssignTo: &p.search, CueBanner: T("Αναζήτηση…"), OnTextChanged: a.pwFill},
+						PushButton{Text: T("+ Νέος"), OnClicked: a.pwNew},
+						primary(PushButton{Text: T("Κλείδωμα"), OnClicked: a.pwLock}),
 					}},
 					Composite{Layout: HBox{MarginsZero: true, Spacing: 10}, Children: []Widget{
 						ListBox{AssignTo: &p.list, MinSize: Size{Width: 210, Height: 300}, MaxSize: Size{Width: 230}, OnCurrentIndexChanged: a.pwSelect},
 						Composite{Layout: VBox{MarginsZero: true, Spacing: 4}, Children: []Widget{
 							Composite{Layout: Grid{Columns: 2, MarginsZero: true, Spacing: 8}, Children: details},
 							Composite{Layout: Flow{MarginsZero: true, Spacing: 8}, Children: []Widget{
-								primary(PushButton{Text: "Αποθήκευση", OnClicked: a.pwSave}),
-								PushButton{Text: "Αντιγραφή χρήστη", OnClicked: func() { a.pwCopy(p.user.Text(), "Ο χρήστης") }},
-								PushButton{Text: "Αντιγραφή κωδικού", OnClicked: func() { a.pwCopy(p.pass.Text(), "Ο κωδικός") }},
-								PushButton{Text: "Αντιγραφή 2FA", OnClicked: func() { a.pwTotpTick(true); a.pwCopy(p.codeRaw, "Ο κωδικός 2FA") }},
-								PushButton{Text: "Άνοιγμα σελίδας", OnClicked: a.pwOpenURL},
-								dangerPill(PushButton{Text: "Διαγραφή", OnClicked: a.pwDelete}),
+								primary(PushButton{Text: T("Αποθήκευση"), OnClicked: a.pwSave}),
+								PushButton{Text: T("Αντιγραφή χρήστη"), OnClicked: func() { a.pwCopy(p.user.Text(), T("Ο χρήστης")) }},
+								PushButton{Text: T("Αντιγραφή κωδικού"), OnClicked: func() { a.pwCopy(p.pass.Text(), T("Ο κωδικός")) }},
+								PushButton{Text: T("Αντιγραφή 2FA"), OnClicked: func() { a.pwTotpTick(true); a.pwCopy(p.codeRaw, T("Ο κωδικός 2FA")) }},
+								PushButton{Text: T("Άνοιγμα σελίδας"), OnClicked: a.pwOpenURL},
+								dangerPill(PushButton{Text: T("Διαγραφή"), OnClicked: a.pwDelete}),
 							}},
 						}},
 					}},
@@ -195,9 +229,9 @@ func (a *app) passwordsPage(section Font, muted walk.Color) Composite {
 					Label{AssignTo: &p.leak, TextColor: walk.RGB(0xB0, 0x30, 0x20), EllipsisMode: EllipsisEnd, MaxSize: Size{Width: 900}},
 					Label{AssignTo: &p.pathLbl, TextColor: muted, EllipsisMode: EllipsisEnd, MaxSize: Size{Width: 640}},
 					pillRow(
-						PushButton{Text: "Εισαγωγή CSV…", OnClicked: a.pwImport},
-						PushButton{Text: "Αλλαγή κύριου κωδικού…", OnClicked: a.pwChangeMaster},
-						PushButton{Text: "Έλεγχος διαρροής", OnClicked: a.pwCheckLeaks},
+						PushButton{Text: T("Εισαγωγή CSV…"), OnClicked: a.pwImport},
+						PushButton{Text: T("Αλλαγή κύριου κωδικού…"), OnClicked: a.pwChangeMaster},
+						PushButton{Text: T("Έλεγχος διαρροής"), OnClicked: a.pwCheckLeaks},
 					),
 				},
 			},
@@ -206,14 +240,14 @@ func (a *app) passwordsPage(section Font, muted walk.Color) Composite {
 				AssignTo: &p.afBox,
 				Layout:   VBox{Margins: Margins{Top: 6}, Spacing: 4},
 				Children: []Widget{
-					secLabel("Συμπλήρωση στον browser"),
+					secLabel(T("Συμπλήρωση στον browser")),
 					Composite{Layout: HBox{MarginsZero: true, Spacing: 8}, Children: []Widget{
-						CheckBox{AssignTo: &p.afCheck, Text: "Ενεργή συμπλήρωση σε Chrome, Edge και Brave", OnClicked: a.pwAutofillToggle},
+						CheckBox{AssignTo: &p.afCheck, Text: T("Ενεργή συμπλήρωση σε Chrome, Edge και Brave"), OnClicked: a.pwAutofillToggle},
 						HSpacer{},
-						PushButton{Text: "Οδηγίες επέκτασης…", OnClicked: a.pwAutofillHelp},
+						PushButton{Text: T("Οδηγίες επέκτασης…"), OnClicked: a.pwAutofillHelp},
 					}},
 					Label{AssignTo: &p.afStatus, TextColor: muted, EllipsisMode: EllipsisEnd, MaxSize: Size{Width: 900}},
-					pillRow(PushButton{AssignTo: &p.forgetAll, Text: pwForgetAllText, Visible: false, OnClicked: func() { a.pwForgetApprovals("") }}),
+					pillRow(PushButton{AssignTo: &p.forgetAll, Text: T(pwForgetAllText), Visible: false, OnClicked: func() { a.pwForgetApprovals("") }}),
 				},
 			},
 		},
@@ -236,7 +270,7 @@ func (a *app) refreshPasswords() {
 	a.pwAutofillRefresh()
 	a.pwApprovalsRefresh()
 	if a.vaultPw != nil {
-		p.pathLbl.SetText("Αρχείο: " + a.vaultPw.Path + " · κλειδώνει μόνο του μετά από 10 λεπτά αδράνειας")
+		p.pathLbl.SetText(Tf("Αρχείο: %s · κλειδώνει μόνο του μετά από 10 λεπτά αδράνειας", a.vaultPw.Path))
 		a.pwFill()
 	}
 }
@@ -252,17 +286,17 @@ func (a *app) pwAutofillRefresh() {
 	p.forgetAll.SetVisible(a.vaultPw != nil)
 	switch {
 	case !on:
-		p.afStatus.SetText("Κλειστή. Ο browser δεν μπορεί να ζητήσει τίποτα από το Zzip.")
+		p.afStatus.SetText(T("Κλειστή. Ο browser δεν μπορεί να ζητήσει τίποτα από το Zzip."))
 	case a.vaultPw == nil:
-		p.afStatus.SetText("Ενεργή. Ξεκλείδωσε τους κωδικούς εδώ για να συμπληρώνει η επέκταση.")
+		p.afStatus.SetText(T("Ενεργή. Ξεκλείδωσε τους κωδικούς εδώ για να συμπληρώνει η επέκταση."))
 	default:
-		p.afStatus.SetText("Ενεργή. Σε σελίδα σύνδεσης πάτα το εικονίδιο του Zzip ή Ctrl+Shift+L. Την πρώτη φορά σε κάθε site το Zzip ρωτά εδώ.")
+		p.afStatus.SetText(T("Ενεργή. Σε σελίδα σύνδεσης πάτα το εικονίδιο του Zzip ή Ctrl+Shift+L. Την πρώτη φορά σε κάθε site το Zzip ρωτά εδώ."))
 	}
 }
 
 func (a *app) pwAutofillToggle() {
 	if err := a.setAutofill(a.pw.afCheck.Checked()); err != nil {
-		a.warn("Δεν άλλαξε η συμπλήρωση στον browser: " + err.Error())
+		a.warn(Tf("Δεν άλλαξε η συμπλήρωση στον browser: %s", errText(err)))
 	}
 	a.pwAutofillRefresh()
 }
@@ -277,20 +311,13 @@ func (a *app) pwAutofillHelp() {
 	}
 	dir := filepath.Join(filepath.Dir(exe), "extension")
 	if st, e := os.Stat(filepath.Join(dir, "manifest.json")); err != nil || e != nil || st.IsDir() {
-		a.warn("Δεν βρέθηκε ο φάκελος της επέκτασης:\n" + dir + "\n\nΕγκατάστησε ξανά το Zzip με το πρόγραμμα εγκατάστασης.")
+		a.warn(Tf("Δεν βρέθηκε ο φάκελος της επέκτασης:\n%s\n\nΕγκατάστησε ξανά το Zzip με το πρόγραμμα εγκατάστασης.", dir))
 		return
 	}
 	exec.Command(explorerExe(), dir).Start()
-	msg := "Εγκατάσταση της επέκτασης (μία φορά σε κάθε browser):\n\n" +
-		"1. Άνοιξε τη διεύθυνση chrome://extensions (Edge: edge://extensions, Brave: brave://extensions).\n" +
-		"2. Ενεργοποίησε τη «Λειτουργία προγραμματιστή» (Developer mode).\n" +
-		"3. Πάτα «Φόρτωση μη πακεταρισμένης» (Load unpacked).\n" +
-		"4. Διάλεξε τον φάκελο που μόλις άνοιξε:\n     " + dir + "\n" +
-		"5. Καρφίτσωσε το εικονίδιο του Zzip στη γραμμή εργαλείων (κουμπί με το κομμάτι παζλ).\n\n" +
-		"Μετά: σε σελίδα σύνδεσης πάτα το εικονίδιο του Zzip ή Ctrl+Shift+L και διάλεξε λογαριασμό.\n\n" +
-		"Η επέκταση πρέπει να δείχνει ID: " + extensionID
+	msg := Tf(pwExtensionHelp, dir, extensionID)
 	if !autofillEnabled() {
-		msg += "\n\nΕνεργοποίησε και την επιλογή «Ενεργή συμπλήρωση σε Chrome, Edge και Brave» εδώ στο Zzip."
+		msg += "\n\n" + T("Ενεργοποίησε και την επιλογή «Ενεργή συμπλήρωση σε Chrome, Edge και Brave» εδώ στο Zzip.")
 	}
 	walk.MsgBox(a.mw, appName, msg, walk.MsgBoxIconInformation)
 }
@@ -305,16 +332,16 @@ func (a *app) pwCreate() {
 		return
 	}
 	if p1 != p2 {
-		a.warn("Οι δύο κωδικοί δεν ταιριάζουν.")
+		a.warn(T("Οι δύο κωδικοί δεν ταιριάζουν."))
 		return
 	}
 	path := pwVaultPath()
 	if _, err := os.Stat(path + ".bak"); err == nil {
-		a.warn("Υπάρχει αντίγραφο αρχείου κωδικών (" + path + ".bak) χωρίς το κύριο αρχείο.\n\nΜετονόμασέ το σε passwords.zzip για να το ανακτήσεις, ή μετακίνησέ το αλλού αν θέλεις πραγματικά νέο αρχείο.")
+		a.warn(Tf("Υπάρχει αντίγραφο αρχείου κωδικών (%s.bak) χωρίς το κύριο αρχείο.\n\nΜετονόμασέ το σε passwords.zzip για να το ανακτήσεις, ή μετακίνησέ το αλλού αν θέλεις πραγματικά νέο αρχείο.", path))
 		return
 	}
 	gen := p.gen
-	a.run("Δημιουργία αρχείου κωδικών…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Δημιουργία αρχείου κωδικών…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		os.MkdirAll(filepath.Dir(path), 0o700)
 		core.MakePrivate(filepath.Dir(path))
 		v, err := core.CreatePwVault(path, p1, core.MaxParams)
@@ -334,12 +361,12 @@ func (a *app) pwCreate() {
 			a.refreshPasswords()
 			a.recoveryReseal()
 		})
-		return "Το αρχείο κωδικών δημιουργήθηκε.\n\nΧΩΡΙΣ τον κύριο κωδικό δεν ανοίγει από κανέναν. Κράτα αντίγραφο του αρχείου σε στικάκι:\n" + path, nil
+		return Tf("Το αρχείο κωδικών δημιουργήθηκε.\n\nΧΩΡΙΣ τον κύριο κωδικό δεν ανοίγει από κανέναν. Κράτα αντίγραφο του αρχείου σε στικάκι:\n%s", path), nil
 	})
 }
 
 func (a *app) pwChooseFile() {
-	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Αρχείο κωδικών (.zzip)", Filter: "Zzip (*.zzip)|*.zzip"}
+	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Αρχείο κωδικών (.zzip)"), Filter: "Zzip (*.zzip)|*.zzip"}
 	if ok, _ := fd.ShowOpen(a.mw); ok {
 		setSetting("PwVaultPath", fd.FilePath)
 		a.pwLock()
@@ -354,7 +381,7 @@ func (a *app) pwUnlock() {
 	path := pwVaultPath()
 	gen := a.pw.gen
 	kr := a.sess.kr
-	a.run("Ξεκλείδωμα κωδικών…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Ξεκλείδωμα κωδικών…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var v *core.PwVault
 		var err error
 		if pw == "" && kr != nil { // empty box + «Ξεκλείδωμα»: the session's passwords
@@ -368,10 +395,14 @@ func (a *app) pwUnlock() {
 				return e
 			})
 			if err == nil && i < 0 {
-				err = errors.New("Ο κωδικός της συνεδρίας δεν ξεκλειδώνει τους Κωδικούς· γράψε τον κύριο κωδικό.")
+				err = errors.New(T("Ο κωδικός της συνεδρίας δεν ξεκλειδώνει τους Κωδικούς· γράψε τον κύριο κωδικό."))
 			}
 		} else {
+			if err = a.pwGate(ctx, true); err != nil { // wait earned by wrong passwords (defense.go)
+				return "", err
+			}
 			v, err = core.OpenPwVault(path, pw)
+			a.pwResult(true, err)
 		}
 		if err != nil {
 			return "", err
@@ -383,7 +414,7 @@ func (a *app) pwUnlock() {
 				v.Lock() // locked (panic, close, idle) while it was unlocking
 			}
 		})
-		return quietPrefix + fmt.Sprintf("Ξεκλειδώθηκε: %d κωδικοί.", len(v.Entries)), nil
+		return quietPrefix + Tn(len(v.Entries), "Ξεκλειδώθηκε: %d κωδικός.", "Ξεκλειδώθηκαν: %d κωδικοί."), nil
 	})
 }
 
@@ -409,7 +440,7 @@ func (a *app) pwLock() {
 	if a.vaultPw != nil {
 		if a.pw.dirty {
 			if err := a.pwSaveQuiet(); err != nil {
-				walk.MsgBox(a.mw, appName, "Οι τελευταίες αλλαγές στους κωδικούς ΔΕΝ αποθηκεύτηκαν: "+err.Error(), walk.MsgBoxIconError)
+				walk.MsgBox(a.mw, appName, Tf("Οι τελευταίες αλλαγές στους κωδικούς ΔΕΝ αποθηκεύτηκαν: %s", errText(err)), walk.MsgBoxIconError)
 			}
 		}
 		a.vaultPw.Lock()
@@ -462,7 +493,10 @@ func (a *app) pwFill() {
 	if sel >= 0 {
 		p.list.SetCurrentIndex(sel)
 	}
-	p.health.SetText(fmt.Sprintf("%d κωδικοί · %d αδύναμοι · %d ίδιοι σε πολλές σελίδες (⚠ στη λίστα: άλλαξέ τους)", len(v.Entries), len(weak), countTrue(reused)))
+	p.health.SetText(Tf("%s · %s · %s (⚠ στη λίστα: άλλαξέ τους)",
+		Tn(len(v.Entries), "%d κωδικός", "%d κωδικοί"),
+		Tn(len(weak), "%d αδύναμος", "%d αδύναμοι"),
+		Tn(countTrue(reused), "%d ίδιος σε πολλές σελίδες", "%d ίδιοι σε πολλές σελίδες")))
 	a.pwLeakText()
 }
 
@@ -492,7 +526,7 @@ func (a *app) pwLeakText() {
 			continue
 		}
 		n++
-		line := "⚠ «" + e.Title + "»: Βρέθηκε σε διαρροές " + thousandsGR(c) + " φορές — άλλαξέ τον"
+		line := Tf("⚠ «%s»: Βρέθηκε σε διαρροές %s φορές — άλλαξέ τον", e.Title, thousandsGR(c))
 		if e.ID == p.cur {
 			lines = append([]string{line}, lines...)
 		} else {
@@ -501,19 +535,19 @@ func (a *app) pwLeakText() {
 	}
 	last := ""
 	if t, err := time.Parse(time.RFC3339, getSetting(pwPwnedKey(v.Path))); err == nil {
-		last = "Τελευταίος έλεγχος διαρροής: " + t.Local().Format("02/01/2006 15:04")
+		last = Tf("Τελευταίος έλεγχος διαρροής: %s", t.Local().Format("02/01/2006 15:04"))
 	}
 	switch {
 	case n == 0 && last == "":
 		p.leak.SetText("")
 	case n == 0 && p.pwned != nil:
-		p.leak.SetText(last + " · κανένας κωδικός δεν βρέθηκε σε γνωστές διαρροές")
+		p.leak.SetText(Tf("%s · κανένας κωδικός δεν βρέθηκε σε γνωστές διαρροές", last))
 	case n == 0:
 		p.leak.SetText(last)
 	case n == 1:
 		p.leak.SetText(lines[0])
 	default:
-		p.leak.SetText(fmt.Sprintf("%d κωδικοί βρέθηκαν σε διαρροές · %s", n, lines[0]))
+		p.leak.SetText(Tf("%s · %s", Tn(n, "%d κωδικός βρέθηκε σε διαρροές", "%d κωδικοί βρέθηκαν σε διαρροές"), lines[0]))
 	}
 }
 
@@ -542,9 +576,7 @@ func (a *app) pwCheckLeaks() {
 		a.fail(err)
 		return
 	}
-	msg := "Έλεγχος αν οι κωδικοί σου εμφανίζονται σε γνωστές διαρροές, με την υπηρεσία «Pwned Passwords» του Have I Been Pwned (api.pwnedpasswords.com), όπως κάνουν το Bitwarden και το 1Password.\n\n" +
-		"Τι στέλνεται: για κάθε κωδικό μόνο τα 5 πρώτα ψηφία ενός αποτυπώματος, όχι ο κωδικός. Το αποτύπωμα (SHA-1) δεν αντιστρέφεται, και τα ίδια 5 ψηφία έχουν εκατοντάδες άλλοι κωδικοί: η υπηρεσία στέλνει πίσω όλους αυτούς και η σύγκριση γίνεται εδώ, στον υπολογιστή σου. Η απάντηση συμπληρώνεται με ψεύτικες εγγραφές, ώστε ούτε το μέγεθός της να μη δείχνει κάτι.\n\n" +
-		"Δεν στέλνονται: κωδικοί, ονόματα χρηστών, σελίδες ή οτιδήποτε άλλο. Η υπηρεσία βλέπει τη διεύθυνση IP σου, όπως σε κάθε σύνδεση.\n\nΝα γίνει ο έλεγχος;"
+	msg := T(pwLeakAskMsg)
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -559,7 +591,7 @@ func (a *app) pwCheckLeaks() {
 	}
 	gen := a.pw.gen
 	a.keepPw = true
-	a.run("Έλεγχος διαρροής κωδικών…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Έλεγχος διαρροής κωδικών…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		res, err := core.CheckPwned(ctx, nil, pws)
 		hits := map[string]pwnedHit{}
 		found := 0
@@ -572,9 +604,9 @@ func (a *app) pwCheckLeaks() {
 		clear(pws)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
-				return quietPrefix + "Ο έλεγχος διαρροής σταμάτησε με «Ακύρωση».", nil
+				return quietPrefix + T("Ο έλεγχος διαρροής σταμάτησε με «Ακύρωση»."), nil
 			}
-			return "", fmt.Errorf("ο έλεγχος διαρροής δεν ολοκληρώθηκε: %w", err)
+			return "", fmt.Errorf(T("ο έλεγχος διαρροής δεν ολοκληρώθηκε: %w"), err)
 		}
 		a.mw.Synchronize(func() {
 			if gen != a.pw.gen || a.vaultPw != v {
@@ -584,13 +616,14 @@ func (a *app) pwCheckLeaks() {
 			setSetting(pwPwnedKey(v.Path), time.Now().UTC().Format(time.RFC3339))
 			a.pwFill()
 		})
+		checked := Tn(len(res), "Ελέγχθηκε %d κωδικός", "Ελέγχθηκαν %d κωδικοί")
 		switch found {
 		case 0:
-			return fmt.Sprintf("Ελέγχθηκαν %d κωδικοί: κανένας δεν βρέθηκε σε γνωστές διαρροές.", len(res)), nil
+			return Tf("%s: κανένας δεν βρέθηκε σε γνωστές διαρροές.", checked), nil
 		case 1:
-			return fmt.Sprintf("Ελέγχθηκαν %d κωδικοί: 1 βρέθηκε σε γνωστές διαρροές (⚠ στη λίστα). Άλλαξέ τον το συντομότερο, σε κάθε σελίδα που τον χρησιμοποιείς.", len(res)), nil
+			return Tf("%s: 1 βρέθηκε σε γνωστές διαρροές (⚠ στη λίστα). Άλλαξέ τον το συντομότερο, σε κάθε σελίδα που τον χρησιμοποιείς.", checked), nil
 		}
-		return fmt.Sprintf("Ελέγχθηκαν %d κωδικοί: %d βρέθηκαν σε γνωστές διαρροές (⚠ στη λίστα). Άλλαξέ τους το συντομότερο, σε κάθε σελίδα που τους χρησιμοποιείς.", len(res), found), nil
+		return Tf("%s: %d βρέθηκαν σε γνωστές διαρροές (⚠ στη λίστα). Άλλαξέ τους το συντομότερο, σε κάθε σελίδα που τους χρησιμοποιείς.", checked, found), nil
 	})
 }
 
@@ -605,7 +638,7 @@ func (a *app) pwSelect() {
 	}
 	if p.dirty {
 		if err := a.pwSaveQuiet(); err != nil {
-			a.fail(fmt.Errorf("οι αλλαγές δεν αποθηκεύτηκαν: %w", err))
+			a.fail(fmt.Errorf(T("οι αλλαγές δεν αποθηκεύτηκαν: %w"), err))
 			return
 		}
 	}
@@ -638,12 +671,12 @@ func (a *app) pwNew() {
 	}
 	if p.dirty {
 		if err := a.pwSaveQuiet(); err != nil {
-			a.fail(fmt.Errorf("οι αλλαγές δεν αποθηκεύτηκαν: %w", err))
+			a.fail(fmt.Errorf(T("οι αλλαγές δεν αποθηκεύτηκαν: %w"), err))
 			return
 		}
 	}
 	pw, _ := core.GeneratePassword(24)
-	e := core.PwEntry{ID: core.NewPwID(), Title: "Νέος λογαριασμός", Password: pw, ExactHost: true}
+	e := core.PwEntry{ID: core.NewPwID(), Title: T("Νέος λογαριασμός"), Password: pw, ExactHost: true}
 	a.vaultPw.Upsert(e)
 	p.cur = e.ID
 	p.search.SetText("")
@@ -669,7 +702,7 @@ func (a *app) pwSaveQuiet() error {
 		return nil
 	}
 	if a.busy {
-		return errors.New("περίμενε να τελειώσει η εργασία που τρέχει")
+		return errors.New(T("περίμενε να τελειώσει η εργασία που τρέχει"))
 	}
 	if a.pw.cur == "" { // typed into the empty form: that is a new login
 		f := a.pwEntryFromForm()
@@ -707,7 +740,7 @@ func (a *app) pwSave() {
 		return
 	}
 	a.pwFill()
-	a.setStatus("Αποθηκεύτηκε (κρυπτογραφημένο).")
+	a.setStatus(T("Αποθηκεύτηκε (κρυπτογραφημένο)."))
 }
 
 func (a *app) pwDelete() {
@@ -715,7 +748,7 @@ func (a *app) pwDelete() {
 	if a.vaultPw == nil || p.cur == "" {
 		return
 	}
-	if walk.MsgBox(a.mw, appName, "Διαγραφή του «"+p.title.Text()+"»;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+	if walk.MsgBox(a.mw, appName, Tf("Διαγραφή του «%s»;", p.title.Text()), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
 	if a.vaultPw == nil || p.cur == "" { // locked while the question was open
@@ -750,13 +783,13 @@ func (a *app) pwCopy(text, what string) {
 		a.fail(err)
 		return
 	}
-	a.setStatus(what + " αντιγράφηκε (χωρίς ιστορικό Win+V). Το πρόχειρο καθαρίζει σε 30 δευτερόλεπτα.")
+	a.setStatus(Tf("%s αντιγράφηκε (χωρίς ιστορικό Win+V). Το πρόχειρο καθαρίζει σε 30 δευτερόλεπτα.", what))
 }
 
 func (a *app) pwOpenURL() {
 	u, ok := core.SafeURL(a.pw.url.Text())
 	if !ok {
-		a.warn("Βάλε μια διεύθυνση σελίδας (https://…).")
+		a.warn(T("Βάλε μια διεύθυνση σελίδας (https://…)."))
 		return
 	}
 	shellOpen(u)
@@ -781,7 +814,7 @@ func (a *app) pwTotpTick(force bool) {
 	}
 	code, rem, err := core.TOTPCode(s, now)
 	if err != nil {
-		p.code.SetText(err.Error())
+		p.code.SetText(errText(err))
 		return
 	}
 	p.codeRaw = code
@@ -795,7 +828,7 @@ func (a *app) pwImport() {
 	if a.vaultPw == nil || a.busy {
 		return
 	}
-	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Εξαγωγή κωδικών (CSV) από Chrome, Edge, Brave, Firefox, Bitwarden…", Filter: "CSV (*.csv)|*.csv"}
+	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Εξαγωγή κωδικών (CSV) από Chrome, Edge, Brave, Firefox, Bitwarden…"), Filter: "CSV (*.csv)|*.csv"}
 	if ok, _ := fd.ShowOpen(a.mw); !ok || a.vaultPw == nil {
 		return
 	}
@@ -820,17 +853,17 @@ func (a *app) pwImport() {
 	}
 	rememberPwCounter(a.vaultPw)
 	a.pwFill()
-	msg := fmt.Sprintf("Το CSV είχε %d εγγραφές: προστέθηκαν %d, οι υπόλοιπες %d υπήρχαν ήδη ίδιες.\n\n", len(list), n, len(list)-n) +
-		"Έλεγξε τη λίστα. Το CSV έχει ΟΛΟΥΣ τους κωδικούς σου ακρυπτογράφητους. Να το σβήσω οριστικά τώρα;"
+	msg := Tf("Το CSV είχε %d εγγραφές: προστέθηκαν %d, οι υπόλοιπες %d υπήρχαν ήδη ίδιες.\n\n", len(list), n, len(list)-n) +
+		T("Έλεγξε τη λίστα. Το CSV έχει ΟΛΟΥΣ τους κωδικούς σου ακρυπτογράφητους. Να το σβήσω οριστικά τώρα;")
 	if c, ok := insideCloud(fd.FilePath, a.clouds); ok {
-		msg += "\n\n(Είναι στο " + c.Name + ": σβήσ' το και από τον κάδο / το ιστορικό του " + c.Name + ".)"
+		msg += "\n\n" + Tf("(Είναι στο %[1]s: σβήσ' το και από τον κάδο / το ιστορικό του %[1]s.)", c.Name)
 	}
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning) == walk.DlgCmdYes {
 		if err := core.Shred(fd.FilePath); err != nil {
-			a.fail(fmt.Errorf("δεν σβήστηκε (%v): σβήσ' το με το χέρι", err))
+			a.fail(errors.New(Tf("δεν σβήστηκε (%s): σβήσ' το με το χέρι", errText(err))))
 			return
 		}
-		a.setStatus("Το CSV σβήστηκε οριστικά.")
+		a.setStatus(T("Το CSV σβήστηκε οριστικά."))
 	}
 }
 
@@ -843,17 +876,17 @@ func (a *app) pwChangeMaster() {
 	var e0, e1, e2 *walk.LineEdit
 	var p0, p1, p2 string
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		AssignTo: &dlg, Title: "Νέος κύριος κωδικός", MinSize: Size{Width: 420},
+		AssignTo: &dlg, Title: T("Νέος κύριος κωδικός"), MinSize: Size{Width: 420},
 		Font:   Font{Family: fontRegular, PointSize: 10},
 		Layout: VBox{Margins: Margins{Left: 16, Top: 14, Right: 16, Bottom: 12}, Spacing: 8},
 		Children: []Widget{
-			LineEdit{AssignTo: &e0, PasswordMode: true, CueBanner: "ΤΩΡΙΝΟΣ κύριος κωδικός"},
-			LineEdit{AssignTo: &e1, PasswordMode: true, CueBanner: "Νέος κύριος κωδικός (20+ χαρακτήρες)"},
-			LineEdit{AssignTo: &e2, PasswordMode: true, CueBanner: "Ξανά ο νέος κωδικός"},
+			LineEdit{AssignTo: &e0, PasswordMode: true, CueBanner: T("ΤΩΡΙΝΟΣ κύριος κωδικός")},
+			LineEdit{AssignTo: &e1, PasswordMode: true, CueBanner: T("Νέος κύριος κωδικός (20+ χαρακτήρες)")},
+			LineEdit{AssignTo: &e2, PasswordMode: true, CueBanner: T("Ξανά ο νέος κωδικός")},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{Text: "Αλλαγή", OnClicked: func() { p0, p1, p2 = e0.Text(), e1.Text(), e2.Text(); dlg.Accept() }},
-				PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				PushButton{Text: T("Αλλαγή"), OnClicked: func() { p0, p1, p2 = e0.Text(), e1.Text(), e2.Text(); dlg.Accept() }},
+				PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Run(a.mw)
@@ -864,7 +897,7 @@ func (a *app) pwChangeMaster() {
 		return
 	}
 	if p1 != p2 {
-		a.warn("Οι δύο κωδικοί δεν ταιριάζουν.")
+		a.warn(T("Οι δύο κωδικοί δεν ταιριάζουν."))
 		return
 	}
 	if err := a.pwSaveQuiet(); err != nil {
@@ -872,11 +905,15 @@ func (a *app) pwChangeMaster() {
 		return
 	}
 	v := a.vaultPw
-	a.run("Αλλαγή κύριου κωδικού…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Αλλαγή κύριου κωδικού…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		// prove it is the owner: the current master password must open the file
+		if err := a.pwGate(ctx, true); err != nil {
+			return "", err
+		}
 		chk, err := core.OpenPwVault(v.Path, p0)
+		a.pwResult(true, err)
 		if err != nil {
-			return "", errors.New("ο τωρινός κύριος κωδικός δεν είναι σωστός: ο κωδικός ΔΕΝ άλλαξε")
+			return "", errors.New(T("ο τωρινός κύριος κωδικός δεν είναι σωστός: ο κωδικός ΔΕΝ άλλαξε"))
 		}
 		chk.Lock()
 		if err := v.ChangePassword(p1, core.MaxParams); err != nil {
@@ -886,7 +923,7 @@ func (a *app) pwChangeMaster() {
 			rememberPwCounter(v)
 			a.recoveryReseal() // the slot is tied to the master password: seal it again
 		})
-		return "Ο κύριος κωδικός άλλαξε και το αντίγραφο .bak σβήστηκε.\n\nΠΡΟΣΟΧΗ: όσα αντίγραφα του αρχείου κωδικών υπάρχουν αλλού (στικάκι, cloud και το ιστορικό του, Επαναφορά Συστήματος, ίχνη στον ελεύθερο χώρο του δίσκου) ανοίγουν ακόμα με τον ΠΑΛΙΟ κωδικό. Αντικατάστησέ τα, σβήσε το ιστορικό του cloud και, αν θες, κάνε «Καθαρισμό ελεύθερου χώρου». Αν ο παλιός κωδικός διέρρευσε, άλλαξε και τους κωδικούς των λογαριασμών σου.", nil
+		return T("Ο κύριος κωδικός άλλαξε και το αντίγραφο .bak σβήστηκε.\n\nΠΡΟΣΟΧΗ: όσα αντίγραφα του αρχείου κωδικών υπάρχουν αλλού (στικάκι, cloud και το ιστορικό του, Επαναφορά Συστήματος, ίχνη στον ελεύθερο χώρο του δίσκου) ανοίγουν ακόμα με τον ΠΑΛΙΟ κωδικό. Αντικατάστησέ τα, σβήσε το ιστορικό του cloud και, αν θες, κάνε «Καθαρισμό ελεύθερου χώρου». Αν ο παλιός κωδικός διέρρευσε, άλλαξε και τους κωδικούς των λογαριασμών σου."), nil
 	})
 }
 
@@ -905,9 +942,7 @@ func rememberPwCounter(v *core.PwVault) {
 func (a *app) pwRollbackOK(v *core.PwVault) bool {
 	seen, _ := strconv.ParseUint(getSetting(pwCounterKey(v.Path)), 10, 64)
 	if v.Counter < seen {
-		msg := fmt.Sprintf("ΠΡΟΣΟΧΗ: αυτό το αρχείο κωδικών είναι ΠΑΛΙΟΤΕΡΟ από αυτό που χρησιμοποίησες τελευταία φορά (αποθήκευση #%d, ενώ είχες φτάσει στην #%d).\n\n"+
-			"Ίσως κάποιος (ή ο συγχρονισμός του cloud, ή ένα παλιό αντίγραφο) το αντικατέστησε: αλλαγμένοι κωδικοί μπορεί να έχουν γυρίσει πίσω και νεότεροι να λείπουν.\n\n"+
-			"Να το ανοίξω παρ' όλα αυτά;", v.Counter, seen)
+		msg := Tf(pwRollbackMsg, v.Counter, seen)
 		if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return false
 		}

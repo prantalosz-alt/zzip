@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"image"
 	"path"
 
@@ -49,7 +48,7 @@ func (a *app) openImageViewer(list []core.CVEntry, idx int, load func(ctx contex
 	}
 	err := MainWindow{
 		AssignTo: &v.mw,
-		Title:    unlockedTitle("Εικόνα"),
+		Title:    unlockedTitle(T("Εικόνα")),
 		Size:     Size{Width: 1000, Height: 740},
 		MinSize:  Size{Width: 420, Height: 320},
 		Font:     Font{Family: fontRegular, PointSize: 10},
@@ -82,18 +81,18 @@ func (a *app) openImageViewer(list []core.CVEntry, idx int, load func(ctx contex
 				Background: bgBrush{Color: gdiColor(uiCard)},
 				Layout:     HBox{Margins: Margins{Left: 10, Top: 8, Right: 10, Bottom: 8}, Spacing: 6},
 				Children: []Widget{
-					tb("◀", "Προηγούμενη (←)", func() { v.step(-1) }),
-					tb("▶", "Επόμενη (→)", func() { v.step(1) }),
-					tb("−", "Σμίκρυνση (−)", func() { v.zoomBy(1 / 1.25) }),
-					tb("+", "Μεγέθυνση (+)", func() { v.zoomBy(1.25) }),
-					tb("⤢", "Προσαρμογή στο παράθυρο (0)", v.fit),
-					tb("1:1", "Πραγματικό μέγεθος (1)", func() { v.setZoom(1) }),
-					tb("⟲", "Περιστροφή αριστερά (L)", func() { v.rotate(false) }),
-					tb("⟳", "Περιστροφή δεξιά (R)", func() { v.rotate(true) }),
-					tb("⛶", "Πλήρης οθόνη (F11, Esc για έξοδο)", v.toggleFull),
+					tb("◀", T("Προηγούμενη (←)"), func() { v.step(-1) }),
+					tb("▶", T("Επόμενη (→)"), func() { v.step(1) }),
+					tb("−", T("Σμίκρυνση (−)"), func() { v.zoomBy(1 / 1.25) }),
+					tb("+", T("Μεγέθυνση (+)"), func() { v.zoomBy(1.25) }),
+					tb("⤢", T("Προσαρμογή στο παράθυρο (0)"), v.fit),
+					tb("1:1", T("Πραγματικό μέγεθος (1)"), func() { v.setZoom(1) }),
+					tb("⟲", T("Περιστροφή αριστερά (L)"), func() { v.rotate(false) }),
+					tb("⟳", T("Περιστροφή δεξιά (R)"), func() { v.rotate(true) }),
+					tb("⛶", T("Πλήρης οθόνη (F11, Esc για έξοδο)"), v.toggleFull),
 					Label{AssignTo: &v.status, TextColor: gdiColor(cMuted), EllipsisMode: EllipsisEnd, MinSize: Size{Width: 200}},
 					HSpacer{},
-					PushButton{Text: "Κλείσιμο", OnClicked: func() { v.mw.Close() }},
+					PushButton{Text: T("Κλείσιμο"), OnClicked: func() { v.mw.Close() }},
 				},
 			},
 		},
@@ -173,7 +172,7 @@ func (v *imageViewer) show() {
 	v.loading++
 	gen := v.loading
 	v.mw.SetTitle(unlockedTitle(path.Base(e.Path)))
-	v.status.SetText(fmt.Sprintf("%d / %d · Αποκρυπτογράφηση στη μνήμη…", v.idx+1, len(v.list)))
+	v.status.SetText(Tf("%d / %d · Αποκρυπτογράφηση στη μνήμη…", v.idx+1, len(v.list)))
 	safeGo("image viewer load", func() {
 		var img image.Image
 		data, err := v.load(v.ctx, e)
@@ -189,13 +188,13 @@ func (v *imageViewer) show() {
 				return
 			}
 			if err != nil {
-				v.status.SetText(fmt.Sprintf("%d / %d · Δεν ανοίγει: %v", v.idx+1, len(v.list), err))
+				v.status.SetText(Tf("%d / %d · Δεν ανοίγει: %s", v.idx+1, len(v.list), errText(err)))
 				v.setImage(nil)
 				return
 			}
 			v.setImage(img)
 			b := img.Bounds()
-			v.status.SetText(fmt.Sprintf("%d / %d · %d×%d · %s · μόνο στη μνήμη", v.idx+1, len(v.list), b.Dx(), b.Dy(), sizeGR(e.Size)))
+			v.status.SetText(Tf("%d / %d · %d×%d · %s · μόνο στη μνήμη", v.idx+1, len(v.list), b.Dx(), b.Dy(), sizeGR(e.Size)))
 		})
 	})
 }
@@ -214,7 +213,7 @@ func (v *imageViewer) setImage(img image.Image) {
 		if b, err := walk.NewBitmapFromImageForDPI(img, 96); err == nil {
 			v.bmp = b
 		} else {
-			v.status.SetText("Δεν σχεδιάζεται: " + err.Error())
+			v.status.SetText(Tf("Δεν σχεδιάζεται: %s", err.Error()))
 		}
 	}
 	v.cw.Invalidate()

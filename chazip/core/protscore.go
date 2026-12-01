@@ -255,15 +255,15 @@ func DocChecks(in DocInputs) []Check {
 		if t == DocText {
 			w = wDocText
 		}
-		c := Check{ID: DocTypeCheckID(t), Title: DocTypeNames[t], Weight: w, Fix: "lock:" + DocTypeNames[t]}
+		c := Check{ID: DocTypeCheckID(t), Title: msg(DocTypeNames[t]), Weight: w, Fix: "lock:" + DocTypeNames[t]}
 		locked, open := in.Counts.Locked[t], in.Counts.UnlockedOf(t)
 		switch {
 		case !in.Scanned:
-			c.State, c.Sub, c.Fix = CheckUnknown, "δεν έχει γίνει έλεγχος", "scan"
+			c.State, c.Sub, c.Fix = CheckUnknown, msg("δεν έχει γίνει έλεγχος"), "scan"
 		case open == 0 && locked == 0:
-			c.State, c.Sub, c.Fix = CheckUnknown, "δεν βρέθηκαν", ""
+			c.State, c.Sub, c.Fix = CheckUnknown, msg("δεν βρέθηκαν"), ""
 		case open == 0:
-			c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "όλα κλειδωμένα", ""
+			c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("όλα κλειδωμένα"), ""
 		default:
 			ratio := float64(locked) / float64(locked+open)
 			c.Credit = 0.85 * ratio // never full while one is open
@@ -271,62 +271,62 @@ func DocChecks(in DocInputs) []Check {
 			if ratio < 0.5 || open > 20 {
 				c.State = CheckBad
 			}
-			c.Sub = plural(open, "ξεκλείδωτο", "ξεκλείδωτα")
+			c.Sub = msgn(open, "%d ξεκλείδωτο", "%d ξεκλείδωτα")
 		}
 		cs = append(cs, c)
 	}
 
-	c := Check{ID: "doc:session", Title: "Ξεκλείδωτα αυτή τη στιγμή", Weight: wDocSession, Fix: "relock"}
+	c := Check{ID: "doc:session", Title: msg("Ξεκλείδωτα αυτή τη στιγμή"), Weight: wDocSession, Fix: "relock"}
 	if in.SessionUnlocked == 0 {
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "κανένα αρχείο ξεκλείδωτο στον δίσκο", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("κανένα αρχείο ξεκλείδωτο στον δίσκο"), ""
 	} else {
 		c.State, c.Credit = CheckWarn, 0.5
-		c.Sub = plural(in.SessionUnlocked, "αρχείο ξεκλείδωτο", "αρχεία ξεκλείδωτα") + " από τη συνεδρία"
+		c.Sub = msgn(in.SessionUnlocked, "%d αρχείο ξεκλείδωτο από τη συνεδρία", "%d αρχεία ξεκλείδωτα από τη συνεδρία")
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "doc:office", Title: "Αντίγραφα του Office", Weight: wDocOffice, Fix: "deepclean"}
+	c = Check{ID: "doc:office", Title: msg("Αντίγραφα του Office"), Weight: wDocOffice, Fix: "deepclean"}
 	switch {
 	case in.OfficeLeftovers < 0:
-		c.State, c.Sub, c.Fix = CheckUnknown, "δεν ελέγχθηκαν ακόμα", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("δεν ελέγχθηκαν ακόμα"), ""
 	case in.OfficeLeftovers == 0:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "κανένα αυτόματο ή προσωρινό αντίγραφο", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("κανένα αυτόματο ή προσωρινό αντίγραφο"), ""
 	default:
 		c.State, c.Credit = CheckWarn, 0.3
-		c.Sub = plural(in.OfficeLeftovers, "αυτόματο/προσωρινό αντίγραφο", "αυτόματα/προσωρινά αντίγραφα") + " (AutoRecover)"
+		c.Sub = msgn(in.OfficeLeftovers, "%d αυτόματο/προσωρινό αντίγραφο (AutoRecover)", "%d αυτόματα/προσωρινά αντίγραφα (AutoRecover)")
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "doc:free", Title: "Παλιές εκδόσεις στον ελεύθερο χώρο", Weight: wDocFree, Fix: "freespace"}
+	c = Check{ID: "doc:free", Title: msg("Παλιές εκδόσεις στον ελεύθερο χώρο"), Weight: wDocFree, Fix: "freespace"}
 	switch in.FreeSpaceRisk {
 	case TriUnknown:
-		c.State, c.Sub, c.Fix = CheckUnknown, "άγνωστο", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("άγνωστο"), ""
 	case TriNo:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "κανένα κλείδωμα με διαγραφή μετά τον τελευταίο καθαρισμό", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("κανένα κλείδωμα με διαγραφή μετά τον τελευταίο καθαρισμό"), ""
 	default:
 		c.State, c.Credit = CheckWarn, 0.4
-		c.Sub = "κλειδώματα με διαγραφή μετά τον τελευταίο καθαρισμό ελεύθερου χώρου"
+		c.Sub = msg("κλειδώματα με διαγραφή μετά τον τελευταίο καθαρισμό ελεύθερου χώρου")
 		if in.FreeSpaceSSD {
-			c.Sub += " · σε SSD μετρά περισσότερο το BitLocker"
+			c.Sub = msgf("%s · σε SSD μετρά περισσότερο το BitLocker", c.Sub)
 		}
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "doc:scan", Title: "Τελευταίος έλεγχος", Weight: wDocScanAge, Fix: "scan"}
+	c = Check{ID: "doc:scan", Title: msg("Τελευταίος έλεγχος"), Weight: wDocScanAge, Fix: "scan"}
 	switch d := in.ScanAgeDays(); {
 	case in.Scanning:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "γίνεται έλεγχος τώρα…", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("γίνεται έλεγχος τώρα…"), ""
 		if d < 0 {
 			c.State = CheckUnknown
 		}
 	case d < 0:
-		c.State, c.Credit, c.Sub = CheckBad, 0, "δεν έχει γίνει ακόμα · ο βαθμός είναι εκτίμηση"
+		c.State, c.Credit, c.Sub = CheckBad, 0, msg("δεν έχει γίνει ακόμα · ο βαθμός είναι εκτίμηση")
 	case d <= 7:
 		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, ScanAgeGR(d), ""
 	case d <= 30:
-		c.State, c.Credit, c.Sub = CheckWarn, 0.5, ScanAgeGR(d)+" · λιγότερο βέβαιος βαθμός"
+		c.State, c.Credit, c.Sub = CheckWarn, 0.5, msgf("%s · λιγότερο βέβαιος βαθμός", ScanAgeGR(d))
 	default:
-		c.State, c.Credit, c.Sub = CheckBad, 0.2, ScanAgeGR(d)+" · ο βαθμός είναι εκτίμηση"
+		c.State, c.Credit, c.Sub = CheckBad, 0.2, msgf("%s · ο βαθμός είναι εκτίμηση", ScanAgeGR(d))
 	}
 	cs = append(cs, c)
 	return cs
@@ -336,11 +336,11 @@ func DocChecks(in DocInputs) []Check {
 func ScanAgeGR(days int) string {
 	switch {
 	case days <= 0:
-		return "ο τελευταίος έλεγχος έγινε σήμερα"
+		return msg("ο τελευταίος έλεγχος έγινε σήμερα")
 	case days == 1:
-		return "ο τελευταίος έλεγχος έγινε χθες"
+		return msg("ο τελευταίος έλεγχος έγινε χθες")
 	}
-	return "ο τελευταίος έλεγχος έγινε πριν " + itoa(days) + " ημέρες"
+	return msgf("ο τελευταίος έλεγχος έγινε πριν %d ημέρες", days)
 }
 
 // ---- «Προστασία δίσκου» ----
@@ -425,85 +425,84 @@ const ThumbWarnBytes = 64 << 20
 // DiskChecks: the checks of one drive.
 func DiskChecks(d DriveInputs) []Check {
 	enc := d.BitLocker.Encrypted()
-	encNote := "κρυπτογραφημένο από το BitLocker"
 	var cs []Check
 
-	c := Check{ID: "bitlocker", Title: "BitLocker / Κρυπτογράφηση συσκευής", Weight: wBitLocker, Fix: "bitlocker"}
+	c := Check{ID: "bitlocker", Title: msg("BitLocker / Κρυπτογράφηση συσκευής"), Weight: wBitLocker, Fix: "bitlocker"}
 	switch d.BitLocker {
 	case BLOn:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "ενεργό · ο δίσκος είναι κρυπτογραφημένος", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("ενεργό · ο δίσκος είναι κρυπτογραφημένος"), ""
 	case BLLocked:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "ενεργό · κλειδωμένος δίσκος", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("ενεργό · κλειδωμένος δίσκος"), ""
 	case BLEncrypting:
-		c.State, c.Credit, c.Sub = CheckWarn, 0.6, "κρυπτογραφείται τώρα (ή σε παύση)"
+		c.State, c.Credit, c.Sub = CheckWarn, 0.6, msg("κρυπτογραφείται τώρα (ή σε παύση)")
 	case BLSuspended:
-		c.State, c.Credit, c.Sub = CheckWarn, 0.3, "σε αναστολή · το κλειδί είναι ακάλυπτο στον δίσκο"
+		c.State, c.Credit, c.Sub = CheckWarn, 0.3, msg("σε αναστολή · το κλειδί είναι ακάλυπτο στον δίσκο")
 	case BLWaiting:
-		c.State, c.Credit, c.Sub = CheckWarn, 0.2, "αναμονή ενεργοποίησης · το κλειδί δεν προστατεύεται ακόμα"
+		c.State, c.Credit, c.Sub = CheckWarn, 0.2, msg("αναμονή ενεργοποίησης · το κλειδί δεν προστατεύεται ακόμα")
 	case BLDecrypting:
-		c.State, c.Credit, c.Sub = CheckWarn, 0.2, "αποκρυπτογραφείται"
+		c.State, c.Credit, c.Sub = CheckWarn, 0.2, msg("αποκρυπτογραφείται")
 	case BLOff:
-		c.State, c.Credit, c.Sub = CheckBad, 0, "ανενεργό · όποιος πάρει τον δίσκο διαβάζει ό,τι δεν είναι κλειδωμένο"
+		c.State, c.Credit, c.Sub = CheckBad, 0, msg("ανενεργό · όποιος πάρει τον δίσκο διαβάζει ό,τι δεν είναι κλειδωμένο")
 	default:
-		c.State, c.Sub, c.Fix = CheckUnknown, BitLockerUnknownNote, ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg(BitLockerUnknownNote), ""
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "ssd", Title: "Τύπος δίσκου", Weight: wSSD, Fix: "bitlocker"}
+	c = Check{ID: "ssd", Title: msg("Τύπος δίσκου"), Weight: wSSD, Fix: "bitlocker"}
 	switch {
 	case d.SSD == TriUnknown:
-		c.State, c.Sub, c.Fix = CheckUnknown, "άγνωστο", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("άγνωστο"), ""
 	case d.SSD == TriNo:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "σκληρός δίσκος (HDD) · η οριστική διαγραφή φτάνει στα δεδομένα", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("σκληρός δίσκος (HDD) · η οριστική διαγραφή φτάνει στα δεδομένα"), ""
 	case enc:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "SSD · προστατεύεται από το BitLocker", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("SSD · προστατεύεται από το BitLocker"), ""
 	default:
-		c.State, c.Credit, c.Sub = CheckWarn, 0.4, "SSD · η οριστική διαγραφή δεν είναι εγγυημένη, μετρά περισσότερο το BitLocker"
+		c.State, c.Credit, c.Sub = CheckWarn, 0.4, msg("SSD · η οριστική διαγραφή δεν είναι εγγυημένη, μετρά περισσότερο το BitLocker")
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "leftovers", Title: "Υπολείμματα κλειδωμένων αρχείων", Weight: wLeftovers, Fix: "leftovers"}
+	c = Check{ID: "leftovers", Title: msg("Υπολείμματα κλειδωμένων αρχείων"), Weight: wLeftovers, Fix: "leftovers"}
 	switch {
 	case d.Leftovers < 0:
-		c.State, c.Sub = CheckUnknown, "δεν έχει γίνει αναζήτηση"
+		c.State, c.Sub = CheckUnknown, msg("δεν έχει γίνει αναζήτηση")
 	case d.Leftovers == 0:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "κανένα στην τελευταία αναζήτηση", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("κανένα στην τελευταία αναζήτηση"), ""
 	default:
 		c.State, c.Credit = CheckWarn, 0.3
-		c.Sub = plural(d.Leftovers, "υπόλειμμα", "υπολείμματα") + " (αντίγραφα, κάδος, «Πρόσφατα»)"
+		c.Sub = msgn(d.Leftovers, "%d υπόλειμμα (αντίγραφα, κάδος, «Πρόσφατα»)", "%d υπολείμματα (αντίγραφα, κάδος, «Πρόσφατα»)")
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "freewipe", Title: "Καθαρισμός ελεύθερου χώρου", Weight: wFreeWipe, Fix: "freespace"}
-	last := "ποτέ"
+	c = Check{ID: "freewipe", Title: msg("Καθαρισμός ελεύθερου χώρου"), Weight: wFreeWipe, Fix: "freespace"}
+	last := msg("ποτέ")
 	if !d.LastFreeWipe.IsZero() {
 		last = dayAgoGR(d.LastFreeWipe, d.Now)
 	}
 	switch {
 	case enc:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "τελευταίος: "+last+" · ο ελεύθερος χώρος είναι "+encNote, ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msgf("τελευταίος: %s · ο ελεύθερος χώρος είναι κρυπτογραφημένος από το BitLocker", last), ""
 	case d.LastDelete.IsZero():
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "τελευταίος: "+last+" · καμία διαγραφή από τότε", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msgf("τελευταίος: %s · καμία διαγραφή από τότε", last), ""
 		if d.LastFreeWipe.IsZero() {
-			c.Sub = "δεν χρειάστηκε · καμία καταγεγραμμένη διαγραφή"
+			c.Sub = msg("δεν χρειάστηκε · καμία καταγεγραμμένη διαγραφή")
 		}
 	case !d.LastFreeWipe.IsZero() && !d.LastFreeWipe.Before(d.LastDelete):
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "τελευταίος: "+last+" · μετά την τελευταία διαγραφή", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msgf("τελευταίος: %s · μετά την τελευταία διαγραφή", last), ""
 	default:
 		c.State, c.Credit = CheckWarn, 0.3
-		c.Sub = "τελευταίος: " + last + " · μετά διαγράφηκαν πρωτότυπα"
+		c.Sub = msgf("τελευταίος: %s · μετά διαγράφηκαν πρωτότυπα", last)
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "bin", Title: "Κάδος ανακύκλωσης", Weight: wBin, Fix: "recyclebin"}
+	c = Check{ID: "bin", Title: msg("Κάδος ανακύκλωσης"), Weight: wBin, Fix: "recyclebin"}
 	switch {
 	case d.BinItems < 0:
-		c.State, c.Sub, c.Fix = CheckUnknown, "άγνωστο", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("άγνωστο"), ""
 	case d.BinItems == 0:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "άδειος", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("άδειος"), ""
 	default:
 		c.State, c.Credit = CheckWarn, 0.4
-		c.Sub = plural(d.BinItems, "αρχείο", "αρχεία") + " που ανακτώνται εύκολα"
+		c.Sub = msgn(d.BinItems, "%d αρχείο που ανακτάται εύκολα", "%d αρχεία που ανακτώνται εύκολα")
 	}
 	cs = append(cs, c)
 
@@ -511,20 +510,20 @@ func DiskChecks(d DriveInputs) []Check {
 		c := Check{ID: id, Title: title, Weight: w, Fix: fix}
 		switch {
 		case t == TriUnknown:
-			c.State, c.Sub, c.Fix = CheckUnknown, "άγνωστο", ""
+			c.State, c.Sub, c.Fix = CheckUnknown, msg("άγνωστο"), ""
 		case t == TriNo:
 			c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, no, ""
 		case enc:
-			c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, yes+" · "+encNote, ""
+			c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msgf("%s · κρυπτογραφημένο από το BitLocker", yes), ""
 		default:
 			c.State, c.Credit, c.Sub = CheckWarn, credit, yes
 		}
 		return c
 	}
-	cs = append(cs, risky("restore", "Σημεία επαναφοράς / σκιώδη αντίγραφα", wRestore, d.RestorePoints,
-		"ενεργά · κρατούν παλιές εκδόσεις αρχείων", "ανενεργά", "deepclean", 0.5))
-	cs = append(cs, risky("hiber", "Αρχείο αδρανοποίησης", wHiber, d.Hiberfil,
-		"υπάρχει · κρατά τη μνήμη (και ανοιχτά έγγραφα) στον δίσκο", "δεν υπάρχει", "traces", 0.5))
+	cs = append(cs, risky("restore", msg("Σημεία επαναφοράς / σκιώδη αντίγραφα"), wRestore, d.RestorePoints,
+		msg("ενεργά · κρατούν παλιές εκδόσεις αρχείων"), msg("ανενεργά"), "deepclean", 0.5))
+	cs = append(cs, risky("hiber", msg("Αρχείο αδρανοποίησης"), wHiber, d.Hiberfil,
+		msg("υπάρχει · κρατά τη μνήμη (και ανοιχτά έγγραφα) στον δίσκο"), msg("δεν υπάρχει"), "traces", 0.5))
 	pf := d.PagefileCleared
 	switch pf { // the risk is a pagefile NOT cleared
 	case TriYes:
@@ -535,19 +534,20 @@ func DiskChecks(d DriveInputs) []Check {
 	if !d.System {
 		pf = TriUnknown
 	}
-	cs = append(cs, risky("pagefile", "Καθαρισμός pagefile στο κλείσιμο", wPagefile, pf,
-		"ανενεργός · κομμάτια της μνήμης μένουν στο pagefile.sys", "ενεργός", "traces", 0.5))
+	cs = append(cs, risky("pagefile", msg("Καθαρισμός pagefile στο κλείσιμο"), wPagefile, pf,
+		msg("ανενεργός · κομμάτια της μνήμης μένουν στο pagefile.sys"), msg("ενεργός"), "traces", 0.5))
 	th := TriUnknown
 	if d.ThumbBytes >= 0 {
 		th = TriOf(d.ThumbBytes > ThumbWarnBytes)
 	}
-	thSub := "μικρό"
+	thSub := msg("μικρό")
 	if d.ThumbBytes > ThumbWarnBytes {
-		thSub = sizeMB(d.ThumbBytes) + " μικρογραφίες εικόνων και εγγράφων"
+		thSub = msgf("%s μικρογραφίες εικόνων και εγγράφων", sizeMB(d.ThumbBytes))
 	}
-	cs = append(cs, risky("thumbs", "Μικρογραφίες της Εξερεύνησης", wThumbs, th, thSub, "μικρή ("+sizeMB(max(0, d.ThumbBytes))+")", "traces", 0.5))
-	cs = append(cs, risky("index", "Ευρετήριο αναζήτησης των Windows", wIndex, d.Indexing,
-		"ενεργό · κρατά κείμενο των εγγράφων σου", "ανενεργό", "indexing", 0.5))
+	cs = append(cs, risky("thumbs", msg("Μικρογραφίες της Εξερεύνησης"), wThumbs, th, thSub,
+		msgf("μικρή (%s)", sizeMB(max(0, d.ThumbBytes))), "traces", 0.5))
+	cs = append(cs, risky("index", msg("Ευρετήριο αναζήτησης των Windows"), wIndex, d.Indexing,
+		msg("ενεργό · κρατά κείμενο των εγγράφων σου"), msg("ανενεργό"), "indexing", 0.5))
 	return cs
 }
 
@@ -639,89 +639,89 @@ const (
 // BrowserChecks: the checks of one browser.
 func BrowserChecks(b BrowserInputs) []Check {
 	var cs []Check
-	c := Check{ID: "vault", Title: "Κλειδωμένο προφίλ", Weight: wBrVault, Fix: "br:setup"}
+	c := Check{ID: "vault", Title: msg("Κλειδωμένο προφίλ"), Weight: wBrVault, Fix: "br:setup"}
 	switch {
 	case !b.VaultSetup:
-		c.State, c.Credit, c.Sub = CheckBad, 0, "δεν έχει ενεργοποιηθεί · όλα μένουν ανοιχτά στον δίσκο"
+		c.State, c.Credit, c.Sub = CheckBad, 0, msg("δεν έχει ενεργοποιηθεί · όλα μένουν ανοιχτά στον δίσκο")
 	case !b.Migrated:
-		c.State, c.Credit, c.Sub, c.Fix = CheckWarn, 0.5, "ενεργό · η μεταφορά του κανονικού προφίλ δεν έγινε", "br:migrate"
+		c.State, c.Credit, c.Sub, c.Fix = CheckWarn, 0.5, msg("ενεργό · η μεταφορά του κανονικού προφίλ δεν έγινε"), "br:migrate"
 	default:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "ενεργό · η μεταφορά ελέγχθηκε", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("ενεργό · η μεταφορά ελέγχθηκε"), ""
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "wiped", Title: "Κανονικό προφίλ σβησμένο", Weight: wBrWiped, Fix: "br:wipe"}
+	c = Check{ID: "wiped", Title: msg("Κανονικό προφίλ σβησμένο"), Weight: wBrWiped, Fix: "br:wipe"}
 	switch {
 	case !b.VaultSetup:
-		c.State, c.Sub, c.Fix = CheckUnknown, "μετά την ενεργοποίηση", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("μετά την ενεργοποίηση"), ""
 	case b.NormalHasData == TriUnknown:
-		c.State, c.Sub, c.Fix = CheckUnknown, "άγνωστο", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("άγνωστο"), ""
 	case b.NormalHasData == TriNo:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "κωδικοί, ιστορικό, σελιδοδείκτες, cookies: δεν υπάρχουν", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("κωδικοί, ιστορικό, σελιδοδείκτες, cookies: δεν υπάρχουν"), ""
 	default:
-		c.State, c.Credit, c.Sub = CheckBad, 0, "κωδικοί, ιστορικό ή cookies μένουν ανοιχτά στο κανονικό προφίλ"
+		c.State, c.Credit, c.Sub = CheckBad, 0, msg("κωδικοί, ιστορικό ή cookies μένουν ανοιχτά στο κανονικό προφίλ")
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "sync", Title: "Συγχρονισμός λογαριασμού", Weight: wBrSync, Fix: "br:sync"}
+	c = Check{ID: "sync", Title: msg("Συγχρονισμός λογαριασμού"), Weight: wBrSync, Fix: "br:sync"}
 	switch b.Sync {
 	case SyncOff:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "ανενεργός στο κανονικό προφίλ", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("ανενεργός στο κανονικό προφίλ"), ""
 	case SyncSignin:
-		c.State, c.Credit, c.Sub = CheckWarn, 0.5, "συνδεδεμένος λογαριασμός στο κανονικό προφίλ"
+		c.State, c.Credit, c.Sub = CheckWarn, 0.5, msg("συνδεδεμένος λογαριασμός στο κανονικό προφίλ")
 	case SyncOn:
-		c.State, c.Credit, c.Sub = CheckBad, 0, "ενεργός · τα δεδομένα ξανακατεβαίνουν από τον λογαριασμό"
+		c.State, c.Credit, c.Sub = CheckBad, 0, msg("ενεργός · τα δεδομένα ξανακατεβαίνουν από τον λογαριασμό")
 	default:
-		c.State, c.Sub, c.Fix = CheckUnknown, "άγνωστο", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("άγνωστο"), ""
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "default", Title: "Προεπιλογή και συντομεύσεις", Weight: wBrDefault, Fix: "br:takeover"}
+	c = Check{ID: "default", Title: msg("Προεπιλογή και συντομεύσεις"), Weight: wBrDefault, Fix: "br:takeover"}
 	switch {
 	case !b.VaultSetup:
-		c.State, c.Sub, c.Fix = CheckUnknown, "μετά την ενεργοποίηση", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("μετά την ενεργοποίηση"), ""
 	case b.DefaultBrowser:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "οι σύνδεσμοι ανοίγουν το κλειδωμένο", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("οι σύνδεσμοι ανοίγουν το κλειδωμένο"), ""
 	case b.ShortcutsReplaced || b.URLRegistered:
-		c.State, c.Credit, c.Sub = CheckWarn, 0.5, "οι συντομεύσεις ✓ · οι σύνδεσμοι ανοίγουν ακόμα το κανονικό"
+		c.State, c.Credit, c.Sub = CheckWarn, 0.5, msg("οι συντομεύσεις ✓ · οι σύνδεσμοι ανοίγουν ακόμα το κανονικό")
 		if !b.ShortcutsReplaced {
-			c.Sub = "δηλωμένο, όχι προεπιλογή · οι συντομεύσεις ανοίγουν το κανονικό"
+			c.Sub = msg("δηλωμένο, όχι προεπιλογή · οι συντομεύσεις ανοίγουν το κανονικό")
 		}
 	default:
-		c.State, c.Credit, c.Sub = CheckWarn, 0, "συντομεύσεις και σύνδεσμοι ανοίγουν το κανονικό"
+		c.State, c.Credit, c.Sub = CheckWarn, 0, msg("συντομεύσεις και σύνδεσμοι ανοίγουν το κανονικό")
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "csv", Title: "Αρχείο CSV κωδικών", Weight: wBrCSV, Fix: "br:csv"}
+	c = Check{ID: "csv", Title: msg("Αρχείο CSV κωδικών"), Weight: wBrCSV, Fix: "br:csv"}
 	switch {
 	case b.CSVLeft < 0:
-		c.State, c.Sub, c.Fix = CheckUnknown, "άγνωστο", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("άγνωστο"), ""
 	case b.CSVLeft == 0:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "κανένα στις Λήψεις, στα Έγγραφα, στην Επιφάνεια", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("κανένα στις Λήψεις, στα Έγγραφα, στην Επιφάνεια"), ""
 	default:
-		c.State, c.Credit, c.Sub = CheckBad, 0, plural(b.CSVLeft, "αρχείο", "αρχεία")+" με κωδικούς σε απλό κείμενο"
+		c.State, c.Credit, c.Sub = CheckBad, 0, msgn(b.CSVLeft, "%d αρχείο με κωδικούς σε απλό κείμενο", "%d αρχεία με κωδικούς σε απλό κείμενο")
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "leftover", Title: "Υπόλειμμα από διακοπή", Weight: wBrLeftover, Fix: "br:recover"}
+	c = Check{ID: "leftover", Title: msg("Υπόλειμμα από διακοπή"), Weight: wBrLeftover, Fix: "br:recover"}
 	switch {
 	case !b.VaultSetup:
-		c.State, c.Sub, c.Fix = CheckUnknown, "μετά την ενεργοποίηση", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("μετά την ενεργοποίηση"), ""
 	case b.Leftover:
-		c.State, c.Credit, c.Sub = CheckBad, 0, "ξεκλείδωτο προφίλ έμεινε στον δίσκο"
+		c.State, c.Credit, c.Sub = CheckBad, 0, msg("ξεκλείδωτο προφίλ έμεινε στον δίσκο")
 	default:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "κανένα", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("κανένα"), ""
 	}
 	cs = append(cs, c)
 
-	c = Check{ID: "relock", Title: "Κλείδωμα με Win+L / αναστολή", Weight: wBrRelock, Fix: "settings"}
+	c = Check{ID: "relock", Title: msg("Κλείδωμα με Win+L / αναστολή"), Weight: wBrRelock, Fix: "settings"}
 	switch {
 	case !b.VaultSetup:
-		c.State, c.Sub, c.Fix = CheckUnknown, "μετά την ενεργοποίηση", ""
+		c.State, c.Sub, c.Fix = CheckUnknown, msg("μετά την ενεργοποίηση"), ""
 	case b.RelockOn:
-		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, "κλειδώνει με τη συνεδρία", ""
+		c.State, c.Credit, c.Sub, c.Fix = CheckOK, 1, msg("κλειδώνει με τη συνεδρία"), ""
 	default:
-		c.State, c.Credit, c.Sub = CheckWarn, 0, "μένει ανοιχτό όταν κλειδώνεις τα Windows"
+		c.State, c.Credit, c.Sub = CheckWarn, 0, msg("μένει ανοιχτό όταν κλειδώνεις τα Windows")
 	}
 	cs = append(cs, c)
 	return cs
@@ -798,13 +798,6 @@ func RecycleBinByDrive() map[string]int {
 
 // ---- small helpers ----
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return "1 " + one
-	}
-	return itoa(n) + " " + many
-}
-
 func itoa(n int) string {
 	if n < 0 {
 		return "-" + itoa(-n)
@@ -818,10 +811,13 @@ func itoa(n int) string {
 func sizeMB(b int64) string {
 	mb := float64(b) / (1 << 20)
 	if mb < 10 {
-		s := strings.Replace(strings.TrimRight(strings.TrimRight(ftoa1(mb), "0"), "."), ".", ",", 1)
-		return s + " MB"
+		s := strings.TrimRight(strings.TrimRight(ftoa1(mb), "0"), ".")
+		if i, f, ok := strings.Cut(s, "."); ok { // the decimal mark is part of the key: «1,5 MB», "1.5 MB"
+			return msgf("%s,%s MB", i, f)
+		}
+		return msgf("%s MB", s)
 	}
-	return itoa(int(math.Round(mb))) + " MB"
+	return msgf("%d MB", int(math.Round(mb)))
 }
 
 func ftoa1(v float64) string {
@@ -837,11 +833,11 @@ func dayAgoGR(t, now time.Time) string {
 	days := int(time.Date(y2, m2, d2, 0, 0, 0, 0, time.UTC).Sub(time.Date(y1, m1, d1, 0, 0, 0, 0, time.UTC)) / (24 * time.Hour))
 	switch {
 	case days == 0:
-		return "σήμερα"
+		return msg("σήμερα")
 	case days == 1:
-		return "χθες"
+		return msg("χθες")
 	case days > 1 && days < 7:
-		return "πριν " + itoa(days) + " ημέρες"
+		return msgf("πριν %d ημέρες", days)
 	}
-	return itoa(t.Day()) + " " + grMonths[t.Month()-1]
+	return msgf("%d %s", t.Day(), msg(grMonths[t.Month()-1]))
 }

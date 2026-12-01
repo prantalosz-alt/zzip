@@ -20,7 +20,7 @@ func TestShredVerified(t *testing.T) {
 	single := filepath.Join(dir, "c.xlsx")
 	os.WriteFile(single, secret, 0o644)
 	out := filepath.Join(dir, "x.zzip")
-	pw := "correct horse battery staple 2026!"
+	pw := "correct horse battery staple 2026!Qz7#vLm2"
 	if _, err := Create(context.Background(), out, []string{src, single}, pw, fast, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestShredOverwrites(t *testing.T) {
 
 func TestShredSkipsChangedAndSwapped(t *testing.T) {
 	dir := t.TempDir()
-	pw := "correct horse battery staple 2026!"
+	pw := "correct horse battery staple 2026!Qz7#vLm2"
 	a := filepath.Join(dir, "a.txt")
 	b := filepath.Join(dir, "b.txt")
 	os.WriteFile(a, []byte("AAAA"), 0o644)
@@ -140,7 +140,7 @@ func TestShredSkipsChangedAndSwapped(t *testing.T) {
 
 func TestReplaceRefusesSwappedArchive(t *testing.T) {
 	dir := t.TempDir()
-	pw := "correct horse battery staple 2026!"
+	pw := "correct horse battery staple 2026!Qz7#vLm2"
 	src := filepath.Join(dir, "doc.txt")
 	os.WriteFile(src, []byte("v1"), 0o644)
 	arc := filepath.Join(dir, "doc.zzip")

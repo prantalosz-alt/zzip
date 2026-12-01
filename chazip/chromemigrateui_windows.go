@@ -64,11 +64,11 @@ func (a *app) chromeAskPassword(v chromeVault, title, why string) (string, bool)
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
 			TextLabel{Text: why, MinSize: Size{Width: 420}, MaxSize: Size{Width: 420}},
-			LineEdit{AssignTo: &pwBox, PasswordMode: true, CueBanner: "Κωδικός του κλειδωμένου browser"},
+			LineEdit{AssignTo: &pwBox, PasswordMode: true, CueBanner: T("Κωδικός του κλειδωμένου browser")},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{Text: "Συνέχεια", OnClicked: func() { ok = true; dlg.Accept() }},
-				PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				PushButton{Text: T("Συνέχεια"), OnClicked: func() { ok = true; dlg.Accept() }},
+				PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		}}).Run(a.mw); err != nil || !ok {
 		return "", false
@@ -87,11 +87,11 @@ func (a *app) chromeNormalClosed(b browser, ud string) bool {
 			ours = a.chrome.procs
 		}
 		n := otherBrowserProcesses(b.exe, ours)
-		msg := "Το κανονικό " + b.name + " είναι ανοιχτό"
+		msg := Tf("Το κανονικό %s είναι ανοιχτό", b.name)
 		if n > 0 {
-			msg += fmt.Sprintf(" (%d διεργασίες %s)", n, b.exe)
+			msg += " " + Tf("(%s %s)", Tn(n, "%d διεργασία", "%d διεργασίες"), b.exe)
 		}
-		msg += ".\n\nΚλείσ' το εντελώς: όλα τα παράθυρα, και από την περιοχή ειδοποιήσεων αν μένει εκεί. Το Zzip δεν το κλείνει μόνο του.\n\nΜετά πάτα «Επανάληψη»."
+		msg += T(".\n\nΚλείσ' το εντελώς: όλα τα παράθυρα, και από την περιοχή ειδοποιήσεων αν μένει εκεί. Το Zzip δεν το κλείνει μόνο του.\n\nΜετά πάτα «Επανάληψη».")
 		if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxRetryCancel|walk.MsgBoxIconWarning) != walk.DlgCmdRetry {
 			return false
 		}
@@ -107,24 +107,24 @@ func (a *app) chromeMigrateWizard() {
 	}
 	b, v := a.br(), a.vault
 	if a.chrome != nil {
-		a.warn("Κλείσε πρώτα το κλειδωμένο " + browserByID(a.chrome.browser).name + ".")
+		a.warn(Tf("Κλείσε πρώτα το κλειδωμένο %s.", browserByID(a.chrome.browser).name))
 		return
 	}
 	switch v.state() {
 	case vaultNotSetup:
-		a.warn("Ενεργοποίησε πρώτα το κλειδωμένο " + b.name + " (κωδικός πιο πάνω).")
+		a.warn(Tf("Ενεργοποίησε πρώτα το κλειδωμένο %s (κωδικός πιο πάνω).", b.name))
 		return
 	case vaultOpen:
-		a.warn("Το κλειδωμένο " + b.name + " έμεινε ξεκλείδωτο: κλείδωσέ το πρώτα με τον κωδικό του.")
+		a.warn(Tf("Το κλειδωμένο %s έμεινε ξεκλείδωτο: κλείδωσέ το πρώτα με τον κωδικό του.", b.name))
 		return
 	}
 	ud := normalUserData(b)
 	profiles := listChromeProfiles(ud)
 	if len(profiles) == 0 {
-		a.warn("Δεν βρέθηκε κανονικό προφίλ " + b.name + " σε αυτόν τον λογαριασμό των Windows.")
+		a.warn(Tf("Δεν βρέθηκε κανονικό προφίλ %s σε αυτόν τον λογαριασμό των Windows.", b.name))
 		return
 	}
-	names := []string{fmt.Sprintf("Όλα τα προφίλ (%d)", len(profiles))}
+	names := []string{Tf("Όλα τα προφίλ (%d)", len(profiles))}
 	for _, p := range profiles {
 		names = append(names, p.Name+" ("+p.Dir+")")
 	}
@@ -133,18 +133,17 @@ func (a *app) chromeMigrateWizard() {
 	var pwBox *walk.LineEdit
 	ok := false
 	hasSession := chromeSessionPassword != nil
-	why := "Ποιο κανονικό προφίλ του " + b.name + " να μεταφερθεί ΟΛΟΚΛΗΡΟ (σελιδοδείκτες, ιστορικό, κωδικοί, cookies, αυτόματη συμπλήρωση, επεκτάσεις, ρυθμίσεις) στο κλειδωμένο;\n\n" +
-		"Το κανονικό προφίλ δεν αλλάζει σε αυτό το βήμα. Σβήνεται μόνο αργότερα, αν το ζητήσεις, και μόνο αφού ελεγχθεί ότι το κλειδωμένο αντίγραφο είναι πλήρες."
-	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: "Κλείδωσε το " + b.name + " μου", Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 520},
+	why := Tf("Ποιο κανονικό προφίλ του %s να μεταφερθεί ΟΛΟΚΛΗΡΟ (σελιδοδείκτες, ιστορικό, κωδικοί, cookies, αυτόματη συμπλήρωση, επεκτάσεις, ρυθμίσεις) στο κλειδωμένο;\n\nΤο κανονικό προφίλ δεν αλλάζει σε αυτό το βήμα. Σβήνεται μόνο αργότερα, αν το ζητήσεις, και μόνο αφού ελεγχθεί ότι το κλειδωμένο αντίγραφο είναι πλήρες.", b.name)
+	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, AssignTo: &dlg, Title: Tf("Κλείδωσε το %s μου", b.name), Font: Font{Family: fontRegular, PointSize: 10}, MinSize: Size{Width: 520},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
 			TextLabel{Text: why, MinSize: Size{Width: 480}, MaxSize: Size{Width: 480}},
 			ComboBox{AssignTo: &box, Model: names, CurrentIndex: 0},
-			LineEdit{AssignTo: &pwBox, PasswordMode: true, Visible: !hasSession, CueBanner: "Κωδικός του κλειδωμένου " + b.name},
+			LineEdit{AssignTo: &pwBox, PasswordMode: true, Visible: !hasSession, CueBanner: Tf("Κωδικός του κλειδωμένου %s", b.name)},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{Text: "Συνέχεια", OnClicked: func() { ok = true; dlg.Accept() }},
-				PushButton{Text: "Άκυρο", OnClicked: func() { dlg.Cancel() }},
+				PushButton{Text: T("Συνέχεια"), OnClicked: func() { ok = true; dlg.Accept() }},
+				PushButton{Text: T("Άκυρο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		}}).Run(a.mw); err != nil || !ok {
 		return
@@ -161,7 +160,7 @@ func (a *app) chromeMigrateWizard() {
 	pwBox.SetText("")
 	if hasSession || pw == "" {
 		var got bool
-		if pw, got = a.chromeAskPassword(v, "Κωδικός", "Ο κωδικός του κλειδωμένου "+b.name+":"); !got {
+		if pw, got = a.chromeAskPassword(v, T("Κωδικός"), Tf("Ο κωδικός του κλειδωμένου %s:", b.name)); !got {
 			return
 		}
 	}
@@ -169,14 +168,14 @@ func (a *app) chromeMigrateWizard() {
 		return
 	}
 	scan := map[string]profileCounts{}
-	a.runThen("Έλεγχος του κανονικού προφίλ "+b.name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tf("Έλεγχος του κανονικού προφίλ %s…", b.name), func(ctx context.Context, prog core.Progress) (string, error) {
 		if _, err := v.key(pw); err != nil {
 			return "", err
 		}
 		for _, p := range chosen {
 			scan[p] = countProfile(filepath.Join(ud, p))
 		}
-		return quietPrefix + "Το κανονικό προφίλ ελέγχθηκε.", nil
+		return quietPrefix + T("Το κανονικό προφίλ ελέγχθηκε."), nil
 	}, func() { a.chromeMigrateConfirm(b, v, ud, chosen, scan, pw) })
 }
 
@@ -185,37 +184,39 @@ func (a *app) chromeMigrateConfirm(b browser, v chromeVault, ud string, chosen [
 	v20pw, v20ck, unknown := 0, 0, false
 	for _, p := range chosen {
 		c := scan[p]
-		fmt.Fprintf(&sb, "• %s: %s σελιδοδείκτες, %s διευθύνσεις ιστορικού, %s κωδικοί, %s cookies, %s εγγραφές αυτόματης συμπλήρωσης\n",
+		fmt.Fprintf(&sb, T("• %s: %s σελιδοδείκτες, %s διευθύνσεις ιστορικού, %s κωδικοί, %s cookies, %s εγγραφές αυτόματης συμπλήρωσης\n"),
 			p, thousands(c.Bookmarks), thousands(c.History), thousands(c.Passwords), thousands(c.Cookies), thousands(c.Autofill))
 		v20pw += max(c.PasswordsV20, 0)
 		v20ck += max(c.CookiesV20, 0)
 		unknown = unknown || c.Bookmarks < 0 || c.History < 0 || c.Passwords < 0 || c.Cookies < 0 || c.Autofill < 0
 	}
-	msg := "Θα μεταφερθούν στο κλειδωμένο " + b.name + ":\n\n" + sb.String() + "\nΚαι επεκτάσεις, ρυθμίσεις, ανοιχτές καρτέλες. Η cache δεν μεταφέρεται (ξαναφτιάχνεται).\n"
+	msg := Tf("Θα μεταφερθούν στο κλειδωμένο %s:\n\n%s\nΚαι επεκτάσεις, ρυθμίσεις, ανοιχτές καρτέλες. Η cache δεν μεταφέρεται (ξαναφτιάχνεται).\n", b.name, sb.String())
 	if unknown {
-		msg += "\n«?» = δεν μετρήθηκε (π.χ. η βάση δεν έκλεισε καθαρά): ο έλεγχος θα γίνει με το αποτύπωμα SHA-256 του αρχείου.\n"
+		msg += T("\n«?» = δεν μετρήθηκε (π.χ. η βάση δεν έκλεισε καθαρά): ο έλεγχος θα γίνει με το αποτύπωμα SHA-256 του αρχείου.\n")
 	}
 	if v20pw > 0 {
-		msg += fmt.Sprintf("\nΠΡΟΣΟΧΗ: %d κωδικοί έχουν την προστασία «App-Bound» του %s, που λειτουργεί μόνο στον κανονικό φάκελο. Στο κλειδωμένο δεν θα διαβάζονται: μετά τη μεταφορά θα τους περάσεις με εξαγωγή/εισαγωγή CSV (θα σου δείξω τα βήματα). Μέχρι τότε το κανονικό προφίλ ΔΕΝ σβήνεται.\n", v20pw, b.name)
+		msg += "\n" + Tf("%s έχουν την προστασία «App-Bound» του %s, που λειτουργεί μόνο στον κανονικό φάκελο. Στο κλειδωμένο δεν θα διαβάζονται: μετά τη μεταφορά θα τους περάσεις με εξαγωγή/εισαγωγή CSV (θα σου δείξω τα βήματα). Μέχρι τότε το κανονικό προφίλ ΔΕΝ σβήνεται.\n",
+			Tn(v20pw, "ΠΡΟΣΟΧΗ: %d κωδικός", "ΠΡΟΣΟΧΗ: %d κωδικοί"), b.name)
 	}
 	if v20ck > 0 {
-		msg += fmt.Sprintf("\nΓια τον ίδιο λόγο %d cookies δεν θα διαβάζονται: σε κάποιους ιστότοπους θα χρειαστεί να ξανασυνδεθείς (και στον λογαριασμό του %s).\n", v20ck, b.name)
+		msg += "\n" + Tf("Για τον ίδιο λόγο %s δεν θα διαβάζονται: σε κάποιους ιστότοπους θα χρειαστεί να ξανασυνδεθείς (και στον λογαριασμό του %s).\n",
+			Tn(v20ck, "%d cookie", "%d cookies"), b.name)
 	}
 	if _, err := os.Stat(v.archive()); err == nil {
-		msg += "\nΤο τωρινό κλειδωμένο προφίλ δεν σβήνεται: κρατιέται κρυπτογραφημένο ως «profile-before-migration.zzip».\n"
+		msg += T("\nΤο τωρινό κλειδωμένο προφίλ δεν σβήνεται: κρατιέται κρυπτογραφημένο ως «profile-before-migration.zzip».\n")
 	}
-	msg += "\nΣυνέχεια;"
+	msg += "\n" + T("Συνέχεια;")
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 		return
 	}
 	var done chromeMigration
-	a.runThen("Μεταφορά του "+b.name+" στο κλειδωμένο προφίλ…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tf("Μεταφορά του %s στο κλειδωμένο προφίλ…", b.name), func(ctx context.Context, prog core.Progress) (string, error) {
 		m, err := chromeMigrate(ctx, b, v, ud, chosen, scan, pw, prog)
 		if err != nil {
 			return "", err
 		}
 		done = m
-		return quietPrefix + "Η μεταφορά ελέγχθηκε: ίδιοι αριθμοί και ίδια αρχεία στο κλειδωμένο αντίγραφο.", nil
+		return quietPrefix + T("Η μεταφορά ελέγχθηκε: ίδιοι αριθμοί και ίδια αρχεία στο κλειδωμένο αντίγραφο."), nil
 	}, func() { a.chromeMigrated(b, done) })
 }
 
@@ -227,10 +228,10 @@ func chromeMigrate(ctx context.Context, b browser, v chromeVault, ud string, cho
 		return chromeMigration{}, err
 	}
 	if isLocked(filepath.Join(ud, "lockfile")) {
-		return chromeMigration{}, errors.New("το κανονικό " + b.name + " άνοιξε ξανά: κλείσ' το και ξαναπροσπάθησε")
+		return chromeMigration{}, errors.New(Tf("το κανονικό %s άνοιξε ξανά: κλείσ' το και ξαναπροσπάθησε", b.name))
 	}
 	if isDir(v.live()) {
-		return chromeMigration{}, errors.New("το κλειδωμένο " + b.name + " είναι ξεκλείδωτο")
+		return chromeMigration{}, errors.New(Tf("το κλειδωμένο %s είναι ξεκλείδωτο", b.name))
 	}
 	backup := ""
 	if _, err := os.Stat(v.archive()); err == nil {
@@ -256,7 +257,7 @@ func chromeMigrate(ctx context.Context, b browser, v chromeVault, ud string, cho
 	if _, _, err := copyUserData(ud, stage, chosen); err != nil {
 		wipeTree(stage)
 		undo()
-		return chromeMigration{}, fmt.Errorf("η αντιγραφή απέτυχε, τίποτα δεν άλλαξε: %w", err)
+		return chromeMigration{}, fmt.Errorf(T("η αντιγραφή απέτυχε, τίποτα δεν άλλαξε: %s"), errText(err))
 	}
 	if err := os.Rename(stage, v.live()); err != nil {
 		wipeTree(stage)
@@ -268,7 +269,7 @@ func chromeMigrate(ctx context.Context, b browser, v chromeVault, ud string, cho
 	if err := v.lock(ctx, id, prog); err != nil {
 		wipeTree(v.live())
 		undo()
-		return chromeMigration{}, fmt.Errorf("η κρυπτογράφηση απέτυχε, τίποτα δεν άλλαξε: %w", err)
+		return chromeMigration{}, fmt.Errorf(T("η κρυπτογράφηση απέτυχε, τίποτα δεν άλλαξε: %s"), errText(err))
 	}
 	verify, err := v.workDir("verify")
 	if err != nil {
@@ -276,19 +277,19 @@ func chromeMigrate(ctx context.Context, b browser, v chromeVault, ud string, cho
 	}
 	defer wipeTree(verify)
 	if err := v.extractTo(id, verify); err != nil {
-		return chromeMigration{}, fmt.Errorf("το κλειδωμένο αντίγραφο δεν ανοίγει (%w): το κανονικό προφίλ ΔΕΝ πρέπει να σβηστεί", err)
+		return chromeMigration{}, fmt.Errorf(T("το κλειδωμένο αντίγραφο δεν ανοίγει (%s): το κανονικό προφίλ ΔΕΝ πρέπει να σβηστεί"), errText(err))
 	}
 	var bad []string
 	counts := map[string]profileCounts{}
 	for _, p := range chosen {
 		got := countProfile(filepath.Join(verify, "live", p))
 		for _, e := range verifyCounts(scan[p], got) {
-			bad = append(bad, p+": "+e)
+			bad = append(bad, Tf("%s: %s", p, e))
 		}
 		counts[p] = scan[p]
 	}
 	if len(bad) > 0 {
-		return chromeMigration{}, errors.New("ο έλεγχος του κλειδωμένου αντιγράφου βρήκε διαφορές, οπότε το κανονικό προφίλ ΔΕΝ θα σβηστεί:\n" + strings.Join(bad, "\n"))
+		return chromeMigration{}, errors.New(Tf("ο έλεγχος του κλειδωμένου αντιγράφου βρήκε διαφορές, οπότε το κανονικό προφίλ ΔΕΝ θα σβηστεί:\n%s", strings.Join(bad, "\n")))
 	}
 	m := chromeMigration{Browser: b.id, Profiles: chosen, When: time.Now(), Counts: counts}
 	return m, v.saveMigration(m)
@@ -296,13 +297,13 @@ func chromeMigrate(ctx context.Context, b browser, v chromeVault, ud string, cho
 
 func (a *app) chromeMigrated(b browser, m chromeMigration) {
 	if n := m.v20Passwords(); n > 0 {
-		walk.MsgBox(a.mw, appName, "Η μεταφορά ολοκληρώθηκε και ελέγχθηκε.\n\n"+
-			fmt.Sprintf("Μένουν %d κωδικοί που το %s κρατά με «App-Bound» κρυπτογράφηση: περνούν με εξαγωγή/εισαγωγή CSV. Θα σε οδηγήσω βήμα βήμα.", n, b.name), walk.MsgBoxIconInformation)
+		walk.MsgBox(a.mw, appName, T("Η μεταφορά ολοκληρώθηκε και ελέγχθηκε.")+"\n\n"+
+			Tf("%s που το %s κρατά με «App-Bound» κρυπτογράφηση: περνούν με εξαγωγή/εισαγωγή CSV. Θα σε οδηγήσω βήμα βήμα.",
+				Tn(n, "Μένει %d κωδικός", "Μένουν %d κωδικοί"), b.name), walk.MsgBoxIconInformation)
 		a.chromeCSVFlow(b)
 		return
 	}
-	if walk.MsgBox(a.mw, appName, "Η μεταφορά ολοκληρώθηκε και ελέγχθηκε: ίδιοι αριθμοί και ίδια αρχεία στο κλειδωμένο "+b.name+".\n\n"+
-		"Να σβηστούν ΤΩΡΑ τα δεδομένα από το κανονικό προφίλ; (θα δεις πρώτα ακριβώς τι)", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
+	if walk.MsgBox(a.mw, appName, Tf("Η μεταφορά ολοκληρώθηκε και ελέγχθηκε: ίδιοι αριθμοί και ίδια αρχεία στο κλειδωμένο %s.\n\nΝα σβηστούν ΤΩΡΑ τα δεδομένα από το κανονικό προφίλ; (θα δεις πρώτα ακριβώς τι)", b.name), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
 		a.chromeWipeMigrated(m)
 		return
 	}
@@ -320,7 +321,7 @@ func (a *app) chromeWipeMigrated(m chromeMigration) {
 	}
 	for _, p := range m.Profiles { // never trust the record: plain names of real folders only
 		if !validProfileDir(p) || !insideNoLinks(ud, filepath.Join(ud, p)) {
-			a.warn("Το αρχείο μεταφοράς αναφέρει άκυρο προφίλ («" + p + "»): δεν σβήνω τίποτα.")
+			a.warn(Tf("Το αρχείο μεταφοράς αναφέρει άκυρο προφίλ («%s»): δεν σβήνω τίποτα.", p))
 			return
 		}
 	}
@@ -328,7 +329,8 @@ func (a *app) chromeWipeMigrated(m chromeMigration) {
 		return
 	}
 	if n := m.v20Passwords(); n > 0 && !m.CSVDone {
-		if walk.MsgBox(a.mw, appName, fmt.Sprintf("%d κωδικοί ΔΕΝ μεταφέρθηκαν αυτόματα (App-Bound).\n\nΤους πέρασες με εξαγωγή/εισαγωγή CSV στο κλειδωμένο %s;\n\nΑν όχι, μόλις σβηστεί το κανονικό προφίλ ΧΑΝΟΝΤΑΙ.", n, b.name),
+		if walk.MsgBox(a.mw, appName, Tf("%s\n\nΤους πέρασες με εξαγωγή/εισαγωγή CSV στο κλειδωμένο %s;\n\nΑν όχι, μόλις σβηστεί το κανονικό προφίλ ΧΑΝΟΝΤΑΙ.",
+			Tn(n, "%d κωδικός ΔΕΝ μεταφέρθηκε αυτόματα (App-Bound).", "%d κωδικοί ΔΕΝ μεταφέρθηκαν αυτόματα (App-Bound)."), b.name),
 			walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 			return
 		}
@@ -357,19 +359,19 @@ func (a *app) chromeWipeMigrated(m chromeMigration) {
 		fmt.Fprintf(&sb, "%s:\n%s\n\n", p, strings.Join(names, ", "))
 	}
 	if len(files) == 0 && len(dirs) == 0 {
-		a.setStatus("Το κανονικό προφίλ " + b.name + " είναι ήδη άδειο.")
+		a.setStatus(Tf("Το κανονικό προφίλ %s είναι ήδη άδειο.", b.name))
 		return
 	}
-	msg := fmt.Sprintf("Θα σβηστούν ΟΡΙΣΤΙΚΑ (7 περάσματα) από το ΚΑΝΟΝΙΚΟ %s %d αρχεία, %s:\n\n%s", b.name, len(files), human(total), sb.String()) +
-		"Δηλαδή ιστορικό, σελιδοδείκτες, κωδικοί, cookies και συνδέσεις, αυτόματη συμπλήρωση και κάρτες, καρτέλες, επεκτάσεις και τα δεδομένα τους, ρυθμίσεις, cache.\n\n" +
-		"Ο φάκελος του προφίλ μένει άδειος: το κανονικό " + b.name + " θα ανοίγει σαν καινούριο. Το κλειδωμένο αντίγραφο ελέγχθηκε στις " + m.When.Format("02/01/2006 15:04") + ".\n" +
-		"Αν το κανονικό προφίλ συγχρονίζεται, τα δεδομένα μένουν στον λογαριασμό (Google/Microsoft/Brave) και ξανακατεβαίνουν αν συνδεθείς.\n\nΣβήσιμο;"
+	msg := Tf("Θα σβηστούν ΟΡΙΣΤΙΚΑ (7 περάσματα) από το ΚΑΝΟΝΙΚΟ %s %s, %s:\n\n%s", b.name, Tn(len(files), "%d αρχείο", "%d αρχεία"), human(total), sb.String()) +
+		T("Δηλαδή ιστορικό, σελιδοδείκτες, κωδικοί, cookies και συνδέσεις, αυτόματη συμπλήρωση και κάρτες, καρτέλες, επεκτάσεις και τα δεδομένα τους, ρυθμίσεις, cache.\n\n") +
+		Tf("Ο φάκελος του προφίλ μένει άδειος: το κανονικό %s θα ανοίγει σαν καινούριο. Το κλειδωμένο αντίγραφο ελέγχθηκε στις %s.\n", b.name, m.When.Format("02/01/2006 15:04")) +
+		T("Αν το κανονικό προφίλ συγχρονίζεται, τα δεδομένα μένουν στον λογαριασμό (Google/Microsoft/Brave) και ξανακατεβαίνουν αν συνδεθείς.\n\nΣβήσιμο;")
 	if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
-	a.runThen("Σβήσιμο από το κανονικό "+b.name+"…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(Tf("Σβήσιμο από το κανονικό %s…", b.name), func(ctx context.Context, prog core.Progress) (string, error) {
 		if isLocked(filepath.Join(ud, "lockfile")) {
-			return "", errors.New("το κανονικό " + b.name + " άνοιξε ξανά: κλείσ' το και ξαναπροσπάθησε")
+			return "", errors.New(Tf("το κανονικό %s άνοιξε ξανά: κλείσ' το και ξαναπροσπάθησε", b.name))
 		}
 		outs, err := core.ShredTargets(ctx, targets, prog)
 		for _, d := range dirs {
@@ -382,14 +384,14 @@ func (a *app) chromeWipeMigrated(m chromeMigration) {
 			return "", err
 		}
 		t := tallyShred(outs, shredBusy)
-		msg := t.message("αρχεία από το κανονικό " + b.name)
+		msg := t.message(Tf("αρχεία από το κανονικό %s", b.name))
 		if t.failed() {
 			if len(t.Busy) > 0 {
-				msg += "\n\nΚλείσε εντελώς το " + b.name + " και ξαναπροσπάθησε."
+				msg += "\n\n" + Tf("Κλείσε εντελώς το %s και ξαναπροσπάθησε.", b.name)
 			}
 			return "", errors.New(msg)
 		}
-		return msg + " Ό,τι είχε είναι πλέον μόνο στο κλειδωμένο.", nil
+		return msg + " " + T("Ό,τι είχε είναι πλέον μόνο στο κλειδωμένο."), nil
 	}, a.chromeTakeOver)
 }
 
@@ -417,6 +419,10 @@ func removeEmptyTree(dir string) {
 }
 
 // ---- 3. shortcuts and links ----
+
+// asideSuffix names the folder the normal profile is moved to. It is a folder name on
+// disk, not a label, so it is the same in every language and never translated.
+const asideSuffix = " (πριν την επαναφορά %s)"
 
 func shortcutsDir(v chromeVault) string { return filepath.Join(v.dir, "shortcuts") }
 
@@ -550,7 +556,7 @@ func shellAssocChanged() {
 func (a *app) chromeTakeOver() {
 	b, v := a.br(), a.vault
 	if v.state() == vaultNotSetup {
-		a.warn("Ενεργοποίησε πρώτα το κλειδωμένο " + b.name + ".")
+		a.warn(Tf("Ενεργοποίησε πρώτα το κλειδωμένο %s.", b.name))
 		return
 	}
 	plans := browserShortcuts(b)
@@ -559,31 +565,28 @@ func (a *app) chromeTakeOver() {
 		for _, p := range plans {
 			sb.WriteString("• " + p.Path + "\n")
 		}
-		msg := fmt.Sprintf("Βρέθηκαν %d συντομεύσεις του κανονικού %s:\n\n%s\n", len(plans), b.name, sb.String()) +
-			"Να ανοίγουν από εδώ και πέρα το «" + b.name + " (κλειδωμένο)» (με κωδικό); Οι αρχικές φυλάγονται και επανέρχονται με «Επαναφορά».\n" +
-			"Στη γραμμή εργασιών το καρφίτσωμα μένει· η αλλαγή φαίνεται μετά από αποσύνδεση/επανεκκίνηση."
+		msg := Tf("%s:\n\n%s\n", Tf("%s του κανονικού %s", Tn(len(plans), "Βρέθηκε %d συντόμευση", "Βρέθηκαν %d συντομεύσεις"), b.name), sb.String()) +
+			Tf("Να ανοίγουν από εδώ και πέρα το «%s» (με κωδικό); Οι αρχικές φυλάγονται και επανέρχονται με «Επαναφορά».\n", lockedName(b.name)) +
+			T("Στη γραμμή εργασιών το καρφίτσωμα μένει· η αλλαγή φαίνεται μετά από αποσύνδεση/επανεκκίνηση.")
 		if public := filepath.Join(os.Getenv("PUBLIC"), "Desktop", "Google Chrome.lnk"); b.id == "chrome" && chromeFileExists(public) {
-			msg += "\nΗ συντόμευση της κοινής επιφάνειας εργασίας (όλων των χρηστών) δεν αλλάζει: θέλει διαχειριστή. Μπορείς να τη σβήσεις εσύ."
+			msg += T("\nΗ συντόμευση της κοινής επιφάνειας εργασίας (όλων των χρηστών) δεν αλλάζει: θέλει διαχειριστή. Μπορείς να τη σβήσεις εσύ.")
 		}
 		if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
 			if n, err := replaceShortcuts(v, b, plans); err != nil {
-				a.fail(fmt.Errorf("Άλλαξαν %d συντομεύσεις, μετά: %w", n, err))
+				a.fail(fmt.Errorf(T("%s, μετά: %s"), Tn(n, "Άλλαξε %d συντόμευση", "Άλλαξαν %d συντομεύσεις"), errText(err)))
 			} else {
-				a.setStatus(fmt.Sprintf("Άλλαξαν %d συντομεύσεις: ανοίγουν το κλειδωμένο %s.", n, b.name))
+				a.setStatus(Tf("%s: ανοίγουν το κλειδωμένο %s.", Tn(n, "Άλλαξε %d συντόμευση", "Άλλαξαν %d συντομεύσεις"), b.name))
 			}
 		}
-	} else if walk.MsgBox(a.mw, appName, "Δεν βρέθηκαν δικές σου συντομεύσεις του "+b.name+". Να μπει μία «"+b.name+" (κλειδωμένο)» στην επιφάνεια εργασίας;",
+	} else if walk.MsgBox(a.mw, appName, Tf("Δεν βρέθηκαν δικές σου συντομεύσεις του %s. Να μπει μία «%s» στην επιφάνεια εργασίας;", b.name, lockedName(b.name)),
 		walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
 		a.chromeShortcut()
 	}
 	_, _, regApp := chromeHandlerNames(b.id, b.name)
-	if walk.MsgBox(a.mw, appName, "«Άνοιγμα συνδέσμων στο κλειδωμένο "+b.name+"»\n\n"+
-		"Οι σύνδεσμοι από άλλα προγράμματα (email, έγγραφα, μηνύματα) ανοίγουν σήμερα στο ΚΑΝΟΝΙΚΟ browser, εκτός Zzip.\n\n"+
-		"Το Zzip μπορεί να δηλώσει το «"+b.name+" (κλειδωμένο)» στα Windows. Μετά ΕΣΥ το διαλέγεις ως προεπιλεγμένο browser στις Ρυθμίσεις των Windows (τα Windows 10/11 δεν επιτρέπουν σε πρόγραμμα να το κάνει μόνο του). "+
-		"Όταν είναι κλειδωμένο, ο σύνδεσμος περιμένει τον κωδικό σου.\n\nΝα γίνει;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
+	if walk.MsgBox(a.mw, appName, Tf("«Άνοιγμα συνδέσμων στο κλειδωμένο %s»\n\nΟι σύνδεσμοι από άλλα προγράμματα (email, έγγραφα, μηνύματα) ανοίγουν σήμερα στο ΚΑΝΟΝΙΚΟ browser, εκτός Zzip.\n\nΤο Zzip μπορεί να δηλώσει το «%s» στα Windows. Μετά ΕΣΥ το διαλέγεις ως προεπιλεγμένο browser στις Ρυθμίσεις των Windows (τα Windows 10/11 δεν επιτρέπουν σε πρόγραμμα να το κάνει μόνο του). Όταν είναι κλειδωμένο, ο σύνδεσμος περιμένει τον κωδικό σου.\n\nΝα γίνει;", b.name, lockedName(b.name)), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 		return
 	}
-	if !mayRegister(a.mw, "Άνοιγμα συνδέσμων στο κλειδωμένο "+b.name) {
+	if !mayRegister(a.mw, Tf("Άνοιγμα συνδέσμων στο κλειδωμένο %s", b.name)) {
 		return
 	}
 	icon := findBrowser(b)
@@ -591,12 +594,12 @@ func (a *app) chromeTakeOver() {
 		icon = exePath()
 	}
 	if err := applyRegPlan(urlHandlerPlan(b.id, b.name, exePath(), icon)); err != nil {
-		a.fail(fmt.Errorf("Η δήλωση στα Windows απέτυχε: %w", err))
+		a.fail(fmt.Errorf(T("Η δήλωση στα Windows απέτυχε: %s"), errText(err)))
 		return
 	}
 	shellAssocChanged()
-	walk.MsgBox(a.mw, appName, "Έτοιμο. Τώρα ανοίγουν οι Ρυθμίσεις των Windows → Προεπιλεγμένες εφαρμογές.\n\n"+
-		"Διάλεξε «"+b.name+" (κλειδωμένο)» και πάτα «Ορισμός προεπιλογής» (ή όρισέ το για HTTP, HTTPS, .htm και .html).", walk.MsgBoxIconInformation)
+	walk.MsgBox(a.mw, appName, T("Έτοιμο. Τώρα ανοίγουν οι Ρυθμίσεις των Windows → Προεπιλεγμένες εφαρμογές.")+"\n\n"+
+		Tf("Διάλεξε «%s» και πάτα «Ορισμός προεπιλογής» (ή όρισέ το για HTTP, HTTPS, .htm και .html).", lockedName(b.name)), walk.MsgBoxIconInformation)
 	if openShell("ms-settings:defaultapps?registeredAppUser="+url.PathEscape(regApp)) != nil {
 		openShell("ms-settings:defaultapps")
 	}
@@ -673,7 +676,7 @@ func restoreShortcuts(v chromeVault) (int, error) {
 		err := error(nil)
 		if !shortcutPathAllowed(s.Orig, roots) || !shortcutPathAllowed(s.New, roots) ||
 			!insideNoLinks(shortcutsDir(v), s.Backup) || filepath.Dir(filepath.Clean(s.Backup)) != filepath.Clean(shortcutsDir(v)) {
-			err = fmt.Errorf("άκυρη θέση συντόμευσης: %s", s.Orig)
+			err = fmt.Errorf(T("άκυρη θέση συντόμευσης: %s"), s.Orig)
 		}
 		var data []byte
 		if err == nil {
@@ -681,7 +684,7 @@ func restoreShortcuts(v chromeVault) (int, error) {
 		}
 		if err == nil {
 			if _, e := parseLnk(data); e != nil {
-				err = fmt.Errorf("το αντίγραφο %s δεν είναι συντόμευση", s.Backup)
+				err = fmt.Errorf(T("το αντίγραφο %s δεν είναι συντόμευση"), s.Backup)
 			}
 		}
 		if err == nil && !strings.EqualFold(s.New, s.Orig) {
@@ -777,17 +780,17 @@ func (a *app) chromeHandleRequest(msg string) bool {
 func (a *app) chromeOpenURL(id, raw string) {
 	u, ok := chromeURLArg(raw, chromeFileExists)
 	if !ok {
-		a.setStatus("Αγνοήθηκε σύνδεσμος που δεν είναι http/https ή τοπική σελίδα .html.")
+		a.setStatus(T("Αγνοήθηκε σύνδεσμος που δεν είναι http/https ή τοπική σελίδα .html."))
 		return
 	}
 	b := browserByID(id)
 	if r := a.chrome; r != nil && !r.locking.Load() {
 		if r.browser != b.id {
-			a.warn("Είναι ανοιχτό το κλειδωμένο " + browserByID(r.browser).name + ". Ο σύνδεσμος δεν άνοιξε.")
+			a.warn(Tf("Είναι ανοιχτό το κλειδωμένο %s. Ο σύνδεσμος δεν άνοιξε.", browserByID(r.browser).name))
 			return
 		}
 		if verifyPublisher(r.exe, browserPublishers[b.id]) != nil {
-			a.warn("Το " + b.name + " άλλαξε από τότε που άνοιξε: ο σύνδεσμος δεν άνοιξε.")
+			a.warn(Tf("Το %s άλλαξε από τότε που άνοιξε: ο σύνδεσμος δεν άνοιξε.", b.name))
 			return
 		}
 		var job windows.Handle
@@ -805,7 +808,7 @@ func (a *app) chromeOpenURL(id, raw string) {
 	chromePendingURL = chromePending{id: b.id, url: u}
 	a.selectBrowser(b.id)
 	if a.vault.state() == vaultNotSetup {
-		a.warn("Το κλειδωμένο " + b.name + " δεν έχει ενεργοποιηθεί.")
+		a.warn(Tf("Το κλειδωμένο %s δεν έχει ενεργοποιηθεί.", b.name))
 		return
 	}
 	if a.chrome == nil && a.vault.state() == vaultLocked && chromeSessionPassword != nil {
@@ -821,7 +824,7 @@ func (a *app) chromeOpenURL(id, raw string) {
 	if pu, err := url.Parse(u); err == nil && pu.Host != "" {
 		host = pu.Host
 	}
-	a.setStatus("Γράψε τον κωδικό του " + b.name + ": μετά ανοίγει ο σύνδεσμος (" + host + ").")
+	a.setStatus(Tf("Γράψε τον κωδικό του %s: μετά ανοίγει ο σύνδεσμος (%s).", b.name, host))
 }
 
 // ---- the CSV of passwords ----
@@ -833,7 +836,7 @@ func (a *app) chromeShredCSV() {
 			a.chromeCSVFlow(b) // the guided route: export, import, then shred
 			return
 		}
-		if walk.MsgBox(a.mw, appName, "Μπήκαν οι κωδικοί από το CSV στο κλειδωμένο "+b.name+";\n\n"+strings.Join(m.CSVPaths, "\n")+"\n\nΝαι: σβήνεται οριστικά.",
+		if walk.MsgBox(a.mw, appName, Tf("Μπήκαν οι κωδικοί από το CSV στο κλειδωμένο %s;\n\n%s\n\nΝαι: σβήνεται οριστικά.", b.name, strings.Join(m.CSVPaths, "\n")),
 			walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) == walk.DlgCmdYes {
 			a.chromeShredTrackedCSV(b, true)
 		}
@@ -841,27 +844,26 @@ func (a *app) chromeShredCSV() {
 	}
 	found := newPasswordCSVs(csvFolders(), time.Time{})
 	if len(found) == 0 {
-		fd := &walk.FileDialog{Title: "Ποιο αρχείο CSV κωδικών να σβηστεί;", Filter: "CSV (*.csv)|*.csv"}
+		fd := &walk.FileDialog{Title: T("Ποιο αρχείο CSV κωδικών να σβηστεί;"), Filter: "CSV (*.csv)|*.csv"}
 		if ok, _ := fd.ShowOpen(a.mw); !ok {
 			return
 		}
 		found = []string{fd.FilePath}
 	}
-	if walk.MsgBox(a.mw, appName, "Θα σβηστούν ΟΡΙΣΤΙΚΑ (7 περάσματα):\n\n"+strings.Join(found, "\n")+
-		"\n\nΈχουν μπει πρώτα οι κωδικοί στο κλειδωμένο browser;", walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+	if walk.MsgBox(a.mw, appName, Tf("Θα σβηστούν ΟΡΙΣΤΙΚΑ (7 περάσματα):\n\n%s\n\nΈχουν μπει πρώτα οι κωδικοί στο κλειδωμένο browser;", strings.Join(found, "\n")), walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
 	targets := core.RecordInFolders(found) // each identified now, Root: its own folder
-	a.run("Σβήσιμο αρχείου CSV…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Σβήσιμο αρχείου CSV…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		outs, err := core.ShredTargets(ctx, targets, prog)
 		if err != nil {
 			return "", err
 		}
 		t := tallyShred(outs, shredBusy)
 		if t.failed() {
-			return "", errors.New(t.message("αρχεία CSV με κωδικούς"))
+			return "", errors.New(t.message(T("αρχεία CSV με κωδικούς")))
 		}
-		return quietPrefix + t.message("αρχεία CSV με κωδικούς"), nil
+		return quietPrefix + t.message(T("αρχεία CSV με κωδικούς")), nil
 	})
 }
 
@@ -869,23 +871,20 @@ func (a *app) chromeShredCSV() {
 
 func (a *app) chromeRestore() {
 	b, v := a.br(), a.vault
-	if walk.MsgBox(a.mw, appName, "«Επαναφορά "+b.name+"»: οι συντομεύσεις γίνονται όπως ήταν και τα Windows ξεχνούν το «"+b.name+" (κλειδωμένο)» για τους συνδέσμους.\n\n"+
-		"Το κλειδωμένο προφίλ μένει κλειδωμένο. Συνέχεια;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
+	if walk.MsgBox(a.mw, appName, Tf("«Επαναφορά %s»: οι συντομεύσεις γίνονται όπως ήταν και τα Windows ξεχνούν το «%s» για τους συνδέσμους.\n\nΤο κλειδωμένο προφίλ μένει κλειδωμένο. Συνέχεια;", b.name, lockedName(b.name)), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) != walk.DlgCmdYes {
 		return
 	}
 	n, err := restoreShortcuts(v)
 	undoURLHandler(b)
 	if err != nil {
-		a.fail(fmt.Errorf("Επανήλθαν %d συντομεύσεις, κάποιες όχι: %w", n, err))
+		a.fail(fmt.Errorf(T("%s, κάποιες όχι: %s"), Tn(n, "Επανήλθε %d συντόμευση", "Επανήλθαν %d συντομεύσεις"), errText(err)))
 	} else {
-		a.setStatus(fmt.Sprintf("Επανήλθαν %d συντομεύσεις και αφαιρέθηκε η δήλωση συνδέσμων.", n))
+		a.setStatus(Tf("%s και αφαιρέθηκε η δήλωση συνδέσμων.", Tn(n, "Επανήλθε %d συντόμευση", "Επανήλθαν %d συντομεύσεις")))
 	}
 	if v.state() != vaultLocked {
 		return
 	}
-	if walk.MsgBox(a.mw, appName, "Να εξαχθεί ΚΑΙ το κλειδωμένο προφίλ πίσω σε κανονικό προφίλ του "+b.name+";\n\n"+
-		"ΠΡΟΣΟΧΗ: μετά οι κωδικοί, το ιστορικό και τα cookies είναι στον δίσκο ΧΩΡΙΣ την κρυπτογράφηση του Zzip (μόνο με την προστασία του ίδιου του browser). "+
-		"Το κρυπτογραφημένο αντίγραφο μένει στο Zzip. Ο τωρινός φάκελος του κανονικού προφίλ δεν σβήνεται: μετονομάζεται.", walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
+	if walk.MsgBox(a.mw, appName, Tf("Να εξαχθεί ΚΑΙ το κλειδωμένο προφίλ πίσω σε κανονικό προφίλ του %s;\n\nΠΡΟΣΟΧΗ: μετά οι κωδικοί, το ιστορικό και τα cookies είναι στον δίσκο ΧΩΡΙΣ την κρυπτογράφηση του Zzip (μόνο με την προστασία του ίδιου του browser). Το κρυπτογραφημένο αντίγραφο μένει στο Zzip. Ο τωρινός φάκελος του κανονικού προφίλ δεν σβήνεται: μετονομάζεται.", b.name), walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
 	a.chromeExportBack(b, v)
@@ -893,18 +892,18 @@ func (a *app) chromeRestore() {
 
 func (a *app) chromeExportBack(b browser, v chromeVault) {
 	if a.chrome != nil {
-		a.warn("Κλείσε πρώτα το κλειδωμένο " + b.name + ".")
+		a.warn(Tf("Κλείσε πρώτα το κλειδωμένο %s.", b.name))
 		return
 	}
 	ud := normalUserData(b)
 	if !a.chromeNormalClosed(b, ud) {
 		return
 	}
-	pw, ok := a.chromeAskPassword(v, "Κωδικός", "Ο κωδικός του κλειδωμένου "+b.name+":")
+	pw, ok := a.chromeAskPassword(v, T("Κωδικός"), Tf("Ο κωδικός του κλειδωμένου %s:", b.name))
 	if !ok {
 		return
 	}
-	a.run("Εξαγωγή του "+b.name+" σε κανονικό προφίλ…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(Tf("Εξαγωγή του %s σε κανονικό προφίλ…", b.name), func(ctx context.Context, prog core.Progress) (string, error) {
 		id, err := v.key(pw)
 		if err != nil {
 			return "", err
@@ -919,7 +918,7 @@ func (a *app) chromeExportBack(b browser, v chromeVault) {
 		}
 		aside := ""
 		if _, err := os.Lstat(ud); err == nil {
-			aside = ud + " (πριν την επαναφορά " + time.Now().Format("2006-01-02 150405") + ")"
+			aside = ud + fmt.Sprintf(asideSuffix, time.Now().Format("2006-01-02 150405"))
 			if err := os.Rename(ud, aside); err != nil {
 				return "", err
 			}
@@ -931,9 +930,9 @@ func (a *app) chromeExportBack(b browser, v chromeVault) {
 			return "", err
 		}
 		os.Remove(v.migrationFile())
-		msg := "Το " + b.name + " έχει ξανά κανονικό προφίλ με όλα τα δεδομένα (ΧΩΡΙΣ την κρυπτογράφηση του Zzip)."
+		msg := Tf("Το %s έχει ξανά κανονικό προφίλ με όλα τα δεδομένα (ΧΩΡΙΣ την κρυπτογράφηση του Zzip).", b.name)
 		if aside != "" {
-			msg += "\n\nΟ προηγούμενος φάκελος: " + aside
+			msg += "\n\n" + Tf("Ο προηγούμενος φάκελος: %s", aside)
 		}
 		return msg, nil
 	})
@@ -976,18 +975,15 @@ func (a *app) chromeCSVFlow(b browser) {
 	}
 	page := passwordsPage(b.id)
 	since := time.Now().Add(-2 * time.Second)
-	if walk.MsgBox(a.mw, appName, "Βήμα 1 από 3: εξαγωγή\n\n"+
-		"Άνοιξε το ΚΑΝΟΝΙΚΟ "+b.name+" και γράψε στη γραμμή διευθύνσεων: "+page+"\n"+
-		"→ «Εξαγωγή κωδικών πρόσβασης» → αποθήκευσέ το στις Λήψεις (όχι σε OneDrive/Dropbox).\n\n"+
-		"Πάτα OK ΑΦΟΥ αποθηκευτεί το αρχείο.", walk.MsgBoxOKCancel|walk.MsgBoxIconInformation) != walk.DlgCmdOK {
+	if walk.MsgBox(a.mw, appName, Tf("Βήμα 1 από 3: εξαγωγή\n\nΆνοιξε το ΚΑΝΟΝΙΚΟ %s και γράψε στη γραμμή διευθύνσεων: %s\n→ «Εξαγωγή κωδικών πρόσβασης» → αποθήκευσέ το στις Λήψεις (όχι σε OneDrive/Dropbox).\n\nΠάτα OK ΑΦΟΥ αποθηκευτεί το αρχείο.", b.name, page), walk.MsgBoxOKCancel|walk.MsgBoxIconInformation) != walk.DlgCmdOK {
 		return
 	}
 	found := newPasswordCSVs(csvFolders(), since)
 	var csv string
-	if len(found) == 1 && walk.MsgBox(a.mw, appName, "Βρέθηκε το αρχείο:\n"+found[0]+"\n\nΑυτό είναι;", walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
+	if len(found) == 1 && walk.MsgBox(a.mw, appName, Tf("Βρέθηκε το αρχείο:\n%s\n\nΑυτό είναι;", found[0]), walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
 		csv = found[0]
 	} else {
-		fd := &walk.FileDialog{Title: "Πού αποθήκευσες το CSV των κωδικών;", Filter: "CSV (*.csv)|*.csv"}
+		fd := &walk.FileDialog{Title: T("Πού αποθήκευσες το CSV των κωδικών;"), Filter: "CSV (*.csv)|*.csv"}
 		if len(found) > 1 {
 			fd.FilePath = found[len(found)-1]
 		}
@@ -1002,19 +998,16 @@ func (a *app) chromeCSVFlow(b browser) {
 	m.CSVPaths = append(m.CSVPaths, csv)
 	v.saveMigration(m)
 	if r := cloudRootOf(csv, a.cloudRoots()); r != "" {
-		walk.MsgBox(a.mw, appName, "ΠΡΟΣΟΧΗ: το CSV είναι σε φάκελο που συγχρονίζεται ("+r+"). Ίσως έχει ήδη ανέβει αντίγραφο στο cloud με τους κωδικούς ΑΚΡΥΠΤΟΓΡΑΦΗΤΟΥΣ.\n\n"+
-			"Μετά το σβήσιμο εδώ, σβήσ' το και από τον Κάδο ανακύκλωσης και το ιστορικό εκδόσεων του λογαριασμού cloud (στη σελίδα του).", walk.MsgBoxIconWarning)
+		walk.MsgBox(a.mw, appName, Tf("ΠΡΟΣΟΧΗ: το CSV είναι σε φάκελο που συγχρονίζεται (%s). Ίσως έχει ήδη ανέβει αντίγραφο στο cloud με τους κωδικούς ΑΚΡΥΠΤΟΓΡΑΦΗΤΟΥΣ.\n\nΜετά το σβήσιμο εδώ, σβήσ' το και από τον Κάδο ανακύκλωσης και το ιστορικό εκδόσεων του λογαριασμού cloud (στη σελίδα του).", r), walk.MsgBoxIconWarning)
 	}
 	if a.chrome != nil {
-		a.warn("Κλείσε πρώτα το κλειδωμένο " + browserByID(a.chrome.browser).name + " και ξεκίνα πάλι από «Σβήσιμο αρχείου CSV κωδικών».")
+		a.warn(Tf("Κλείσε πρώτα το κλειδωμένο %s και ξεκίνα πάλι από «Σβήσιμο αρχείου CSV κωδικών».", browserByID(a.chrome.browser).name))
 		return
 	}
-	if walk.MsgBox(a.mw, appName, "Βήμα 2 από 3: εισαγωγή\n\n"+
-		"Τώρα ανοίγει το ΚΛΕΙΔΩΜΕΝΟ "+b.name+" στη σελίδα κωδικών → «Εισαγωγή κωδικών πρόσβασης» → διάλεξε:\n"+csv+"\n\n"+
-		"Μετά κλείσε το "+b.name+". Μόλις κλειδώσει, θα σε ρωτήσω αν πέτυχε και θα σβήσω το CSV.", walk.MsgBoxOKCancel|walk.MsgBoxIconInformation) != walk.DlgCmdOK {
+	if walk.MsgBox(a.mw, appName, Tf("Βήμα 2 από 3: εισαγωγή\n\nΤώρα ανοίγει το ΚΛΕΙΔΩΜΕΝΟ %s στη σελίδα κωδικών → «Εισαγωγή κωδικών πρόσβασης» → διάλεξε:\n%s\n\nΜετά κλείσε το %s. Μόλις κλειδώσει, θα σε ρωτήσω αν πέτυχε και θα σβήσω το CSV.", b.name, csv, b.name), walk.MsgBoxOKCancel|walk.MsgBoxIconInformation) != walk.DlgCmdOK {
 		return
 	}
-	pw, ok := a.chromeAskPassword(v, "Κωδικός", "Ο κωδικός του κλειδωμένου "+b.name+":")
+	pw, ok := a.chromeAskPassword(v, T("Κωδικός"), Tf("Ο κωδικός του κλειδωμένου %s:", b.name))
 	if !ok {
 		return
 	}
@@ -1031,8 +1024,7 @@ func (a *app) chromeCSVAfterImport(id string) {
 	}
 	chromeCSVWaiting = ""
 	b := browserByID(id)
-	if walk.MsgBox(a.mw, appName, "Βήμα 3 από 3\n\nΜπήκαν οι κωδικοί στο κλειδωμένο "+b.name+"; (το είδες στη σελίδα κωδικών)\n\n"+
-		"Ναι: το CSV σβήνεται οριστικά (7 περάσματα).\nΌχι: το CSV μένει· ξαναδοκίμασε από «Σβήσιμο αρχείου CSV κωδικών».",
+	if walk.MsgBox(a.mw, appName, Tf("Βήμα 3 από 3\n\nΜπήκαν οι κωδικοί στο κλειδωμένο %s; (το είδες στη σελίδα κωδικών)\n\nΝαι: το CSV σβήνεται οριστικά (7 περάσματα).\nΌχι: το CSV μένει· ξαναδοκίμασε από «Σβήσιμο αρχείου CSV κωδικών».", b.name),
 		walk.MsgBoxYesNo|walk.MsgBoxIconQuestion|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 		return
 	}
@@ -1056,14 +1048,14 @@ func (a *app) chromeShredTrackedCSV(b browser, imported bool) bool {
 		return false
 	}
 	targets := core.RecordInFolders(paths) // each identified now, Root: its own folder
-	a.runThen("Σβήσιμο αρχείου CSV…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.runThen(T("Σβήσιμο αρχείου CSV…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		outs, err := core.ShredTargets(ctx, targets, prog)
 		if err != nil {
 			return "", err
 		}
 		t := tallyShred(outs, shredBusy)
 		if t.failed() {
-			return "", errors.New(t.message("αρχεία CSV με κωδικούς"))
+			return "", errors.New(t.message(T("αρχεία CSV με κωδικούς")))
 		}
 		m.CSVPaths = nil
 		if imported {
@@ -1072,9 +1064,9 @@ func (a *app) chromeShredTrackedCSV(b browser, imported bool) bool {
 		if err := v.saveMigration(m); err != nil {
 			return "", err
 		}
-		return quietPrefix + t.message("αρχεία CSV με κωδικούς"), nil
+		return quietPrefix + t.message(T("αρχεία CSV με κωδικούς")), nil
 	}, func() {
-		if imported && walk.MsgBox(a.mw, appName, "Να σβηστεί τώρα και το κανονικό προφίλ του "+b.name+"; (θα δεις πρώτα ακριβώς τι)",
+		if imported && walk.MsgBox(a.mw, appName, Tf("Να σβηστεί τώρα και το κανονικό προφίλ του %s; (θα δεις πρώτα ακριβώς τι)", b.name),
 			walk.MsgBoxYesNo|walk.MsgBoxIconQuestion) == walk.DlgCmdYes {
 			if m, ok := v.migration(); ok {
 				a.chromeWipeMigrated(m)

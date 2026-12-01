@@ -32,11 +32,11 @@ func (a *app) scanPage(section Font, muted walk.Color) Composite {
 				Background: bgBrush{Color: gdiColor(cCard)},
 				Layout:     VBox{Margins: Margins{Left: 20, Top: 18, Right: 20, Bottom: 18}, Spacing: 8},
 				Children: []Widget{
-					Label{AssignTo: &a.scanLbl, Text: "Έλεγχος για ακρυπτογράφητα Word, Excel, PDF, κείμενα και φωτογραφίες…", Font: section, MinSize: Size{Width: 560}},
-					TextLabel{Text: "Έγγραφα, Επιφάνεια εργασίας, Λήψεις και φάκελοι cloud. Κάθε αρχείο κλειδώνεται δίπλα του ως «όνομα.pdf.zzip».", TextColor: muted, MinSize: Size{Width: 500}},
+					Label{AssignTo: &a.scanLbl, Text: T("Έλεγχος για ακρυπτογράφητα Word, Excel, PDF, κείμενα και φωτογραφίες…"), Font: section, MinSize: Size{Width: 560}},
+					TextLabel{Text: T("Έγγραφα, Επιφάνεια εργασίας, Λήψεις και φάκελοι cloud. Κάθε αρχείο κλειδώνεται δίπλα του ως «όνομα.pdf.zzip»."), TextColor: muted, MinSize: Size{Width: 500}},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-						CheckBox{Text: "Φωτογραφίες", Checked: settingOn("ScanPhotos", true), OnCheckedChanged: func() { boolSetting("ScanPhotos", !settingOn("ScanPhotos", true)) }},
-						CheckBox{Text: "Βίντεο", Checked: settingOn("ScanVideos", false), OnCheckedChanged: func() { boolSetting("ScanVideos", !settingOn("ScanVideos", false)) }},
+						CheckBox{Text: T("Φωτογραφίες"), Checked: settingOn("ScanPhotos", true), OnCheckedChanged: func() { boolSetting("ScanPhotos", !settingOn("ScanPhotos", true)) }},
+						CheckBox{Text: T("Βίντεο"), Checked: settingOn("ScanVideos", false), OnCheckedChanged: func() { boolSetting("ScanVideos", !settingOn("ScanVideos", false)) }},
 						HSpacer{},
 					}},
 					ListBox{AssignTo: &a.lbScan, MultiSelection: true, MinSize: Size{Height: 90},
@@ -46,17 +46,17 @@ func (a *app) scanPage(section Font, muted walk.Color) Composite {
 							}
 						}},
 					pillRow(
-						PushButton{Text: "Επιλογή όλων", OnClicked: func() {
+						PushButton{Text: T("Επιλογή όλων"), OnClicked: func() {
 							all := make([]int, len(a.findings))
 							for i := range all {
 								all[i] = i
 							}
 							a.lbScan.SetSelectedIndexes(all)
 						}},
-						PushButton{Text: "Να μην ξαναρωτήσεις", OnClicked: a.ignoreSelected},
-						PushButton{Text: "Σάρωση τώρα", OnClicked: func() { a.startScan(true) }},
-						PushButton{Text: "Φάκελος / στικάκι…", OnClicked: a.lockWholeFolder},
-						PushButton{Text: "Στις κλειδωμένες Φωτογραφίες", OnClicked: func() {
+						PushButton{Text: T("Να μην ξαναρωτήσεις"), OnClicked: a.ignoreSelected},
+						PushButton{Text: T("Σάρωση τώρα"), OnClicked: func() { a.startScan(true) }},
+						PushButton{Text: T("Φάκελος / στικάκι…"), OnClicked: a.lockWholeFolder},
+						PushButton{Text: T("Στις κλειδωμένες Φωτογραφίες"), OnClicked: func() {
 							var p []string
 							for _, f := range a.selectedFindings() {
 								p = append(p, f.Path)
@@ -66,18 +66,18 @@ func (a *app) scanPage(section Font, muted walk.Color) Composite {
 							}
 						}},
 					),
-					secLabel("Κωδικός για το κλείδωμα (ίδιος για όλα τα επιλεγμένα)"),
+					secLabel(T("Κωδικός για το κλείδωμα (ίδιος για όλα τα επιλεγμένα)")),
 					Composite{
 						Layout: HBox{MarginsZero: true},
 						Children: []Widget{
-							LineEdit{AssignTo: &a.pwS, PasswordMode: true, CueBanner: "Τουλάχιστον 20 χαρακτήρες"},
-							PushButton{Text: "Ίδιος με «Κλείδωμα»", OnClicked: func() { a.pwS.SetText(a.pw1.Text()) }},
+							LineEdit{AssignTo: &a.pwS, PasswordMode: true, CueBanner: T("Τουλάχιστον 20 χαρακτήρες")},
+							PushButton{Text: T("Ίδιος με «Κλείδωμα»"), OnClicked: func() { a.pwS.SetText(a.pw1.Text()) }},
 						},
 					},
-					CheckBox{Alignment: AlignHNearVCenter, AssignTo: &a.chkDelete, Text: "Διαγραφή των ξεκλείδωτων πρωτοτύπων αφού επαληθευτεί το κλείδωμα", Checked: true},
+					CheckBox{Alignment: AlignHNearVCenter, AssignTo: &a.chkDelete, Text: T("Διαγραφή των ξεκλείδωτων πρωτοτύπων αφού επαληθευτεί το κλείδωμα"), Checked: true},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-						primary(PushButton{Text: "Κλείδωμα επιλεγμένων", OnClicked: a.lockFindings}),
-						PushButton{Text: "🔓 Κλείδωμα με τον κωδικό της συνεδρίας", OnClicked: a.lockFindingsSession},
+						primary(PushButton{Text: T("Κλείδωμα επιλεγμένων"), OnClicked: a.lockFindings}),
+						PushButton{Text: T("🔓 Κλείδωμα με τον κωδικό της συνεδρίας"), OnClicked: a.lockFindingsSession},
 					}},
 				},
 			}, a.wipeCard(section, muted)},
@@ -93,13 +93,14 @@ func (a *app) showFindings() {
 	a.lbScan.SetModel(items)
 	switch {
 	case a.scanning && a.folderRoot == "", a.listingFolder:
-		a.scanLbl.SetText("Γίνεται έλεγχος…")
+		a.scanLbl.SetText(T("Γίνεται έλεγχος…"))
 	case a.folderRoot != "":
-		a.scanLbl.SetText(fmt.Sprintf("%s στο %s (όχι ο «Έλεγχος»: «Σάρωση τώρα» τον ξαναδείχνει)", countGR(len(a.findings), "ακλείδωτο αρχείο", "ακλείδωτα αρχεία"), displayPath(a.folderRoot)))
+		a.scanLbl.SetText(Tf("%s στο %s (όχι ο «Έλεγχος»: «Σάρωση τώρα» τον ξαναδείχνει)",
+			Tn(len(a.findings), "%d ακλείδωτο αρχείο", "%d ακλείδωτα αρχεία"), displayPath(a.folderRoot)))
 	case len(a.findings) == 0:
-		a.scanLbl.SetText("Δεν βρέθηκαν ακρυπτογράφητα Word, Excel, PDF ή κείμενα.")
+		a.scanLbl.SetText(T("Δεν βρέθηκαν ακρυπτογράφητα Word, Excel, PDF ή κείμενα."))
 	default:
-		a.scanLbl.SetText(fmt.Sprintf("%d αρχεία ΧΩΡΙΣ κρυπτογράφηση", len(a.findings)))
+		a.scanLbl.SetText(Tn(len(a.findings), "%d αρχείο ΧΩΡΙΣ κρυπτογράφηση", "%d αρχεία ΧΩΡΙΣ κρυπτογράφηση"))
 	}
 }
 
@@ -139,7 +140,9 @@ func (a *app) startScan(interactive bool) {
 			case interactive:
 				a.showPage(3)
 			case first && a.mw.Visible():
-				msg := fmt.Sprintf("Βρέθηκαν %d αρχεία (Word, Excel, PDF, κείμενα, φωτογραφίες) στον δίσκο ΧΩΡΙΣ κρυπτογράφηση.\n\nΘέλεις να τα δεις τώρα για να τα κλειδώσεις;", len(found))
+				msg := Tf("%s\n\nΘέλεις να τα δεις τώρα για να τα κλειδώσεις;",
+					Tn(len(found), "Βρέθηκε %d αρχείο (Word, Excel, PDF, κείμενα, φωτογραφίες) στον δίσκο ΧΩΡΙΣ κρυπτογράφηση.",
+						"Βρέθηκαν %d αρχεία (Word, Excel, PDF, κείμενα, φωτογραφίες) στον δίσκο ΧΩΡΙΣ κρυπτογράφηση."))
 				if walk.MsgBox(a.mw, appName, msg, walk.MsgBoxYesNo|walk.MsgBoxIconWarning) == walk.DlgCmdYes {
 					a.showPage(3)
 				}
@@ -152,10 +155,10 @@ func (a *app) startScan(interactive bool) {
 
 func (a *app) notifyNew(n int) {
 	a.flash.set(1)
-	msg := fmt.Sprintf("Βρέθηκαν %d νέα αρχεία χωρίς κρυπτογράφηση", n)
-	a.setStatus(msg + " · δες την καρτέλα «Έλεγχος & διαγραφή».")
+	msg := Tn(n, "Βρέθηκε %d νέο αρχείο χωρίς κρυπτογράφηση", "Βρέθηκαν %d νέα αρχεία χωρίς κρυπτογράφηση")
+	a.setStatus(Tf("%s · δες την καρτέλα «Έλεγχος & διαγραφή».", msg))
 	if a.tray != nil {
-		a.tray.ShowWarning(appName, msg+". Πάτα για προβολή.")
+		a.tray.ShowWarning(appName, Tf("%s. Πάτα για προβολή.", msg))
 	}
 }
 
@@ -183,7 +186,7 @@ func (a *app) ignoreSelected() {
 		return
 	}
 	a.dropFindings(paths)
-	a.setStatus(fmt.Sprintf("%d αρχεία δεν θα ξαναεμφανιστούν.", len(paths)))
+	a.setStatus(Tn(len(paths), "%d αρχείο δεν θα ξαναεμφανιστεί.", "%d αρχεία δεν θα ξαναεμφανιστούν."))
 }
 
 func (a *app) dropFindings(paths []string) {
@@ -210,7 +213,7 @@ func (a *app) lockFindings() {
 	}
 	sel := a.selectedFindings()
 	if len(sel) == 0 {
-		a.warn("Διάλεξε αρχεία από τη λίστα (ή «Επιλογή όλων»).")
+		a.warn(T("Διάλεξε αρχεία από τη λίστα (ή «Επιλογή όλων»)."))
 		return
 	}
 	pw := a.pwS.Text()
@@ -228,12 +231,12 @@ func (a *app) lockFindingsSession() {
 	}
 	kr := a.sess.kr
 	if !a.sessionActive() {
-		a.warn("Δεν υπάρχει ενεργή συνεδρία. Πάτα «Συνεδρία» κάτω αριστερά και γράψε τον κωδικό σου.")
+		a.warn(T("Δεν υπάρχει ενεργή συνεδρία. Πάτα «Συνεδρία» κάτω αριστερά και γράψε τον κωδικό σου."))
 		return
 	}
 	sel := a.selectedFindings()
 	if len(sel) == 0 {
-		a.warn("Διάλεξε αρχεία από τη λίστα (ή «Επιλογή όλων»).")
+		a.warn(T("Διάλεξε αρχεία από τη λίστα (ή «Επιλογή όλων»)."))
 		return
 	}
 	strong := false
@@ -242,7 +245,7 @@ func (a *app) lockFindingsSession() {
 		return nil
 	})
 	if !strong {
-		a.warn("Ο κωδικός της συνεδρίας είναι πολύ μικρός ή εύκολος για νέα αρχεία. Γράψε έναν ισχυρό κωδικό στο πεδίο και πάτα «Κλείδωμα επιλεγμένων».")
+		a.warn(T("Ο κωδικός της συνεδρίας είναι πολύ μικρός ή εύκολος για νέα αρχεία. Γράψε έναν ισχυρό κωδικό στο πεδίο και πάτα «Κλείδωμα επιλεγμένων»."))
 		return
 	}
 	a.lockFindingsWith(sel, func(f func(string) error) error { return kr.Use(0, f) })
@@ -264,7 +267,7 @@ func (a *app) lockFindingsWith(sel []finding, withPw func(f func(pw string) erro
 	if !a.askLockFiles(paths, inCloud, del) {
 		return
 	}
-	a.run("Κλείδωμα αρχείων…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Κλείδωμα αρχείων…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		var ok []string
 		var failed []string
 		start := time.Now()
@@ -276,12 +279,13 @@ func (a *app) lockFindingsWith(sel []finding, withPw func(f func(pw string) erro
 		}
 		prog(int64(len(sel)), int64(len(sel)))
 		a.mw.Synchronize(func() { a.dropFindings(ok) })
-		msg := fmt.Sprintf("Κλειδώθηκαν %d από %d αρχεία σε %s.", len(ok), len(sel), time.Since(start).Round(time.Second))
+		msg := Tf("Κλειδώθηκαν %d από %s σε %s.", len(ok),
+			Tn(len(sel), "%d αρχείο", "%d αρχεία"), time.Since(start).Round(time.Second))
 		if del {
 			msg += deepCleanHint(ok, a.clouds)
 		}
 		if len(failed) > 0 {
-			msg += "\n\nΑπέτυχαν:\n" + strings.Join(failed[:min(len(failed), 8)], "\n")
+			msg += Tf("\n\nΑπέτυχαν:\n%s", strings.Join(failed[:min(len(failed), 8)], "\n"))
 		}
 		return msg, nil
 	})
@@ -295,7 +299,7 @@ func (a *app) lockFindingsJob(ctx context.Context, prog core.Progress, sel []fin
 		}
 		prog(int64(i), int64(len(sel)))
 		if isLocked(f.Path) {
-			failed = append(failed, filepath.Base(f.Path)+": είναι ανοιχτό σε άλλο πρόγραμμα, κλείσ' το πρώτα")
+			failed = append(failed, Tf("%s: είναι ανοιχτό σε άλλο πρόγραμμα, κλείσ' το πρώτα", filepath.Base(f.Path)))
 			continue
 		}
 		out := ""
@@ -303,7 +307,7 @@ func (a *app) lockFindingsJob(ctx context.Context, prog core.Progress, sel []fin
 			out = filepath.Join(filepath.Dir(f.Path), "zzip-"+randomName()+".zzip")
 		}
 		if _, err := core.EncryptFileInPlaceAs(ctx, f.Path, out, pw, lockParams(), del); err != nil {
-			failed = append(failed, filepath.Base(f.Path)+": "+err.Error())
+			failed = append(failed, filepath.Base(f.Path)+": "+errText(err))
 			continue
 		}
 		ok = append(ok, f.Path)
@@ -323,7 +327,7 @@ func (a *app) lockWholeFolder() {
 	if a.listingFolder {
 		return
 	}
-	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Ποιον φάκελο (ή στικάκι) να κλειδώσω ολόκληρο;"}
+	dlg := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Ποιον φάκελο (ή στικάκι) να κλειδώσω ολόκληρο;")}
 	if ok, _ := dlg.ShowBrowseFolder(a.mw); !ok {
 		return
 	}
@@ -345,7 +349,7 @@ func (a *app) lockWholeFolder() {
 			a.lbScan.SetSelectedIndexes(all)
 			a.showPage(3)
 			if len(found) > 0 {
-				a.setStatus("Όλα επιλεγμένα. Βάλε κωδικό και πάτα «Κλείδωμα επιλεγμένων».")
+				a.setStatus(T("Όλα επιλεγμένα. Βάλε κωδικό και πάτα «Κλείδωμα επιλεγμένων»."))
 			}
 		})
 	})

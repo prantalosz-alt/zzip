@@ -25,6 +25,28 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// The long texts of this file, each one literal so each is one catalogue key.
+const (
+	printPDFWarn = `Το PDF θα σταλεί στον εκτυπωτή μέσω του προγράμματος PDF του υπολογιστή. Το Zzip σβήνει οριστικά το προσωρινό αρχείο μόλις τελειώσει, αλλά η ουρά εκτύπωσης των Windows και το πρόγραμμα PDF μπορεί να κρατήσουν αντίγραφο.
+
+Προτίμησε «Αποθήκευση PDF» σε στικάκι, ή εκτύπωση και μετά επανεκκίνηση του υπολογιστή.
+
+Εκτύπωση τώρα;`
+
+	kitExplain = `Ένα χαρτί με κλειδί 56 χαρακτήρων και QR. Ανοίγει τους κωδικούς, την ταυτότητα και τον φάκελο cloud αν ξεχάσεις τον κύριο κωδικό. Ο υπολογιστής κρατά μόνο ένα δημόσιο κλειδί: χωρίς το χαρτί κανείς δεν τα ανοίγει, ούτε εμείς.`
+
+	envelopeExamples = `Παραδείγματα: 1 άνθρωπος + 1 χάρτινο, χρειάζονται 2 (κανείς δεν ανοίγει τίποτα μόνος του). 3 άνθρωποι, χρειάζονται 2. Κάθε φάκελος είναι αρχείο κειμένου κλειδωμένο για αυτόν τον άνθρωπο: δώσ' το σε στικάκι ή με email. Αν φτιάξεις νέο κιτ, οι φάκελοι παύουν να ισχύουν.`
+)
+
+// The names of the files written to the disk. File names are not translated: they are
+// what the user already has on paper and on their stick, in every language.
+const (
+	kitFileNamePrefix  = "Zzip-κιτ-ανάκτησης-"
+	envFileNamePrefix  = "Zzip-φάκελος-έκτακτης-ανάγκης-"
+	shareFileNameFmt   = "Zzip-μερίδιο-%d-από-%d.pdf"
+	sharePDFNamePrefix = "Zzip-μερίδιο-"
+)
+
 func recoveryConfigPath() string {
 	base := os.Getenv("APPDATA")
 	if base == "" {
@@ -57,7 +79,7 @@ func rkExists(p string) bool {
 func (a *app) recoveryStores() []*recoveryStore {
 	var out []*recoveryStore
 	if p := pwVaultPath(); rkExists(p) {
-		s := &recoveryStore{Name: "Κωδικοί", Slot: core.RecoverySlotPath(p)}
+		s := &recoveryStore{Name: T("Κωδικοί"), Slot: core.RecoverySlotPath(p)}
 		s.Bind, _ = core.PwVaultBind(p)
 		if v := a.vaultPw; v != nil && strings.EqualFold(filepath.Clean(v.Path), filepath.Clean(p)) {
 			s.Seal = func(pub core.RecoveryPublic) error { return core.SealPwVaultRecovery(v, pub) }
@@ -65,7 +87,7 @@ func (a *app) recoveryStores() []*recoveryStore {
 		unlocked := a.vaultPw != nil
 		s.Recover = func(rk core.RecoveryKey, pw string, pub core.RecoveryPublic) (string, error) {
 			if unlocked {
-				return "", errors.New("είναι ήδη ξεκλείδωτοι: άλλαξε τον κωδικό από τη σελίδα «Κωδικοί»")
+				return "", errors.New(T("είναι ήδη ξεκλείδωτοι: άλλαξε τον κωδικό από τη σελίδα «Κωδικοί»"))
 			}
 			v, err := core.RecoverPwVault(p, rk)
 			if err != nil {
@@ -76,15 +98,15 @@ func (a *app) recoveryStores() []*recoveryStore {
 				return "", err
 			}
 			if err := core.SealPwVaultRecovery(v, pub); err != nil {
-				return "νέος κύριος κωδικός ορίστηκε (η θέση ανάκτησης δεν ανανεώθηκε: " + err.Error() + ")", nil
+				return Tf("νέος κύριος κωδικός ορίστηκε (η θέση ανάκτησης δεν ανανεώθηκε: %s)", errText(err)), nil
 			}
-			return "νέος κύριος κωδικός ορίστηκε· ξεκλείδωσέ τους με αυτόν", nil
+			return T("νέος κύριος κωδικός ορίστηκε· ξεκλείδωσέ τους με αυτόν"), nil
 		}
 		out = append(out, s)
 	}
 	if p := identityPath(); rkExists(p) || rkExists(core.RecoverySlotPath(p)) {
 		slot := core.RecoverySlotPath(p)
-		s := &recoveryStore{Name: "Ταυτότητα", Slot: slot}
+		s := &recoveryStore{Name: T("Ταυτότητα"), Slot: slot}
 		if id := a.identity; id != nil {
 			s.Bind = core.IdentityBind(id)
 			s.Seal = func(pub core.RecoveryPublic) error {
@@ -101,7 +123,7 @@ func (a *app) recoveryStores() []*recoveryStore {
 			}
 			id, err := core.RecoverIdentity(slot, rk, cfg)
 			if errors.Is(err, core.ErrRecoveryNoBind) {
-				return "", errors.New("Σε αυτόν τον υπολογιστή δεν υπάρχει ενεργό κιτ για την ταυτότητα· χρησιμοποίησε το αντίγραφο ταυτότητας (στικάκι/χαρτί)")
+				return "", errors.New(T("Σε αυτόν τον υπολογιστή δεν υπάρχει ενεργό κιτ για την ταυτότητα· χρησιμοποίησε το αντίγραφο ταυτότητας (στικάκι/χαρτί)"))
 			}
 			if err != nil {
 				return "", err
@@ -112,7 +134,7 @@ func (a *app) recoveryStores() []*recoveryStore {
 			}
 			kept := ""
 			if backup != "" {
-				kept = " (το παλιό αρχείο ταυτότητας φυλάχτηκε ως " + backup + ")"
+				kept = " " + Tf("(το παλιό αρχείο ταυτότητας φυλάχτηκε ως %s)", backup)
 			}
 			core.SealIdentityRecovery(id, slot, pub)
 			a.mw.Synchronize(func() {
@@ -120,7 +142,7 @@ func (a *app) recoveryStores() []*recoveryStore {
 				core.SetActiveIdentity(id)
 				a.refreshIdentity()
 			})
-			return "η ταυτότητα του/της " + id.Name + " ξεκλειδώθηκε με νέο κωδικό" + kept, nil
+			return Tf("η ταυτότητα του/της %s ξεκλειδώθηκε με νέο κωδικό%s", id.Name, kept), nil
 		}
 		out = append(out, s)
 	}
@@ -145,7 +167,7 @@ func (a *app) recoveryReseal() {
 			continue
 		}
 		if err := s.Seal(cfg.Public()); err != nil {
-			a.setStatus("Κιτ ανάκτησης: δεν ενημερώθηκε για «" + s.Name + "»: " + err.Error())
+			a.setStatus(Tf("Κιτ ανάκτησης: δεν ενημερώθηκε για «%s»: %s", s.Name, errText(err)))
 		}
 	}
 }
@@ -162,7 +184,7 @@ func (a *app) recoveryIdentitySaved() {
 		err = recordKitIdentity(a.identity)
 	}
 	if err != nil {
-		a.setStatus("Κιτ ανάκτησης: δεν ενημερώθηκε για την ταυτότητα: " + err.Error())
+		a.setStatus(Tf("Κιτ ανάκτησης: δεν ενημερώθηκε για την ταυτότητα: %s", errText(err)))
 	}
 }
 
@@ -208,7 +230,7 @@ func looksLikeCloud(p string) bool {
 
 // savePDF asks where to save a PDF with the key or a share in it.
 func savePDF(owner walk.Form, name string, pdf []byte) {
-	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Αποθήκευση PDF", Filter: "PDF (*.pdf)|*.pdf", FilePath: name}
+	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Αποθήκευση PDF"), Filter: "PDF (*.pdf)|*.pdf", FilePath: name}
 	if ok, _ := fd.ShowSave(owner); !ok {
 		return
 	}
@@ -216,14 +238,14 @@ func savePDF(owner walk.Form, name string, pdf []byte) {
 	if !strings.HasSuffix(strings.ToLower(out), ".pdf") {
 		out += ".pdf"
 	}
-	if looksLikeCloud(out) && walk.MsgBox(owner, appName, "Αυτός ο φάκελος μοιάζει να συγχρονίζεται στο cloud. Το PDF περιέχει το κλειδί σου ΑΚΡΥΠΤΟΓΡΑΦΗΤΟ.\n\nΝα αποθηκευτεί εκεί παρ' όλα αυτά;", walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != win.IDYES {
+	if looksLikeCloud(out) && walk.MsgBox(owner, appName, T("Αυτός ο φάκελος μοιάζει να συγχρονίζεται στο cloud. Το PDF περιέχει το κλειδί σου ΑΚΡΥΠΤΟΓΡΑΦΗΤΟ.\n\nΝα αποθηκευτεί εκεί παρ' όλα αυτά;"), walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != win.IDYES {
 		return
 	}
 	if err := os.WriteFile(out, pdf, 0o600); err != nil {
 		walk.MsgBox(owner, appName, err.Error(), walk.MsgBoxIconError)
 		return
 	}
-	walk.MsgBox(owner, appName, "Αποθηκεύτηκε:\n"+out+"\n\nΤύπωσέ το και μετά σβήσ' το (π.χ. «Ασφαλής διαγραφή» του Zzip).", walk.MsgBoxIconInformation)
+	walk.MsgBox(owner, appName, Tf("Αποθηκεύτηκε:\n%s\n\nΤύπωσέ το και μετά σβήσ' το (π.χ. «Ασφαλής διαγραφή» του Zzip).", out), walk.MsgBoxIconInformation)
 }
 
 // printPDF sends the PDF straight to the printer (the shell's «print» verb) from a
@@ -231,9 +253,7 @@ func savePDF(owner walk.Form, name string, pdf []byte) {
 // go of it: retried every 10 s for up to 30 minutes, and at the next Zzip start (the
 // folder is on a pending-wipe list until it is really gone).
 func printPDF(owner walk.Form, pdf []byte, name string) error {
-	if walk.MsgBox(owner, appName, "Το PDF θα σταλεί στον εκτυπωτή μέσω του προγράμματος PDF του υπολογιστή. Το Zzip σβήνει οριστικά το προσωρινό αρχείο μόλις τελειώσει, αλλά η ουρά εκτύπωσης των Windows και το πρόγραμμα PDF μπορεί να κρατήσουν αντίγραφο.\n\n"+
-		"Προτίμησε «Αποθήκευση PDF» σε στικάκι, ή εκτύπωση και μετά επανεκκίνηση του υπολογιστή.\n\nΕκτύπωση τώρα;",
-		walk.MsgBoxOKCancel|walk.MsgBoxIconWarning) != walk.DlgCmdOK {
+	if walk.MsgBox(owner, appName, T(printPDFWarn), walk.MsgBoxOKCancel|walk.MsgBoxIconWarning) != walk.DlgCmdOK {
 		return nil
 	}
 	dir := filepath.Join(wv2Root(), "print-"+randomName())
@@ -252,7 +272,7 @@ func printPDF(owner walk.Form, pdf []byte, name string) error {
 	file, _ := windows.UTF16PtrFromString(p)
 	if err := windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWMINNOACTIVE); err != nil {
 		wipePending(dir)
-		return fmt.Errorf("Δεν βρέθηκε πρόγραμμα που να τυπώνει PDF (%v). Χρησιμοποίησε «Αποθήκευση PDF».", err)
+		return errors.New(Tf("Δεν βρέθηκε πρόγραμμα που να τυπώνει PDF (%v). Χρησιμοποίησε «Αποθήκευση PDF».", err))
 	}
 	safeGoRecover("recovery-print-wipe", nil, func() {
 		for i := 0; i < 180; i++ { // every 10 s, up to 30 minutes
@@ -336,60 +356,59 @@ func (a *app) showRecoveryKitDialog(owner walk.Form) {
 		cfg, err := core.LoadRecoveryConfig(recoveryConfigPath())
 		switch {
 		case err != nil:
-			state.SetText("⚠ " + err.Error())
+			state.SetText("⚠ " + errText(err))
 		case cfg == nil:
-			state.SetText("Δεν έχεις κιτ ανάκτησης. Αν ξεχάσεις τον κύριο κωδικό, τα κρυπτογραφημένα σου ΔΕΝ ανοίγουν από κανέναν.")
+			state.SetText(T("Δεν έχεις κιτ ανάκτησης. Αν ξεχάσεις τον κύριο κωδικό, τα κρυπτογραφημένα σου ΔΕΝ ανοίγουν από κανέναν."))
 		default:
-			conf := "✓ επιβεβαιωμένο"
+			conf := T("✓ επιβεβαιωμένο")
 			if !cfg.Confirmed {
-				conf = "⚠ δεν επιβεβαιώθηκε"
+				conf = T("⚠ δεν επιβεβαιώθηκε")
 			}
-			state.SetText(fmt.Sprintf("Τρέχον κιτ: %s · φτιάχτηκε %s · %s", core.FormatFingerprint(cfg.FP), cfg.Created.Local().Format("02/01/2006"), conf))
+			state.SetText(Tf("Τρέχον κιτ: %s · φτιάχτηκε %s · %s", core.FormatFingerprint(cfg.FP), cfg.Created.Local().Format("02/01/2006"), conf))
 		}
 		removeBtn.SetEnabled(cfg != nil)
 		var lines []string
 		for _, s := range a.recoveryStores() {
-			mark := "— δεν ανοίγει με το κιτ"
+			mark := T("— δεν ανοίγει με το κιτ")
 			switch st := core.RecoverySlotState(s.Slot, cfg, s.Bind); {
 			case cfg == nil:
-				mark = "— (δεν υπάρχει κιτ)"
+				mark = T("— (δεν υπάρχει κιτ)")
 			case st == core.SlotCurrent:
-				mark = "✓ ανοίγει με το κιτ"
+				mark = T("✓ ανοίγει με το κιτ")
 			case s.Seal != nil:
-				mark = "⚠ θα ενημερωθεί τώρα"
+				mark = T("⚠ θα ενημερωθεί τώρα")
 			case st == core.SlotStale:
-				mark = "⚠ παλιό: ξεκλείδωσέ το μία φορά για να ενημερωθεί"
+				mark = T("⚠ παλιό: ξεκλείδωσέ το μία φορά για να ενημερωθεί")
 			default:
-				mark = "⚠ ξεκλείδωσέ το μία φορά για να μπει στο κιτ"
+				mark = T("⚠ ξεκλείδωσέ το μία φορά για να μπει στο κιτ")
 			}
 			lines = append(lines, s.Name+":  "+mark)
 		}
 		if len(lines) == 0 {
-			lines = append(lines, "Δεν υπάρχουν ακόμα κωδικοί, ταυτότητα ή φάκελος cloud σε αυτόν τον υπολογιστή.")
+			lines = append(lines, T("Δεν υπάρχουν ακόμα κωδικοί, ταυτότητα ή φάκελος cloud σε αυτόν τον υπολογιστή."))
 		}
 		stores.SetText(strings.Join(lines, "\r\n"))
 	}
 	err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Κιτ ανάκτησης", MinSize: Size{Width: 580},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Κιτ ανάκτησης"), MinSize: Size{Width: 580},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "Κιτ ανάκτησης", Font: Font{Family: fontSemibold, PointSize: 13}},
-			TextLabel{Text: "Ένα χαρτί με κλειδί 56 χαρακτήρων και QR. Ανοίγει τους κωδικούς, την ταυτότητα και τον φάκελο cloud αν ξεχάσεις τον κύριο κωδικό. " +
-				"Ο υπολογιστής κρατά μόνο ένα δημόσιο κλειδί: χωρίς το χαρτί κανείς δεν τα ανοίγει, ούτε εμείς.", MinSize: Size{Width: 540}, MaxSize: Size{Width: 540}, TextColor: gdiColor(cMuted)},
+			Label{Text: T("Κιτ ανάκτησης"), Font: Font{Family: fontSemibold, PointSize: 13}},
+			TextLabel{Text: T(kitExplain), MinSize: Size{Width: 540}, MaxSize: Size{Width: 540}, TextColor: gdiColor(cMuted)},
 			TextLabel{AssignTo: &state, MinSize: Size{Width: 540}, MaxSize: Size{Width: 540}, Font: Font{Family: fontSemibold, PointSize: 10}},
 			TextLabel{AssignTo: &stores, MinSize: Size{Width: 540}, MaxSize: Size{Width: 540}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{Text: "Νέο κιτ…", MinSize: Size{Height: 32}, OnClicked: func() {
+				PushButton{Text: T("Νέο κιτ…"), MinSize: Size{Height: 32}, OnClicked: func() {
 					a.newKitDialog(dlg)
 					refresh()
 				}},
-				PushButton{Text: "Πρόσβαση έκτακτης ανάγκης…", OnClicked: func() { a.showEmergencyAccessDialog(dlg) }},
-				PushButton{AssignTo: &removeBtn, Text: "Κατάργηση κιτ…", OnClicked: func() {
+				PushButton{Text: T("Πρόσβαση έκτακτης ανάγκης…"), OnClicked: func() { a.showEmergencyAccessDialog(dlg) }},
+				PushButton{AssignTo: &removeBtn, Text: T("Κατάργηση κιτ…"), OnClicked: func() {
 					a.removeKit(dlg)
 					refresh()
 				}},
 				HSpacer{},
-				PushButton{Text: "Κλείσιμο", OnClicked: func() { dlg.Accept() }},
+				PushButton{Text: T("Κλείσιμο"), OnClicked: func() { dlg.Accept() }},
 			}},
 		},
 	}.Create(owner)
@@ -403,7 +422,7 @@ func (a *app) showRecoveryKitDialog(owner walk.Form) {
 }
 
 func (a *app) removeKit(owner walk.Form) {
-	if walk.MsgBox(owner, appName, "Να καταργηθεί το κιτ ανάκτησης;\n\nΤο χαρτί σου (και τα μερίδια/φάκελοι έκτακτης ανάγκης) θα πάψουν να ανοίγουν οτιδήποτε. Αν ξεχάσεις τον κύριο κωδικό, τα αρχεία σου θα χαθούν.",
+	if walk.MsgBox(owner, appName, T("Να καταργηθεί το κιτ ανάκτησης;\n\nΤο χαρτί σου (και τα μερίδια/φάκελοι έκτακτης ανάγκης) θα πάψουν να ανοίγουν οτιδήποτε. Αν ξεχάσεις τον κύριο κωδικό, τα αρχεία σου θα χαθούν."),
 		walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != win.IDYES {
 		return
 	}
@@ -419,7 +438,7 @@ func (a *app) removeKit(owner walk.Form) {
 // four groups from the paper. Until then nothing changes and the old kit still works.
 func (a *app) newKitDialog(owner walk.Form) {
 	old, _ := core.LoadRecoveryConfig(recoveryConfigPath())
-	if old != nil && walk.MsgBox(owner, appName, fmt.Sprintf("Θα φτιαχτεί νέο κιτ. Μόλις το ενεργοποιήσεις, το τωρινό (%s) και όσα μερίδια ή φάκελοι έκτακτης ανάγκης φτιάχτηκαν από αυτό θα πάψουν να ισχύουν.\n\nΣυνέχεια;", core.FormatFingerprint(old.FP)),
+	if old != nil && walk.MsgBox(owner, appName, Tf("Θα φτιαχτεί νέο κιτ. Μόλις το ενεργοποιήσεις, το τωρινό (%s) και όσα μερίδια ή φάκελοι έκτακτης ανάγκης φτιάχτηκαν από αυτό θα πάψουν να ισχύουν.\n\nΣυνέχεια;", core.FormatFingerprint(old.FP)),
 		walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != win.IDYES {
 		return
 	}
@@ -461,49 +480,49 @@ func (a *app) newKitDialog(owner walk.Form) {
 		}
 		return b
 	}
-	fileName := "Zzip-κιτ-ανάκτησης-" + core.FormatFingerprint(kit.FP) + ".pdf"
+	fileName := kitFileNamePrefix + core.FormatFingerprint(kit.FP) + ".pdf"
 	var dlg *walk.Dialog
-	warnOld := "Μέχρι να πατήσεις «Ενεργοποίηση» δεν αλλάζει τίποτα."
+	warnOld := T("Μέχρι να πατήσεις «Ενεργοποίηση» δεν αλλάζει τίποτα.")
 	if old != nil {
-		warnOld += fmt.Sprintf(" Μετά, το παλιό κιτ (%s) δεν ισχύει: καταστρέψέ το.", core.FormatFingerprint(old.FP))
+		warnOld += " " + Tf("Μετά, το παλιό κιτ (%s) δεν ισχύει: καταστρέψέ το.", core.FormatFingerprint(old.FP))
 	}
 	_, err = Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Νέο κιτ ανάκτησης", MinSize: Size{Width: 700},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Νέο κιτ ανάκτησης"), MinSize: Size{Width: 700},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "1. Τύπωσε ή γράψε το κλειδί σε χαρτί", Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("1. Τύπωσε ή γράψε το κλειδί σε χαρτί"), Font: Font{Family: fontSemibold, PointSize: 12}},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 14}, Children: []Widget{
 				ImageView{Image: bmp, MinSize: Size{Width: 170, Height: 170}, MaxSize: Size{Width: 170, Height: 170}, Mode: ImageViewModeZoom},
 				Composite{Layout: VBox{MarginsZero: true, Spacing: 6}, Children: []Widget{
-					Label{Text: "Αποτύπωμα κιτ: " + core.FormatFingerprint(kit.FP), TextColor: gdiColor(cMuted)},
+					Label{Text: Tf("Αποτύπωμα κιτ: %s", core.FormatFingerprint(kit.FP)), TextColor: gdiColor(cMuted)},
 					Label{Text: groupsText(kit.Groups, 7), Font: Font{Family: "Consolas", PointSize: 15}},
 					Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-						PushButton{Text: "Εκτύπωση…", MinSize: Size{Height: 32}, OnClicked: func() {
+						PushButton{Text: T("Εκτύπωση…"), MinSize: Size{Height: 32}, OnClicked: func() {
 							if b := pdf(); b != nil {
 								if err := printPDF(dlg, b, fileName); err != nil {
 									a.fail(err)
 								}
 							}
 						}},
-						PushButton{Text: "Αποθήκευση PDF…", OnClicked: func() {
+						PushButton{Text: T("Αποθήκευση PDF…"), OnClicked: func() {
 							if b := pdf(); b != nil {
 								savePDF(dlg, fileName, b)
 							}
 						}},
 						HSpacer{},
 					}},
-					TextLabel{Text: "Φύλαξε το χαρτί σε σφραγισμένο φάκελο. ΜΗΝ το φωτογραφίζεις και μην το κρατάς στο cloud ή στο κινητό.", MinSize: Size{Width: 470}, MaxSize: Size{Width: 470}, TextColor: gdiColor(cMuted)},
+					TextLabel{Text: T("Φύλαξε το χαρτί σε σφραγισμένο φάκελο. ΜΗΝ το φωτογραφίζεις και μην το κρατάς στο cloud ή στο κινητό."), MinSize: Size{Width: 470}, MaxSize: Size{Width: 470}, TextColor: gdiColor(cMuted)},
 				}},
 			}},
-			Label{Text: "2. Επιβεβαίωση: γράψε από το χαρτί αυτές τις ομάδες", Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("2. Επιβεβαίωση: γράψε από το χαρτί αυτές τις ομάδες"), Font: Font{Family: fontSemibold, PointSize: 12}},
 			Composite{Layout: HBox{MarginsZero: true, Spacing: 6}, Children: checkRow},
 			TextLabel{Text: warnOld, MinSize: Size{Width: 660}, MaxSize: Size{Width: 660}, TextColor: gdiColor(cMuted)},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{Text: "Ενεργοποίηση", MinSize: Size{Height: 32}, OnClicked: func() {
+				PushButton{Text: T("Ενεργοποίηση"), MinSize: Size{Height: 32}, OnClicked: func() {
 					for i, g := range pick {
 						if normGroup(checks[i].Text()) != kit.Groups[g] {
-							walk.MsgBox(dlg, appName, fmt.Sprintf("Η ομάδα %d δεν ταιριάζει. Έλεγξε τι έγραψες στο χαρτί.", g+1), walk.MsgBoxIconWarning)
+							walk.MsgBox(dlg, appName, Tf("Η ομάδα %d δεν ταιριάζει. Έλεγξε τι έγραψες στο χαρτί.", g+1), walk.MsgBoxIconWarning)
 							checks[i].SetFocus()
 							return
 						}
@@ -514,11 +533,11 @@ func (a *app) newKitDialog(owner walk.Form) {
 						return
 					}
 					dlg.Accept()
-					if walk.MsgBox(owner, appName, msg+"\n\nΘες να φτιάξεις τώρα και φακέλους έκτακτης ανάγκης για ανθρώπους που εμπιστεύεσαι;", walk.MsgBoxYesNo|walk.MsgBoxIconInformation) == win.IDYES {
+					if walk.MsgBox(owner, appName, msg+"\n\n"+T("Θες να φτιάξεις τώρα και φακέλους έκτακτης ανάγκης για ανθρώπους που εμπιστεύεσαι;"), walk.MsgBoxYesNo|walk.MsgBoxIconInformation) == win.IDYES {
 						a.emergencyCreate(owner, &rk)
 					}
 				}},
-				PushButton{Text: "Ακύρωση", OnClicked: func() { dlg.Cancel() }},
+				PushButton{Text: T("Ακύρωση"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Run(owner)
@@ -547,7 +566,7 @@ func (a *app) activateKit(rk core.RecoveryKey, stores []*recoveryStore) (string,
 	for _, s := range stores {
 		if s.Seal != nil {
 			if err := s.Seal(cfg.Public()); err != nil {
-				failed = append(failed, s.Name+" ("+err.Error()+")")
+				failed = append(failed, s.Name+" ("+errText(err)+")")
 				core.RemoveRecoverySlot(s.Slot)
 				continue
 			}
@@ -557,15 +576,15 @@ func (a *app) activateKit(rk core.RecoveryKey, stores []*recoveryStore) (string,
 		core.RemoveRecoverySlot(s.Slot) // made with the old kit
 		later = append(later, s.Name)
 	}
-	msg := "Το νέο κιτ " + core.FormatFingerprint(cfg.FP) + " ενεργοποιήθηκε."
+	msg := Tf("Το νέο κιτ %s ενεργοποιήθηκε.", core.FormatFingerprint(cfg.FP))
 	if len(ok) > 0 {
-		msg += "\n\nΑνοίγει: " + strings.Join(ok, ", ") + "."
+		msg += "\n\n" + Tf("Ανοίγει: %s.", strings.Join(ok, ", "))
 	}
 	if len(later) > 0 {
-		msg += "\n\nΞεκλείδωσε μία φορά: " + strings.Join(later, ", ") + ", για να μπουν κι αυτά στο κιτ (μέχρι τότε δεν ανοίγουν με κανένα κιτ)."
+		msg += "\n\n" + Tf("Ξεκλείδωσε μία φορά: %s, για να μπουν κι αυτά στο κιτ (μέχρι τότε δεν ανοίγουν με κανένα κιτ).", strings.Join(later, ", "))
 	}
 	if len(failed) > 0 {
-		msg += "\n\nΔεν μπήκαν: " + strings.Join(failed, ", ") + "."
+		msg += "\n\n" + Tf("Δεν μπήκαν: %s.", strings.Join(failed, ", "))
 	}
 	return msg, nil
 }
@@ -597,22 +616,22 @@ func (a *app) showRecoverWithKitDialog(owner walk.Form) {
 			fp, _, ierr := core.SlotInfo(b)
 			switch {
 			case err != nil || ierr != nil:
-				no = append(no, s.Name+" (δεν έχει θέση ανάκτησης)")
+				no = append(no, s.Name+" "+T("(δεν έχει θέση ανάκτησης)"))
 			case fp != k.Fingerprint():
-				no = append(no, s.Name+" (φτιάχτηκε με το κιτ "+core.FormatFingerprint(fp)+")")
+				no = append(no, s.Name+" "+Tf("(φτιάχτηκε με το κιτ %s)", core.FormatFingerprint(fp)))
 			default:
 				ok = append(ok, s.Name)
 				targets = append(targets, s)
 			}
 		}
-		txt := "Κιτ " + core.FormatFingerprint(k.Fingerprint()) + ": σωστό κλειδί."
+		txt := Tf("Κιτ %s: σωστό κλειδί.", core.FormatFingerprint(k.Fingerprint()))
 		if len(ok) > 0 {
-			txt += "\r\nΘα πάρουν νέο κωδικό: " + strings.Join(ok, ", ") + "."
+			txt += "\r\n" + Tf("Θα πάρουν νέο κωδικό: %s.", strings.Join(ok, ", "))
 		} else {
-			txt += "\r\nΔεν ανοίγει τίποτα σε αυτόν τον υπολογιστή."
+			txt += "\r\n" + T("Δεν ανοίγει τίποτα σε αυτόν τον υπολογιστή.")
 		}
 		if len(no) > 0 {
-			txt += "\r\nΔεν ανοίγουν με αυτό: " + strings.Join(no, ", ") + "."
+			txt += "\r\n" + Tf("Δεν ανοίγουν με αυτό: %s.", strings.Join(no, ", "))
 		}
 		found.SetText(txt)
 		pwBox.SetEnabled(len(targets) > 0)
@@ -624,7 +643,7 @@ func (a *app) showRecoverWithKitDialog(owner walk.Form) {
 	add := func(text string) {
 		k, sh, err := core.ParseRecoveryInput(text)
 		if err != nil {
-			info.SetText("⚠ " + err.Error())
+			info.SetText("⚠ " + errText(err))
 			return
 		}
 		if k != nil {
@@ -634,37 +653,37 @@ func (a *app) showRecoverWithKitDialog(owner walk.Form) {
 		}
 		for _, s := range shares {
 			if s.X == sh.X && s.Set == sh.Set {
-				info.SetText("⚠ Αυτό το μερίδιο δόθηκε ήδη.")
+				info.SetText(T("⚠ Αυτό το μερίδιο δόθηκε ήδη."))
 				return
 			}
 		}
 		shares = append(shares, *sh)
 		in.SetText("")
 		if len(shares) < int(sh.K) {
-			info.SetText(fmt.Sprintf("Μερίδια: %d από τα %d που χρειάζονται. Γράψε το επόμενο.", len(shares), sh.K))
+			info.SetText(Tf("Μερίδια: %d από τα %d που χρειάζονται. Γράψε το επόμενο.", len(shares), sh.K))
 			return
 		}
 		k2, err := core.CombineRecoveryShares(shares)
 		if err != nil {
-			info.SetText("⚠ " + err.Error())
+			info.SetText("⚠ " + errText(err))
 			shares = nil
 			return
 		}
-		info.SetText(fmt.Sprintf("Τα %d μερίδια έδωσαν το κλειδί.", len(shares)))
+		info.SetText(Tf("Τα %d μερίδια έδωσαν το κλειδί.", len(shares)))
 		setKey(k2)
 		k2.Wipe()
 	}
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Ξέχασα τον κωδικό", MinSize: Size{Width: 620},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Ξέχασα τον κωδικό"), MinSize: Size{Width: 620},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "1. Κλειδί από το κιτ ανάκτησης", Font: Font{Family: fontSemibold, PointSize: 12}},
-			TextLabel{Text: "Πληκτρολόγησε το κλειδί από το χαρτί (ή ένα-ένα τα μερίδια). Κεφαλαία ή πεζά· οι παύλες και τα κενά δεν μετράνε.", MinSize: Size{Width: 580}, MaxSize: Size{Width: 580}, TextColor: gdiColor(cMuted)},
+			Label{Text: T("1. Κλειδί από το κιτ ανάκτησης"), Font: Font{Family: fontSemibold, PointSize: 12}},
+			TextLabel{Text: T("Πληκτρολόγησε το κλειδί από το χαρτί (ή ένα-ένα τα μερίδια). Κεφαλαία ή πεζά· οι παύλες και τα κενά δεν μετράνε."), MinSize: Size{Width: 580}, MaxSize: Size{Width: 580}, TextColor: gdiColor(cMuted)},
 			TextEdit{AssignTo: &in, MinSize: Size{Height: 56}, Font: Font{Family: "Consolas", PointSize: 12}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{Text: "Έλεγχος", MinSize: Size{Height: 30}, OnClicked: func() { add(in.Text()) }},
-				PushButton{Text: "Από εικόνα του QR…", OnClicked: func() {
-					fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Εικόνα QR", Filter: "Εικόνες (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"}
+				PushButton{Text: T("Έλεγχος"), MinSize: Size{Height: 30}, OnClicked: func() { add(in.Text()) }},
+				PushButton{Text: T("Από εικόνα του QR…"), OnClicked: func() {
+					fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Εικόνα QR"), Filter: T("Εικόνες (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg")}
 					if ok, _ := fd.ShowOpen(dlg); !ok {
 						return
 					}
@@ -680,13 +699,13 @@ func (a *app) showRecoverWithKitDialog(owner walk.Form) {
 			TextLabel{AssignTo: &info, MinSize: Size{Width: 580}, MaxSize: Size{Width: 580}},
 			TextLabel{AssignTo: &found, MinSize: Size{Width: 580}, MaxSize: Size{Width: 580}, Font: Font{Family: fontSemibold, PointSize: 10}},
 			Composite{AssignTo: &pwBox, Enabled: false, Layout: Grid{Columns: 2, MarginsZero: true}, Children: []Widget{
-				Label{Text: "2. Νέος κύριος κωδικός", Font: Font{Family: fontSemibold, PointSize: 12}, ColumnSpan: 2},
-				Label{Text: "Νέος κωδικός:"}, LineEdit{AssignTo: &pw1, PasswordMode: true},
-				Label{Text: "Ξανά:"}, LineEdit{AssignTo: &pw2, PasswordMode: true},
+				Label{Text: T("2. Νέος κύριος κωδικός"), Font: Font{Family: fontSemibold, PointSize: 12}, ColumnSpan: 2},
+				Label{Text: T("Νέος κωδικός:")}, LineEdit{AssignTo: &pw1, PasswordMode: true},
+				Label{Text: T("Ξανά:")}, LineEdit{AssignTo: &pw2, PasswordMode: true},
 			}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{Text: "Ανάκτηση", MinSize: Size{Height: 32}, OnClicked: func() {
+				PushButton{Text: T("Ανάκτηση"), MinSize: Size{Height: 32}, OnClicked: func() {
 					if rk == nil || len(targets) == 0 {
 						return
 					}
@@ -695,13 +714,13 @@ func (a *app) showRecoverWithKitDialog(owner walk.Form) {
 						return
 					}
 					if p1 != p2 {
-						walk.MsgBox(dlg, appName, "Οι δύο κωδικοί δεν ταιριάζουν.", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, T("Οι δύο κωδικοί δεν ταιριάζουν."), walk.MsgBoxIconWarning)
 						return
 					}
 					a.recoverStores(*rk, targets, p1)
 					dlg.Accept()
 				}},
-				PushButton{Text: "Ακύρωση", OnClicked: func() { dlg.Cancel() }},
+				PushButton{Text: T("Ακύρωση"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Run(owner)
@@ -711,7 +730,7 @@ func (a *app) showRecoverWithKitDialog(owner walk.Form) {
 }
 
 func (a *app) recoverStores(rk core.RecoveryKey, targets []*recoveryStore, newPw string) {
-	a.run("Ανάκτηση με το κιτ…", func(ctx context.Context, prog core.Progress) (string, error) {
+	a.run(T("Ανάκτηση με το κιτ…"), func(ctx context.Context, prog core.Progress) (string, error) {
 		defer rk.Wipe()
 		cfg, _ := core.LoadRecoveryConfig(recoveryConfigPath())
 		if cfg == nil || cfg.FP != rk.Fingerprint() {
@@ -726,7 +745,7 @@ func (a *app) recoverStores(rk core.RecoveryKey, targets []*recoveryStore, newPw
 			msg, err := s.Recover(rk, newPw, cfg.Public())
 			if err != nil {
 				failed++
-				msg = "ΔΕΝ έγινε: " + err.Error()
+				msg = Tf("ΔΕΝ έγινε: %s", errText(err))
 			}
 			lines = append(lines, s.Name+": "+msg)
 		}
@@ -734,7 +753,7 @@ func (a *app) recoverStores(rk core.RecoveryKey, targets []*recoveryStore, newPw
 		if failed == len(targets) {
 			return "", errors.New(out)
 		}
-		return out + "\n\nΤο κλειδί του κιτ γράφτηκε σε αυτόν τον υπολογιστή: φτιάξε τώρα νέο κιτ (Ρυθμίσεις → «Κιτ ανάκτησης») και κατάστρεψε το παλιό.", nil
+		return out + "\n\n" + T("Το κλειδί του κιτ γράφτηκε σε αυτόν τον υπολογιστή: φτιάξε τώρα νέο κιτ (Ρυθμίσεις → «Κιτ ανάκτησης») και κατάστρεψε το παλιό."), nil
 	})
 }
 
@@ -749,10 +768,10 @@ func (a *app) showEmergencyAccessDialog(owner walk.Form) {
 			TextLabel{Text: help, TextColor: gdiColor(cMuted), MinSize: Size{Width: 500}, MaxSize: Size{Width: 500}},
 		}
 	}
-	children := []Widget{Label{Text: "Πρόσβαση έκτακτης ανάγκης", Font: Font{Family: fontSemibold, PointSize: 13}}}
-	children = append(children, btn("Φάκελοι για ανθρώπους που εμπιστεύεσαι…", "Το κλειδί του κιτ σου (ή μερίδιά του, π.χ. 2 από 3) κλειδώνεται για επαφές σου. Το ανοίγουν μόνο με τη δική τους ταυτότητα Zzip, αν σου συμβεί κάτι ή αν ξεχάσεις τον κωδικό.", 1)...)
-	children = append(children, btn("Άνοιγμα φακέλου που μου έδωσαν…", "Κάποιος σε όρισε άνθρωπο εμπιστοσύνης: άνοιξε τον φάκελό του με την ταυτότητά σου.", 2)...)
-	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Πρόσβαση έκτακτης ανάγκης", MinSize: Size{Width: 540},
+	children := []Widget{Label{Text: T("Πρόσβαση έκτακτης ανάγκης"), Font: Font{Family: fontSemibold, PointSize: 13}}}
+	children = append(children, btn(T("Φάκελοι για ανθρώπους που εμπιστεύεσαι…"), T("Το κλειδί του κιτ σου (ή μερίδιά του, π.χ. 2 από 3) κλειδώνεται για επαφές σου. Το ανοίγουν μόνο με τη δική τους ταυτότητα Zzip, αν σου συμβεί κάτι ή αν ξεχάσεις τον κωδικό."), 1)...)
+	children = append(children, btn(T("Άνοιγμα φακέλου που μου έδωσαν…"), T("Κάποιος σε όρισε άνθρωπο εμπιστοσύνης: άνοιξε τον φάκελό του με την ταυτότητά σου."), 2)...)
+	if _, err := (Dialog{Background: bgBrush{Color: gdiColor(uiPage)}, Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Πρόσβαση έκτακτης ανάγκης"), MinSize: Size{Width: 540},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 6}, Children: children}).Run(owner); err != nil || choice == 0 {
 		return
 	}
@@ -770,28 +789,28 @@ func (a *app) askKitKey(owner walk.Form, cfg *core.RecoveryConfig) (core.Recover
 	var rk core.RecoveryKey
 	ok := false
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Κλειδί του κιτ", MinSize: Size{Width: 560},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Κλειδί του κιτ"), MinSize: Size{Width: 560},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			TextLabel{Text: "Το Zzip δεν κρατά το κλειδί. Πληκτρολόγησέ το από το χαρτί του κιτ " + core.FormatFingerprint(cfg.FP) + ":", MinSize: Size{Width: 520}, MaxSize: Size{Width: 520}},
+			TextLabel{Text: Tf("Το Zzip δεν κρατά το κλειδί. Πληκτρολόγησέ το από το χαρτί του κιτ %s:", core.FormatFingerprint(cfg.FP)), MinSize: Size{Width: 520}, MaxSize: Size{Width: 520}},
 			TextEdit{AssignTo: &te, MinSize: Size{Height: 50}, Font: Font{Family: "Consolas", PointSize: 12}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{Text: "Συνέχεια", OnClicked: func() {
+				PushButton{Text: T("Συνέχεια"), OnClicked: func() {
 					k, err := core.ParseRecoveryKey(te.Text())
 					if err != nil {
-						walk.MsgBox(dlg, appName, err.Error(), walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, errText(err), walk.MsgBoxIconWarning)
 						return
 					}
 					if k.Fingerprint() != cfg.FP {
-						walk.MsgBox(dlg, appName, "Αυτό είναι το κλειδί του κιτ "+core.FormatFingerprint(k.Fingerprint())+", όχι του τωρινού ("+core.FormatFingerprint(cfg.FP)+").", walk.MsgBoxIconWarning)
+						walk.MsgBox(dlg, appName, Tf("Αυτό είναι το κλειδί του κιτ %s, όχι του τωρινού (%s).", core.FormatFingerprint(k.Fingerprint()), core.FormatFingerprint(cfg.FP)), walk.MsgBoxIconWarning)
 						k.Wipe()
 						return
 					}
 					rk, ok = k, true
 					dlg.Accept()
 				}},
-				PushButton{Text: "Ακύρωση", OnClicked: func() { dlg.Cancel() }},
+				PushButton{Text: T("Ακύρωση"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Run(owner)
@@ -805,12 +824,12 @@ func (a *app) askKitKey(owner walk.Form, cfg *core.RecoveryConfig) (core.Recover
 // right after a new kit; otherwise it is asked for.
 func (a *app) emergencyCreate(owner walk.Form, rkp *core.RecoveryKey) {
 	if a.identity == nil {
-		walk.MsgBox(owner, appName, "Ξεκλείδωσε ή φτιάξε πρώτα την ταυτότητά σου (καρτέλα «Κοινή χρήση»): οι φάκελοι κλειδώνονται για τις επαφές σου.", walk.MsgBoxIconWarning)
+		walk.MsgBox(owner, appName, T("Ξεκλείδωσε ή φτιάξε πρώτα την ταυτότητά σου (καρτέλα «Κοινή χρήση»): οι φάκελοι κλειδώνονται για τις επαφές σου."), walk.MsgBoxIconWarning)
 		return
 	}
 	cfg, err := core.LoadRecoveryConfig(recoveryConfigPath())
 	if err != nil || cfg == nil {
-		walk.MsgBox(owner, appName, "Φτιάξε πρώτα κιτ ανάκτησης (Ρυθμίσεις → «Κιτ ανάκτησης»).", walk.MsgBoxIconWarning)
+		walk.MsgBox(owner, appName, T("Φτιάξε πρώτα κιτ ανάκτησης (Ρυθμίσεις → «Κιτ ανάκτησης»)."), walk.MsgBoxIconWarning)
 		return
 	}
 	var rk core.RecoveryKey
@@ -825,14 +844,14 @@ func (a *app) emergencyCreate(owner walk.Form, rkp *core.RecoveryKey) {
 	defer rk.Wipe()
 	contacts := a.identity.Contacts
 	if len(contacts) == 0 {
-		walk.MsgBox(owner, appName, "Δεν έχεις επαφές. Πρόσθεσε πρώτα τον άνθρωπο που εμπιστεύεσαι (καρτέλα «Κοινή χρήση» → πρόσκληση).", walk.MsgBoxIconWarning)
+		walk.MsgBox(owner, appName, T("Δεν έχεις επαφές. Πρόσθεσε πρώτα τον άνθρωπο που εμπιστεύεσαι (καρτέλα «Κοινή χρήση» → πρόσκληση)."), walk.MsgBoxIconWarning)
 		return
 	}
 	var items []string
 	for _, c := range contacts {
-		mark := "⚠ μη επαληθευμένη"
+		mark := T("⚠ μη επαληθευμένη")
 		if c.Verified {
-			mark = "✓ επαληθευμένη"
+			mark = T("✓ επαληθευμένη")
 		}
 		items = append(items, c.Name+"  #"+core.ShortTag(c.Pub)+"   ·   "+mark)
 	}
@@ -848,34 +867,33 @@ func (a *app) emergencyCreate(owner walk.Form, rkp *core.RecoveryKey) {
 		n := people + paper
 		switch {
 		case n == 0:
-			summary.SetText("Διάλεξε έναν ή περισσότερους ανθρώπους.")
+			summary.SetText(T("Διάλεξε έναν ή περισσότερους ανθρώπους."))
 		case k > n:
-			summary.SetText(fmt.Sprintf("Θα φτιαχτούν %d μερίδια: δεν μπορούν να χρειάζονται %d.", n, k))
+			summary.SetText(Tf("Θα φτιαχτούν %d μερίδια: δεν μπορούν να χρειάζονται %d.", n, k))
 		case k <= 1:
-			summary.SetText("Κάθε άνθρωπος θα πάρει ΟΛΟ το κλειδί: ο καθένας μόνος του ανοίγει τα πάντα.")
+			summary.SetText(T("Κάθε άνθρωπος θα πάρει ΟΛΟ το κλειδί: ο καθένας μόνος του ανοίγει τα πάντα."))
 		default:
-			summary.SetText(fmt.Sprintf("%d μερίδια (%d άνθρωποι, %d χάρτινα)· χρειάζονται %d μαζί. Λιγότερα από %d δεν δίνουν τίποτα.", n, people, paper, k, k))
+			summary.SetText(Tf("%d μερίδια (%d άνθρωποι, %d χάρτινα)· χρειάζονται %d μαζί. Λιγότερα από %d δεν δίνουν τίποτα.", n, people, paper, k, k))
 		}
 	}
 	_, err = Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Φάκελοι έκτακτης ανάγκης", MinSize: Size{Width: 600},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Φάκελοι έκτακτης ανάγκης"), MinSize: Size{Width: 600},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			Label{Text: "Σε ποιους εμπιστεύεσαι το κλειδί σου;", Font: Font{Family: fontSemibold, PointSize: 12}},
+			Label{Text: T("Σε ποιους εμπιστεύεσαι το κλειδί σου;"), Font: Font{Family: fontSemibold, PointSize: 12}},
 			ListBox{AssignTo: &lb, Model: items, MultiSelection: true, MinSize: Size{Height: 110}, OnSelectedIndexesChanged: update},
 			Composite{Layout: Grid{Columns: 2, MarginsZero: true}, Children: []Widget{
-				Label{Text: "Χάρτινα μερίδια (π.χ. σε σφραγισμένο φάκελο):"},
+				Label{Text: T("Χάρτινα μερίδια (π.χ. σε σφραγισμένο φάκελο):")},
 				NumberEdit{AssignTo: &paperNE, MinValue: 0, MaxValue: 3, Value: 0.0, Decimals: 0, SpinButtonsVisible: true, OnValueChanged: update, MaxSize: Size{Width: 70}},
-				Label{Text: "Πόσα μερίδια χρειάζονται μαζί:"},
+				Label{Text: T("Πόσα μερίδια χρειάζονται μαζί:")},
 				NumberEdit{AssignTo: &kNE, MinValue: 1, MaxValue: float64(core.MaxShares), Value: 2.0, Decimals: 0, SpinButtonsVisible: true, OnValueChanged: update, MaxSize: Size{Width: 70}},
 			}},
 			TextLabel{AssignTo: &summary, MinSize: Size{Width: 560}, MaxSize: Size{Width: 560}, Font: Font{Family: fontSemibold, PointSize: 10}},
-			TextLabel{Text: "Παραδείγματα: 1 άνθρωπος + 1 χάρτινο, χρειάζονται 2 (κανείς δεν ανοίγει τίποτα μόνος του). 3 άνθρωποι, χρειάζονται 2. " +
-				"Κάθε φάκελος είναι αρχείο κειμένου κλειδωμένο για αυτόν τον άνθρωπο: δώσ' το σε στικάκι ή με email. Αν φτιάξεις νέο κιτ, οι φάκελοι παύουν να ισχύουν.",
+			TextLabel{Text: T(envelopeExamples),
 				MinSize: Size{Width: 560}, MaxSize: Size{Width: 560}, TextColor: gdiColor(cMuted)},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
 				HSpacer{},
-				PushButton{Text: "Δημιουργία…", MinSize: Size{Height: 32}, OnClicked: func() {
+				PushButton{Text: T("Δημιουργία…"), MinSize: Size{Height: 32}, OnClicked: func() {
 					var chosen []core.Contact
 					for _, i := range lb.SelectedIndexes() {
 						chosen = append(chosen, contacts[i])
@@ -884,7 +902,7 @@ func (a *app) emergencyCreate(owner walk.Form, rkp *core.RecoveryKey) {
 						dlg.Accept()
 					}
 				}},
-				PushButton{Text: "Κλείσιμο", OnClicked: func() { dlg.Cancel() }},
+				PushButton{Text: T("Κλείσιμο"), OnClicked: func() { dlg.Cancel() }},
 			}},
 		},
 	}.Run(owner)
@@ -897,18 +915,18 @@ func (a *app) writeEnvelopes(owner walk.Form, rk core.RecoveryKey, cfg *core.Rec
 	n := len(people) + paper
 	switch {
 	case n == 0:
-		walk.MsgBox(owner, appName, "Διάλεξε έναν ή περισσότερους ανθρώπους.", walk.MsgBoxIconWarning)
+		walk.MsgBox(owner, appName, T("Διάλεξε έναν ή περισσότερους ανθρώπους."), walk.MsgBoxIconWarning)
 		return false
 	case n > core.MaxShares:
-		walk.MsgBox(owner, appName, fmt.Sprintf("Μέχρι %d μερίδια.", core.MaxShares), walk.MsgBoxIconWarning)
+		walk.MsgBox(owner, appName, Tf("Μέχρι %d μερίδια.", core.MaxShares), walk.MsgBoxIconWarning)
 		return false
 	case k > n:
-		walk.MsgBox(owner, appName, "Δεν μπορούν να χρειάζονται περισσότερα μερίδια από όσα φτιάχνονται.", walk.MsgBoxIconWarning)
+		walk.MsgBox(owner, appName, T("Δεν μπορούν να χρειάζονται περισσότερα μερίδια από όσα φτιάχνονται."), walk.MsgBoxIconWarning)
 		return false
 	case k <= 1 && paper > 0:
-		walk.MsgBox(owner, appName, "Χάρτινο αντίγραφο ολόκληρου του κλειδιού είναι το ίδιο το κιτ: βάλε 0 χάρτινα ή χρειάζονται 2+.", walk.MsgBoxIconWarning)
+		walk.MsgBox(owner, appName, T("Χάρτινο αντίγραφο ολόκληρου του κλειδιού είναι το ίδιο το κιτ: βάλε 0 χάρτινα ή χρειάζονται 2+."), walk.MsgBoxIconWarning)
 		return false
-	case k <= 1 && walk.MsgBox(owner, appName, "Κάθε άνθρωπος θα πάρει ΟΛΟ το κλειδί: όποιος από αυτούς θέλει (ή όποιος κλέψει τον υπολογιστή του και την ταυτότητά του) ανοίγει τα πάντα.\n\nΣυνέχεια;", walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != win.IDYES:
+	case k <= 1 && walk.MsgBox(owner, appName, T("Κάθε άνθρωπος θα πάρει ΟΛΟ το κλειδί: όποιος από αυτούς θέλει (ή όποιος κλέψει τον υπολογιστή του και την ταυτότητά του) ανοίγει τα πάντα.\n\nΣυνέχεια;"), walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != win.IDYES:
 		return false
 	}
 	var unverified []string
@@ -917,10 +935,10 @@ func (a *app) writeEnvelopes(owner walk.Form, rk core.RecoveryKey, cfg *core.Rec
 			unverified = append(unverified, c.Name)
 		}
 	}
-	if len(unverified) > 0 && walk.MsgBox(owner, appName, "Δεν έχετε επαληθεύσει τον αριθμό ασφαλείας με: "+strings.Join(unverified, ", ")+".\n\nΑν η πρόσκληση δεν ήταν πραγματικά δική τους, ο φάκελος πάει σε άλλον. Συνέχεια;", walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != win.IDYES {
+	if len(unverified) > 0 && walk.MsgBox(owner, appName, Tf("Δεν έχετε επαληθεύσει τον αριθμό ασφαλείας με: %s.\n\nΑν η πρόσκληση δεν ήταν πραγματικά δική τους, ο φάκελος πάει σε άλλον. Συνέχεια;", strings.Join(unverified, ", ")), walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != win.IDYES {
 		return false
 	}
-	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Πού να αποθηκευτούν οι φάκελοι (π.χ. στικάκι);"}
+	fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Πού να αποθηκευτούν οι φάκελοι (π.χ. στικάκι);")}
 	if ok, _ := fd.ShowBrowseFolder(owner); !ok {
 		return false
 	}
@@ -948,7 +966,7 @@ func (a *app) writeEnvelopes(owner walk.Form, rk core.RecoveryKey, cfg *core.Rec
 		env := core.EmergencyEnvelope{FP: cfg.FP, Created: now, K: k, N: n, Secret: secrets[i]}
 		txt, err := core.SealEmergencyEnvelope(env, c, a.identity)
 		if errors.Is(err, core.ErrEnvelopeNotPQ) {
-			if walk.MsgBox(owner, appName, "Η επαφή «"+c.Name+"» δεν έχει κβαντικά ανθεκτικό κλειδί. Να φτιαχτεί φάκελος χωρίς κβαντική προστασία;",
+			if walk.MsgBox(owner, appName, Tf("Η επαφή «%s» δεν έχει κβαντικά ανθεκτικό κλειδί. Να φτιαχτεί φάκελος χωρίς κβαντική προστασία;", c.Name),
 				walk.MsgBoxYesNo|walk.MsgBoxIconWarning|walk.MsgBoxDefButton2) != walk.DlgCmdYes {
 				return false
 			}
@@ -958,7 +976,7 @@ func (a *app) writeEnvelopes(owner walk.Form, rk core.RecoveryKey, cfg *core.Rec
 			a.fail(fmt.Errorf("%s: %w", c.Name, err))
 			return false
 		}
-		p := filepath.Join(dir, "Zzip-φάκελος-έκτακτης-ανάγκης-"+safeFileName(c.Name)+".txt")
+		p := filepath.Join(dir, envFileNamePrefix+safeFileName(c.Name)+".txt")
 		if err := os.WriteFile(p, []byte(txt), 0o600); err != nil {
 			a.fail(err)
 			return false
@@ -970,9 +988,9 @@ func (a *app) writeEnvelopes(owner walk.Form, rk core.RecoveryKey, cfg *core.Rec
 		if err == nil {
 			var pdf []byte
 			if pdf, err = core.RecoveryKitPDF(kit); err == nil {
-				p := filepath.Join(dir, fmt.Sprintf("Zzip-μερίδιο-%d-από-%d.pdf", shares[j].X, n))
+				p := filepath.Join(dir, fmt.Sprintf(shareFileNameFmt, shares[j].X, n))
 				if err = os.WriteFile(p, pdf, 0o600); err == nil {
-					made = append(made, "• χάρτινο μερίδιο "+fmt.Sprint(shares[j].X)+": "+filepath.Base(p)+" (τύπωσέ το και σβήσε το PDF)")
+					made = append(made, "• "+Tf("χάρτινο μερίδιο %d: %s (τύπωσέ το και σβήσε το PDF)", shares[j].X, filepath.Base(p)))
 				}
 			}
 		}
@@ -981,8 +999,8 @@ func (a *app) writeEnvelopes(owner walk.Form, rk core.RecoveryKey, cfg *core.Rec
 			return false
 		}
 	}
-	walk.MsgBox(owner, appName, "Φτιάχτηκαν στο "+dir+":\n\n"+strings.Join(made, "\n")+
-		"\n\nΔώσε στον καθένα ΜΟΝΟ το δικό του αρχείο. Είναι κλειδωμένο για εκείνον: ακόμα κι αν χαθεί, κανείς άλλος δεν το ανοίγει.", walk.MsgBoxIconInformation)
+	walk.MsgBox(owner, appName, Tf("Φτιάχτηκαν στο %s:\n\n%s", dir, strings.Join(made, "\n"))+
+		"\n\n"+T("Δώσε στον καθένα ΜΟΝΟ το δικό του αρχείο. Είναι κλειδωμένο για εκείνον: ακόμα κι αν χαθεί, κανείς άλλος δεν το ανοίγει."), walk.MsgBoxIconInformation)
 	if paper > 0 {
 		shellOpen(dir)
 	}
@@ -992,7 +1010,7 @@ func (a *app) writeEnvelopes(owner walk.Form, rk core.RecoveryKey, cfg *core.Rec
 // emergencyOpen: the trusted person opens an envelope with their own identity.
 func (a *app) emergencyOpen(owner walk.Form) {
 	if a.identity == nil {
-		walk.MsgBox(owner, appName, "Ξεκλείδωσε πρώτα την ταυτότητά σου (καρτέλα «Κοινή χρήση»): ο φάκελος ανοίγει μόνο με αυτήν.", walk.MsgBoxIconWarning)
+		walk.MsgBox(owner, appName, T("Ξεκλείδωσε πρώτα την ταυτότητά σου (καρτέλα «Κοινή χρήση»): ο φάκελος ανοίγει μόνο με αυτήν."), walk.MsgBoxIconWarning)
 		return
 	}
 	var dlg *walk.Dialog
@@ -1002,46 +1020,46 @@ func (a *app) emergencyOpen(owner walk.Form) {
 	try := func(text string) {
 		e, s, err := core.OpenEmergencyEnvelope(text)
 		if err != nil {
-			walk.MsgBox(dlg, appName, err.Error(), walk.MsgBoxIconError)
+			walk.MsgBox(dlg, appName, errText(err), walk.MsgBoxIconError)
 			return
 		}
 		env, signer = e, s
 		dlg.Accept()
 	}
 	_, err := Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: "Άνοιγμα φακέλου έκτακτης ανάγκης", MinSize: Size{Width: 560, Height: 320},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &dlg, Title: T("Άνοιγμα φακέλου έκτακτης ανάγκης"), MinSize: Size{Width: 560, Height: 320},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
-			PushButton{Text: "Αρχείο φακέλου (.txt)…", MinSize: Size{Height: 32}, OnClicked: func() {
-				fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: "Φάκελος έκτακτης ανάγκης", Filter: "Κείμενο (*.txt)|*.txt|Όλα (*.*)|*.*"}
+			PushButton{Text: T("Αρχείο φακέλου (.txt)…"), MinSize: Size{Height: 32}, OnClicked: func() {
+				fd := &walk.FileDialog{Flags: win.OFN_DONTADDTORECENT, Title: T("Φάκελος έκτακτης ανάγκης"), Filter: T("Κείμενο (*.txt)|*.txt|Όλα (*.*)|*.*")}
 				if ok, _ := fd.ShowOpen(dlg); !ok {
 					return
 				}
 				b, err := os.ReadFile(fd.FilePath)
 				if err != nil {
-					walk.MsgBox(dlg, appName, err.Error(), walk.MsgBoxIconError)
+					walk.MsgBox(dlg, appName, errText(err), walk.MsgBoxIconError)
 					return
 				}
 				try(string(b))
 			}},
-			Label{Text: "…ή επικόλλησε το κείμενό του:"},
+			Label{Text: T("…ή επικόλλησε το κείμενό του:")},
 			TextEdit{AssignTo: &te, VScroll: true},
-			PushButton{Text: "Άνοιγμα", OnClicked: func() { try(te.Text()) }},
+			PushButton{Text: T("Άνοιγμα"), OnClicked: func() { try(te.Text()) }},
 		},
 	}.Run(owner)
 	if err != nil || env.Secret == "" {
 		return
 	}
-	from := "⚠ Άγνωστος αποστολέας: δεν είναι στις επαφές σου (λέει ότι είναι «" + env.Owner + "»)"
+	from := Tf("⚠ Άγνωστος αποστολέας: δεν είναι στις επαφές σου (λέει ότι είναι «%s»)", env.Owner)
 	if c := a.identity.ContactFor(signer); c != nil {
-		from = "Από: " + c.Name
+		from = Tf("Από: %s", c.Name)
 		if c.Verified {
-			from += " ✓ επαληθευμένη επαφή"
+			from += " " + T("✓ επαληθευμένη επαφή")
 		} else {
-			from += " (⚠ μη επαληθευμένη επαφή)"
+			from += " " + T("(⚠ μη επαληθευμένη επαφή)")
 		}
 	}
-	what := "Ολόκληρο το κλειδί ανάκτησης"
+	what := T("Ολόκληρο το κλειδί ανάκτησης")
 	var groups []string
 	var kit core.KitInfo
 	var kerr error
@@ -1052,7 +1070,7 @@ func (a *app) emergencyOpen(owner walk.Form) {
 			return
 		}
 		groups = rk.Groups()
-		kit, kerr = core.NewKitInfo(rk, "φάκελος του/της "+env.Owner, nil, env.Created)
+		kit, kerr = core.NewKitInfo(rk, Tf("φάκελος του/της %s", env.Owner), nil, env.Created)
 		rk.Wipe()
 	} else {
 		s, err := core.ParseRecoveryShare(env.Secret)
@@ -1062,44 +1080,44 @@ func (a *app) emergencyOpen(owner walk.Form) {
 		}
 		what = s.Label(env.N)
 		groups = s.Groups()
-		kit, kerr = core.NewShareKitInfo(s, env.N, "φάκελος του/της "+env.Owner, env.Created)
+		kit, kerr = core.NewShareKitInfo(s, env.N, Tf("φάκελος του/της %s", env.Owner), env.Created)
 	}
-	how := fmt.Sprintf("Όταν χρειαστεί: στον υπολογιστή του/της %s, Zzip → οθόνη ξεκλειδώματος → «Ξέχασα τον κωδικό» → πληκτρολόγησε αυτό εδώ", env.Owner)
+	how := Tf("Όταν χρειαστεί: στον υπολογιστή του/της %s, Zzip → οθόνη ξεκλειδώματος → «Ξέχασα τον κωδικό» → πληκτρολόγησε αυτό εδώ", env.Owner)
 	if env.K > 1 {
-		how += fmt.Sprintf(" μαζί με %d ακόμα μερίδιο/α από τους άλλους", env.K-1)
+		how += " " + Tf("μαζί με %d ακόμα μερίδιο/α από τους άλλους", env.K-1)
 	}
-	how += ". Μην το χρησιμοποιήσεις χωρίς λόγο και μην το κρατάς αντιγραμμένο."
+	how += ". " + T("Μην το χρησιμοποιήσεις χωρίς λόγο και μην το κρατάς αντιγραμμένο.")
 	var rdlg *walk.Dialog
 	_, err = Dialog{Background: bgBrush{Color: gdiColor(uiPage)},
-		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &rdlg, Title: "Φάκελος έκτακτης ανάγκης", MinSize: Size{Width: 640},
+		Font: Font{Family: fontRegular, PointSize: 10}, AssignTo: &rdlg, Title: T("Φάκελος έκτακτης ανάγκης"), MinSize: Size{Width: 640},
 		Layout: VBox{Margins: Margins{Left: 18, Top: 16, Right: 18, Bottom: 16}, Spacing: 8},
 		Children: []Widget{
 			Label{Text: what, Font: Font{Family: fontSemibold, PointSize: 12}},
 			Label{Text: from},
-			Label{Text: "Κιτ " + core.FormatFingerprint(env.FP) + " · φτιάχτηκε " + env.Created.Local().Format("02/01/2006"), TextColor: gdiColor(cMuted)},
+			Label{Text: Tf("Κιτ %s · φτιάχτηκε %s", core.FormatFingerprint(env.FP), env.Created.Local().Format("02/01/2006")), TextColor: gdiColor(cMuted)},
 			Label{Text: groupsText(groups, 7), Font: Font{Family: "Consolas", PointSize: 15}},
 			TextLabel{Text: how, MinSize: Size{Width: 600}, MaxSize: Size{Width: 600}},
 			Composite{Layout: HBox{MarginsZero: true}, Children: []Widget{
-				PushButton{Text: "Αντιγραφή (60″)", OnClicked: func() {
+				PushButton{Text: T("Αντιγραφή (60″)"), OnClicked: func() {
 					if err := secureCopy(rdlg, strings.Join(groups, "-"), 60*time.Second); err != nil {
-						walk.MsgBox(rdlg, appName, err.Error(), walk.MsgBoxIconError)
+						walk.MsgBox(rdlg, appName, errText(err), walk.MsgBoxIconError)
 					}
 				}},
-				PushButton{Text: "Εκτύπωση…", OnClicked: func() {
+				PushButton{Text: T("Εκτύπωση…"), OnClicked: func() {
 					if kerr != nil {
 						a.fail(kerr)
 						return
 					}
 					pdf, err := core.RecoveryKitPDF(kit)
 					if err == nil {
-						err = printPDF(rdlg, pdf, "Zzip-μερίδιο-"+core.FormatFingerprint(env.FP)+".pdf")
+						err = printPDF(rdlg, pdf, sharePDFNamePrefix+core.FormatFingerprint(env.FP)+".pdf")
 					}
 					if err != nil {
 						a.fail(err)
 					}
 				}},
 				HSpacer{},
-				PushButton{Text: "Κλείσιμο", OnClicked: func() { rdlg.Accept() }},
+				PushButton{Text: T("Κλείσιμο"), OnClicked: func() { rdlg.Accept() }},
 			}},
 		},
 	}.Run(owner)
